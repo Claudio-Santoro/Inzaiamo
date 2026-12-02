@@ -1,0 +1,17 @@
+# Inzaiamo: istruzioni per Claude
+
+Rispondi in italiano. Prodotto e vincoli in `PRODUCT.md`; brief originale in `PROMPT.md`.
+
+## Decisioni fisse
+- Three.js (`three/webgpu`, fallback WebGL2 automatico) + Rapier + Vite + TS. Niente Unity/Unreal/Godot.
+- Fisica a passo fisso 60 Hz con rendering interpolato (base per il multiplayer): non legare la logica al frame.
+- Tutta la fisica dell'auto vive in `src/car.ts` (Rapier vs Jolt è aperto: ticket 01 della mappa).
+- Mobile-first: ogni aggiunta va misurata su telefono medio (fps nell'HUD, `threejs-performance`).
+- Città da OpenStreetMap (ODbL, attribuzione sempre visibile). Vietati Google 3D Tiles e marchi di auto reali senza licenza.
+- Testi sempre IT + EN (`src/i18n.ts`); nessuna informazione affidata solo al colore; comandi rimappabili.
+- Hosting Cloudflare (`wrangler.toml`, solo asset). Deploy e commit solo su richiesta.
+
+## Lavoro
+- Le decisioni aperte stanno nella mappa wayfinder `.scratch/inzaiamo-v1/map.md` (tracker locale: `docs/agents/issue-tracker.md`). Un ticket per sessione.
+- Prima di dire "fatto": `npm test` (smoke test Playwright; usa il Chromium in `~/.cache/ms-playwright/chromium-1228`).
+- UI e HUD: skill `impeccable` (`PRODUCT.md` esiste già; manca ancora `DESIGN.md`, che arriva dal ticket 08).

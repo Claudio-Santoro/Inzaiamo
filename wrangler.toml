@@ -1,0 +1,6 @@
+# Inzaiamo su Cloudflare: solo asset statici (npm run deploy = build + wrangler deploy)
+name = "inzaiamo"
+compatibility_date = "2026-11-01"
+
+[assets]
+directory = "dist"

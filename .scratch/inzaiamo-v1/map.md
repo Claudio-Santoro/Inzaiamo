@@ -1,0 +1,33 @@
+# Mappa: Inzaiamo v1
+
+Labels: wayfinder:map
+
+## Destination
+
+La spec della **v1 giocabile** di Inzaiamo (takedown stile Burnout in città italiane reali, browser + PWA mobile-first), con ogni scelta tecnica e di design decisa e pronta da implementare.
+
+## Notes
+
+- Prodotto e vincoli: `PRODUCT.md`; decisioni fisse: `CLAUDE.md`; brief originale: `PROMPT.md`.
+- Scheletro esistente: `src/` (guida libera su Via Fardella, Rapier, three WebGPU→WebGL2, fisica fissa 60 Hz).
+- Skill da consultare per ticket: `game-feel` (guida, crash), `threejs-performance` e `webgpu-threejs-tsl` (grafica), `blender-core`/`blender-export-pipelines`/`blender-game-optimization`/`glb-web-export` (pipeline città e auto), `impeccable` (HUD, menu, mondo visivo), `research`, `prototype`, `grilling`, `domain-modeling`.
+- Preferenze: mobile-first (telefono medio, orizzontale), comandi rimappabili, sicuro per daltonici, IT+EN, hosting Cloudflare.
+- Il prototipo Jolt usa la skill `wolffe/three.js-skills@jolt-driving` (da leggere e installare quando si apre il ticket).
+
+## Decisions so far
+
+<!-- una riga per ticket chiuso: [titolo](issues/NN-slug.md): sintesi -->
+
+## Not yet specified
+
+- IA avversaria e traffico civile (dipende dal loop di gioco e dal motore fisico).
+- Audio: motori, sgommate, crash (bundle GDC di Sonniss), Web Audio e mix su mobile.
+- Garage e modelli delle auto: stile, provenienza, licenze, personalizzazione.
+- Ordine e taglio delle altre città (Palermo, Catania, Napoli, Roma) e quali circuiti per ognuna.
+- Menu, onboarding, salvataggi e progressione lato UI.
+- Rimappatura dei comandi: dove vive e come si presenta.
+
+## Out of scope
+
+- Marchi, loghi e modelli di auto reali senza licenza.
+- Google 3D Tiles / Google Earth come asset di gioco (termini d'uso).

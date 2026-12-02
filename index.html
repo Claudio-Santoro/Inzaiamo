@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#0d0f14" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/icons/icon-192.png" />
+    <link rel="apple-touch-icon" href="/icons/icon-192.png" />
+    <title>Inzaiamo</title>
+    <style>
+      /* ponytail: HUD funzionale dello scheletro. Il mondo visivo vero è un ticket della mappa (impeccable new-work). */
+      :root { --ink: #f4f1ea; --glass: rgb(13 15 20 / 0.55); --edge: rgb(244 241 234 / 0.22); --hot: #ffb020; color-scheme: dark; }
+      * { box-sizing: border-box; margin: 0; }
+      html, body { height: 100%; overflow: hidden; background: #0d0f14; color: var(--ink);
+        font: 600 15px/1.3 system-ui, sans-serif; touch-action: none; user-select: none; -webkit-user-select: none; }
+      #game canvas { position: fixed; inset: 0; display: block; }
+      .hud { position: fixed; inset: 0; pointer-events: none; padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+      .shadow { text-shadow: 0 1px 2px rgb(0 0 0 / 0.7), 0 2px 12px rgb(0 0 0 / 0.45); }
+      #meta { display: flex; gap: 12px; align-items: baseline; font-size: 13px; }
+      #fps { font-variant-numeric: tabular-nums; opacity: 0.85; }
+      #speedo { position: absolute; left: 50%; bottom: max(14px, env(safe-area-inset-bottom)); translate: -50% 0; text-align: center; }
+      #speed { display: block; font-size: 64px; font-weight: 800; line-height: 1; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+      #speedo small { font-size: 13px; letter-spacing: 0.08em; opacity: 0.85; }
+      #osm { position: absolute; left: max(16px, env(safe-area-inset-left)); bottom: max(8px, env(safe-area-inset-bottom)); font-size: 12px; opacity: 0.85; pointer-events: auto; }
+      #osm a { color: inherit; text-underline-offset: 2px; }
+
+      /* Comandi touch: solo su schermi touch. Ogni pulsante ha icona + testo (mai solo colore). */
+      .touch { display: none; }
+      @media (pointer: coarse) {
+        .touch { display: flex; position: absolute; bottom: 44px; gap: 12px; pointer-events: auto; }
+        #help { display: none; }
+      }
+      #pad-l { left: max(16px, env(safe-area-inset-left)); }
+      #pad-r { right: max(16px, env(safe-area-inset-right)); align-items: flex-end; }
+      .btn { display: grid; place-items: center; gap: 2px; min-width: 76px; min-height: 76px; padding: 8px; border-radius: 16px;
+        background: var(--glass); border: 1px solid var(--edge); color: var(--ink); font: inherit; font-size: 12px; letter-spacing: 0.04em;
+        transition: transform 90ms ease-out, background-color 90ms ease-out; }
+      .btn svg { width: 30px; height: 30px; stroke: currentColor; fill: none; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+      .btn:active { transform: scale(0.94); background: rgb(244 241 234 / 0.18); }
+      .btn.gas { min-width: 96px; min-height: 120px; border-color: var(--hot); }
+      #gyro { position: absolute; top: max(12px, env(safe-area-inset-top)); bottom: auto; height: 44px; align-items: center; left: 50%; translate: -50% 0; min-height: 44px; padding: 0 16px;
+        border-radius: 999px; background: var(--glass); border: 1px solid var(--edge); color: var(--ink); font: inherit; font-size: 13px; pointer-events: auto; }
+      #gyro:disabled { opacity: 0.7; }
+      .btn:focus-visible, #gyro:focus-visible, #osm a:focus-visible { outline: 2px solid var(--hot); outline-offset: 2px; }
+    </style>
+  </head>
+  <body>
+    <div id="game"></div>
+    <div class="hud shadow">
+      <div id="meta"><span id="fps">– fps</span><span id="help" data-i18n="help"></span></div>
+      <div id="speedo"><span id="speed">0</span><small>KM/H</small></div>
+      <p id="osm">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors</p>
+
+      <button id="gyro" class="touch" type="button" data-i18n="gyro"></button>
+      <div id="pad-l" class="touch">
+        <button class="btn" type="button" data-ctl="left"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" /></svg><span data-i18n="left"></span></button>
+        <button class="btn" type="button" data-ctl="right"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" /></svg><span data-i18n="right"></span></button>
+      </div>
+      <div id="pad-r" class="touch">
+        <button class="btn" type="button" data-ctl="handbrake"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" /><path d="M10 16V8h3a2.5 2.5 0 010 5h-3" /></svg><span data-i18n="handbrake"></span></button>
+        <button class="btn" type="button" data-ctl="brake"><svg viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6" /></svg><span data-i18n="brake"></span></button>
+        <button class="btn gas" type="button" data-ctl="gas"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6" /></svg><span data-i18n="gas"></span></button>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
