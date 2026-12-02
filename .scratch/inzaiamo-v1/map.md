@@ -24,13 +24,15 @@ La spec della **v1 giocabile** di Inzaiamo (takedown stile Burnout in città ita
 - [Netcode multiplayer](issues/07-netcode.md): Durable Object autoritativo per stanza con Jolt a 60 Hz, predizione della propria auto + snapshot; Jolt npm senza flag deterministico ma stesso `.wasm` ovunque (da verificare nel ticket 11); serve una build propria di Jolt per stare nei 128 MB di Workers. Dettagli in `docs/research/07-netcode.md`.
 - [Peso di avvio](issues/09-peso-avvio.md): obiettivo ≤ 5 s / ≤ 800 KB su Slow 4G (oggi ~1,18 MB, 7,5–9 s); avvio in parallelo, WASM separato, cache-first sugli asset con hash, schermata di caricamento. Dettagli in `docs/research/09-peso-avvio.md`.
 - [Sistema danni](issues/05-danni-auto.md): barra della salute (a zero = crash e ripartenza, takedown se è un rivale), guida invariata; morph target per zona + 2-3 pezzi staccabili; rallentatore come replay delle pose.
+- [Loop di gioco v1](issues/06-loop-di-gioco.md): Trapani con 3 percorsi (Via Fardella, lungomare e porto, salita SP31 funivia → Erice); guida libera + gara a takedown + time trial, 12 eventi a stelle, boost alla Burnout, traffico leggero, 3 auto; terreno TINITALY per la salita.
 
 ## Not yet specified
 
 - IA avversaria e traffico civile (dipende dal loop di gioco e dal motore fisico).
 - Audio: motori, sgommate, crash (bundle GDC di Sonniss), Web Audio e mix su mobile.
 - Garage e modelli delle auto: stile, provenienza, licenze, personalizzazione.
-- Ordine e taglio delle altre città (Palermo, Catania, Napoli, Roma) e quali circuiti per ognuna.
+- Ordine e taglio delle altre città (Palermo con la v1.1, poi Catania, Napoli, Roma) e quali circuiti per ognuna.
+- Terreno con dislivello: heightfield dal DEM, strade sul profilo, guida rimisurata in salita e discesa (salita di Erice).
 - Menu, onboarding, salvataggi e progressione lato UI.
 - Rimappatura dei comandi: dove vive e come si presenta.
 
