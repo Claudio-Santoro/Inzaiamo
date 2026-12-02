@@ -7,7 +7,7 @@
 web
 
 ## Stack
-Three.js (WebGPURenderer con fallback WebGL2) + Rapier (WASM) + Vite + TypeScript, PWA con manifest e service worker scritti a mano, hosting su Cloudflare (solo asset statici). Rapier vs Jolt resta aperto in un ticket wayfinder (`.scratch/inzaiamo-v1/`).
+Three.js (WebGPURenderer con fallback WebGL2) + Jolt Physics (WASM) + Vite + TypeScript, PWA con manifest e service worker scritti a mano, hosting su Cloudflare (solo asset statici). Jolt scelto nel ticket wayfinder 01 (più leggero e veloce di Rapier, tarato per la stessa guida arcade).
 
 ## Users
 Appassionati di racing che conoscono Need for Speed, Burnout e GT e cercano sessioni lunghe di guida.

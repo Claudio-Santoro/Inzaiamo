@@ -3,9 +3,11 @@
 Rispondi in italiano. Prodotto e vincoli in `PRODUCT.md`; brief originale in `PROMPT.md`.
 
 ## Decisioni fisse
-- Three.js (`three/webgpu`, fallback WebGL2 automatico) + Rapier + Vite + TS. Niente Unity/Unreal/Godot.
+- Three.js (`three/webgpu`, fallback WebGL2 automatico) + Jolt Physics (`jolt-physics/wasm-compat`) + Vite + TS. Niente Unity/Unreal/Godot.
 - Fisica a passo fisso 60 Hz con rendering interpolato (base per il multiplayer): non legare la logica al frame.
-- Tutta la fisica dell'auto vive in `src/car.ts` (Rapier vs Jolt è aperto: ticket 01 della mappa).
+- L'auto vive in `src/car.ts`: veicolo del kit `jolt-driving` (copiato invariato in `src/physics/`) + aiuti arcade (`ASSIST`).
+  La guida è tarata su misure (ticket 01: sterzata, spinta, derapata): se si cambia `TUNE`/`ASSIST`, rimisurare. Il banco di misura è sul branch `wayfinder/01-rapier-vs-jolt`.
+- Jolt: ogni oggetto WASM temporaneo va distrutto (`Jolt.destroy`), vedi le insidie nella skill `jolt-driving`.
 - Mobile-first: ogni aggiunta va misurata su telefono medio (fps nell'HUD, `threejs-performance`).
 - Città da OpenStreetMap (ODbL, attribuzione sempre visibile). Vietati Google 3D Tiles e marchi di auto reali senza licenza.
 - Testi sempre IT + EN (`src/i18n.ts`); nessuna informazione affidata solo al colore; comandi rimappabili.

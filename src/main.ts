@@ -1,13 +1,13 @@
 import * as THREE from 'three/webgpu';
-import RAPIER from '@dimforge/rapier3d-compat';
+import initJolt from 'jolt-physics/wasm-compat';
+import { createJoltWorld } from './physics/jolt-world.js';
 import { buildCity, type CityData } from './city';
 import { createCar } from './car';
 import { readInput, enableGyro } from './input';
 import { t } from './i18n';
 
-const STEP = 1 / 60; // fisica a passo fisso: stessa simulazione su ogni dispositivo (base per il multiplayer)
-
-await RAPIER.init();
+// Fisica a passo fisso 60 Hz (dentro world.step): stessa simulazione su ogni dispositivo, base per il multiplayer.
+const Jolt = await initJolt();
 // WebGPU dove c'è, altrimenti three passa da solo a WebGL2.
 const renderer = new THREE.WebGPURenderer({ antialias: true });
 await renderer.init();
@@ -34,15 +34,14 @@ addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight);
 });
 
-const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
-world.timestep = STEP;
+const world: any = createJoltWorld(Jolt); // kit JS senza tipi (src/physics/)
 const data: CityData = await (await fetch('/data/fardella.json')).json();
-const car = createCar(world, RAPIER, scene, buildCity(data, scene, world, RAPIER));
+const car = createCar(Jolt, world, scene, buildCity(data, scene, world));
 
 // Camera d'inseguimento: segue solo l'imbardata (niente mal di mare), FOV che si apre con la velocità.
 const back = new THREE.Vector3(), look = new THREE.Vector3(), fwd = new THREE.Vector3();
 function chase(dt: number) {
-  fwd.set(1, 0, 0).applyQuaternion(car.mesh.quaternion).setY(0).normalize();
+  fwd.set(0, 0, 1).applyQuaternion(car.mesh.quaternion).setY(0).normalize();
   back.copy(car.mesh.position).addScaledVector(fwd, -7.5).setY(car.mesh.position.y + 2.8);
   camera.position.lerp(back, 1 - Math.exp(-dt * 6));
   look.copy(car.mesh.position).addScaledVector(fwd, 4).setY(car.mesh.position.y + 1);
@@ -54,16 +53,15 @@ function chase(dt: number) {
 }
 
 const speedEl = document.getElementById('speed')!, fpsEl = document.getElementById('fps')!;
-let acc = 0, last = performance.now(), fps = 60;
+let last = performance.now(), fps = 60, simTime = 0;
 renderer.setAnimationLoop((now) => {
   const dt = Math.min((now - last) / 1000, 0.25);
   last = now;
-  for (acc += dt; acc >= STEP; acc -= STEP) {
-    car.step(readInput(), STEP);
-    world.step();
-    car.afterStep();
-  }
-  car.sync(acc / STEP);
+  const alpha = world.step(dt, (h: number) => {
+    car.step(readInput(), h);
+    simTime += h;
+  });
+  car.sync(alpha);
   chase(dt);
   renderer.render(scene, camera);
   fps += (1 / Math.max(dt, 1e-3) - fps) * 0.05;
@@ -84,7 +82,8 @@ Object.assign(window, {
   __game: {
     ready: true,
     pos: () => car.mesh.position.toArray(),
-    fwd: () => new THREE.Vector3(1, 0, 0).applyQuaternion(car.mesh.quaternion).toArray(),
+    fwd: () => new THREE.Vector3(0, 0, 1).applyQuaternion(car.mesh.quaternion).toArray(),
     triangles: () => renderer.info.render.triangles,
+    simTime: () => simTime, // secondi simulati: i test non dipendono dagli fps
   },
 });

@@ -1,7 +1,6 @@
 // Dati OSM (già in metri locali, vedi scripts/fetch-osm.mjs) → strade a nastro + edifici estrusi, ciascuno in UNA mesh.
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import type RAPIER_T from '@dimforge/rapier3d-compat';
 
 type Pt = [number, number];
 export type CityData = {
@@ -11,13 +10,13 @@ export type CityData = {
 
 const FACADES = ['#e2d2b3', '#d6c09b', '#ecdfc8', '#cdb38a', '#e8d9bd', '#c7a982']; // intonaci e tufo trapanesi
 
-export function buildCity(data: CityData, scene: THREE.Scene, world: RAPIER_T.World, R: typeof RAPIER_T) {
+export function buildCity(data: CityData, scene: THREE.Scene, world: any) {
   // Terreno: Trapani è piatta, quindi un solo piano fa da suolo anche per la fisica.
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000), new THREE.MeshStandardMaterial({ color: '#8a8670' }));
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
   scene.add(ground);
-  world.createCollider(R.ColliderDesc.cuboid(3000, 0.5, 3000).setTranslation(0, -0.5, 0).setFriction(1));
+  world.createStaticBox({ x: 0, y: -0.5, z: 0, hx: 3000, hy: 0.5, hz: 3000 });
 
   // Strade: per ogni punto della polilinea, due vertici spostati di ±w/2 sulla normale media.
   const pos: number[] = [], idx: number[] = [];
@@ -59,9 +58,10 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: RAPIER_T.Wo
   buildings.castShadow = buildings.receiveShadow = true;
   scene.add(buildings);
 
-  // Collisioni edifici: un solo trimesh statico con la stessa geometria che si vede.
+  // Collisioni edifici: una sola mesh statica con la stessa geometria che si vede.
   const v = bGeo.getAttribute('position').array as Float32Array;
-  world.createCollider(R.ColliderDesc.trimesh(v, Uint32Array.from({ length: v.length / 3 }, (_, i) => i)));
+  world.createStaticMeshQueued({ key: 'edifici', positions: v, indices: Uint32Array.from({ length: v.length / 3 }, (_, i) => i), x: 0, y: 0, z: 0 });
+  world.pumpMeshQueue(1);
 
   // Partenza: a metà del tratto più lungo di Via Fardella, rivolti lungo la strada.
   const fardella = data.roads.filter((r) => r.name.includes('Fardella') && r.pts.length > 1)

@@ -9,14 +9,16 @@ La spec della **v1 giocabile** di Inzaiamo (takedown stile Burnout in città ita
 ## Notes
 
 - Prodotto e vincoli: `PRODUCT.md`; decisioni fisse: `CLAUDE.md`; brief originale: `PROMPT.md`.
-- Scheletro esistente: `src/` (guida libera su Via Fardella, Rapier, three WebGPU→WebGL2, fisica fissa 60 Hz).
+- Scheletro esistente: `src/` (guida libera su Via Fardella, Jolt, three WebGPU→WebGL2, fisica fissa 60 Hz).
 - Skill da consultare per ticket: `game-feel` (guida, crash), `threejs-performance` e `webgpu-threejs-tsl` (grafica), `blender-core`/`blender-export-pipelines`/`blender-game-optimization`/`glb-web-export` (pipeline città e auto), `impeccable` (HUD, menu, mondo visivo), `research`, `prototype`, `grilling`, `domain-modeling`.
 - Preferenze: mobile-first (telefono medio, orizzontale), comandi rimappabili, sicuro per daltonici, IT+EN, hosting Cloudflare.
-- Il prototipo Jolt usa la skill `wolffe/three.js-skills@jolt-driving` (da leggere e installare quando si apre il ticket).
+- Fisica: skill `jolt-driving` (installata) per tutto ciò che tocca veicoli e collisioni.
 
 ## Decisions so far
 
 <!-- una riga per ticket chiuso: [titolo](issues/NN-slug.md): sintesi -->
+
+- [Rapier vs Jolt alla guida](issues/01-rapier-vs-jolt.md): **Jolt**, con aiuti arcade che lo fanno guidare come Rapier (sterzata, spinta, derapata senza testacoda); WASM 0,92 contro 1,66 MB, ~2,4× meno CPU. Determinismo tra dispositivi diversi da verificare nel netcode.
 
 ## Not yet specified
 

@@ -27,7 +27,8 @@ npm run deploy     # build + wrangler deploy su Cloudflare (serve `npx wrangler 
 
 ```
 src/main.ts     renderer (WebGPU, fallback WebGL2), loop con fisica fissa a 60 Hz, camera d'inseguimento
-src/car.ts      auto: veicolo raycast di Rapier + forze arcade (manopole in TUNE)
+src/car.ts      auto: veicolo Jolt + aiuti arcade in sterzata, aderenza e derapata (manopole in TUNE e ASSIST)
+src/physics/    kit jolt-driving (mondo Jolt a passo fisso e veicolo), copiato invariato dalla skill
 src/city.ts     dati OSM → strade, edifici e collisioni
 src/input.ts    tastiera, gamepad, touch, giroscopio → un unico Input
 src/i18n.ts     testi IT/EN
