@@ -25,6 +25,7 @@ La spec della **v1 giocabile** di Inzaiamo (takedown stile Burnout in città ita
 - [Peso di avvio](issues/09-peso-avvio.md): obiettivo ≤ 5 s / ≤ 800 KB su Slow 4G (oggi ~1,18 MB, 7,5–9 s); avvio in parallelo, WASM separato, cache-first sugli asset con hash, schermata di caricamento. Dettagli in `docs/research/09-peso-avvio.md`.
 - [Sistema danni](issues/05-danni-auto.md): barra della salute (a zero = crash e ripartenza, takedown se è un rivale), guida invariata; morph target per zona + 2-3 pezzi staccabili; rallentatore come replay delle pose.
 - [Loop di gioco v1](issues/06-loop-di-gioco.md): Trapani con 3 percorsi (Via Fardella, lungomare e porto, salita SP31 funivia → Erice); guida libera + gara a takedown + time trial, 12 eventi a stelle, boost alla Burnout, traffico leggero, 3 auto; terreno TINITALY per la salita.
+- [blender-mcp da WSL](issues/03-blender-mcp.md): collegato; server MCP su Windows lanciato da WSL, Blender solo su localhost, telemetria spenta; percorsi WSL in Blender come `//wsl.localhost/Ubuntu/...`.
 
 ## Not yet specified
 

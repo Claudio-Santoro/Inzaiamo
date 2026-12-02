@@ -1,7 +1,7 @@
 # Collegare blender-mcp al Blender di Windows
 
 Type: task
-Status: claimed
+Status: resolved
 
 ## Question
 
@@ -21,3 +21,11 @@ Checklist per l'utente (Windows):
 3. In Blender, vista 3D > tasto N > scheda "MCP for Blender" > "Start MCP Server" (porta 9876).
 4. Claude (con il sì dell'utente): `claude mcp add blender -s local -e WSLENV=DISABLE_TELEMETRY -e DISABLE_TELEMETRY=true -- /mnt/c/Users/user/.local/bin/uvx.exe mcp-for-blender`, poi riavvio della sessione.
 5. Verifica: Claude crea un oggetto ed esporta un GLB in `\\wsl.localhost\Ubuntu\home\cla_san\repo\workspaceVS\Inzaiamo\.scratch\blender-test.glb`, poi ne controlla dimensione e contenuto da WSL.
+
+## Answer
+
+Collegato (2026-12-03). Blender 5.2.3 LTS su Windows, addon "MCP for Blender" su `127.0.0.1:9876` (solo locale), server MCP `mcp-for-blender` lanciato da WSL con l'`uvx.exe` di Windows, scope locale (in `~/.claude.json`, non nella repo), telemetria spenta.
+- Verifiche: `claude mcp list` → blender ✔ Connected; dall'addon `get_scene_info` risponde; un oggetto di prova esportato in GLB su un percorso WSL (69 KB, `glTF`, generatore Khronos glTF Blender I/O v5.2.41), poi rimosso dalla scena.
+- Insidia: da Blender i percorsi WSL vanno scritti con le barre in avanti, `//wsl.localhost/Ubuntu/home/...`; con le doppie barre rovesciate l'export fallisce.
+- Gli strumenti MCP compaiono in Claude solo in una sessione avviata dopo `claude mcp add`.
+- Sblocca il ticket 10 (confronto dei generatori di città).
