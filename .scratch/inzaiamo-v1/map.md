@@ -21,6 +21,7 @@ La spec della **v1 giocabile** di Inzaiamo (takedown stile Burnout in città ita
 - [Rapier vs Jolt alla guida](issues/01-rapier-vs-jolt.md): **Jolt**, con aiuti arcade che lo fanno guidare come Rapier (sterzata, spinta, derapata senza testacoda); WASM 0,92 contro 1,66 MB, ~2,4× meno CPU. Determinismo tra dispositivi diversi da verificare nel netcode.
 - [Grafica AAA su mobile](issues/04-grafica-aaa-mobile.md): un solo codice TSL, preset Basso/Medio/Alto con risoluzione dinamica; prima IBL + clearcoat, poi bloom/LUT, asfalto bagnato da materiale. Dettagli in `docs/research/04-grafica-mobile.md`.
 - [Pipeline città](issues/02-pipeline-citta.md): città generata in codice e cotta in GLB a riquadri (~256 m) con gltfpack; Blender solo per l'arte; budget ≤300k triangoli e ≤100 draw call. Confronto pratico dei generatori nel ticket 10. Dettagli in `docs/research/02-pipeline-citta.md`.
+- [Netcode multiplayer](issues/07-netcode.md): Durable Object autoritativo per stanza con Jolt a 60 Hz, predizione della propria auto + snapshot; Jolt npm senza flag deterministico ma stesso `.wasm` ovunque (da verificare nel ticket 11); serve una build propria di Jolt per stare nei 128 MB di Workers. Dettagli in `docs/research/07-netcode.md`.
 
 ## Not yet specified
 
