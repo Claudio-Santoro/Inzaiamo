@@ -22,6 +22,7 @@ La spec della **v1 giocabile** di Inzaiamo (takedown stile Burnout in città ita
 - [Grafica AAA su mobile](issues/04-grafica-aaa-mobile.md): un solo codice TSL, preset Basso/Medio/Alto con risoluzione dinamica; prima IBL + clearcoat, poi bloom/LUT, asfalto bagnato da materiale. Dettagli in `docs/research/04-grafica-mobile.md`.
 - [Pipeline città](issues/02-pipeline-citta.md): città generata in codice e cotta in GLB a riquadri (~256 m) con gltfpack; Blender solo per l'arte; budget ≤300k triangoli e ≤100 draw call. Confronto pratico dei generatori nel ticket 10. Dettagli in `docs/research/02-pipeline-citta.md`.
 - [Netcode multiplayer](issues/07-netcode.md): Durable Object autoritativo per stanza con Jolt a 60 Hz, predizione della propria auto + snapshot; Jolt npm senza flag deterministico ma stesso `.wasm` ovunque (da verificare nel ticket 11); serve una build propria di Jolt per stare nei 128 MB di Workers. Dettagli in `docs/research/07-netcode.md`.
+- [Peso di avvio](issues/09-peso-avvio.md): obiettivo ≤ 5 s / ≤ 800 KB su Slow 4G (oggi ~1,18 MB, 7,5–9 s); avvio in parallelo, WASM separato, cache-first sugli asset con hash, schermata di caricamento. Dettagli in `docs/research/09-peso-avvio.md`.
 
 ## Not yet specified
 
