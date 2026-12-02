@@ -6,11 +6,15 @@ import { createCar } from './car';
 import { readInput, enableGyro } from './input';
 import { t } from './i18n';
 
-// Fisica a passo fisso 60 Hz (dentro world.step): stessa simulazione su ogni dispositivo, base per il multiplayer.
-const Jolt = await initJolt();
 // WebGPU dove c'è, altrimenti three passa da solo a WebGL2.
 const renderer = new THREE.WebGPURenderer({ antialias: true });
-await renderer.init();
+// Avvio in parallelo (ticket 09): fisica, GPU e dati della città non dipendono l'uno dall'altro.
+// Fisica a passo fisso 60 Hz (dentro world.step): stessa simulazione su ogni dispositivo, base per il multiplayer.
+const [Jolt, data] = await Promise.all([
+  initJolt(),
+  fetch('/data/fardella.json').then((r) => r.json() as Promise<CityData>),
+  renderer.init(),
+]);
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5)); // mobile-first: oltre 1.5 il costo cresce più della resa
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
@@ -35,7 +39,6 @@ addEventListener('resize', () => {
 });
 
 const world: any = createJoltWorld(Jolt); // kit JS senza tipi (src/physics/)
-const data: CityData = await (await fetch('/data/fardella.json')).json();
 const car = createCar(Jolt, world, scene, buildCity(data, scene, world));
 
 // Camera d'inseguimento: segue solo l'imbardata (niente mal di mare), FOV che si apre con la velocità.
