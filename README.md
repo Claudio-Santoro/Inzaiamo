@@ -45,3 +45,4 @@ public/sw.js    service worker (rete prima, cache come riserva)
 ## Licenze dei dati
 
 Mappe © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), licenza ODbL: l'attribuzione è visibile nel gioco.
+I file `public/data/*.json` sono estratti di OpenStreetMap e restano sotto [ODbL](https://opendatacommons.org/licenses/odbl/); si rigenerano con `scripts/fetch-osm.mjs`.
