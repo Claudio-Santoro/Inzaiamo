@@ -19,6 +19,7 @@ La spec della **v1 giocabile** di Inzaiamo (takedown stile Burnout in città ita
 <!-- una riga per ticket chiuso: [titolo](issues/NN-slug.md): sintesi -->
 
 - [Rapier vs Jolt alla guida](issues/01-rapier-vs-jolt.md): **Jolt**, con aiuti arcade che lo fanno guidare come Rapier (sterzata, spinta, derapata senza testacoda); WASM 0,92 contro 1,66 MB, ~2,4× meno CPU. Determinismo tra dispositivi diversi da verificare nel netcode.
+- [Grafica AAA su mobile](issues/04-grafica-aaa-mobile.md): un solo codice TSL, preset Basso/Medio/Alto con risoluzione dinamica; prima IBL + clearcoat, poi bloom/LUT, asfalto bagnato da materiale. Dettagli in `docs/research/04-grafica-mobile.md`.
 
 ## Not yet specified
 
