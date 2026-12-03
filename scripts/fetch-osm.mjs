@@ -8,7 +8,9 @@ const DRIVABLE = 'motorway|trunk|primary|secondary|tertiary|unclassified|residen
 
 const query = `[out:json][timeout:90];
 (way["highway"~"^(${DRIVABLE})$"](${S},${W},${N},${E});
- way["building"](${S},${W},${N},${E}););
+ way["building"](${S},${W},${N},${E});
+ node["natural"="tree"](${S},${W},${N},${E});
+ way["natural"="tree_row"](${S},${W},${N},${E}););
 out geom tags;`;
 
 const res = await fetch('https://overpass-api.de/api/interpreter', {
@@ -24,12 +26,14 @@ const mLat = 111320, mLon = 111320 * Math.cos((ORIGIN.lat * Math.PI) / 180);
 const toXZ = (p) => [+((p.lon - ORIGIN.lon) * mLon).toFixed(1), +(-(p.lat - ORIGIN.lat) * mLat).toFixed(1)];
 
 const WIDTH = { primary: 12, secondary: 11, tertiary: 9, unclassified: 7, residential: 7, living_street: 5, service: 4 };
-const roads = [], buildings = [];
+const roads = [], buildings = [], trees = [], rows = [];
 for (const el of elements) {
+  if (el.type === 'node') { trees.push(toXZ(el)); continue; }
   if (!el.geometry) continue;
   const pts = el.geometry.map(toXZ);
   const t = el.tags ?? {};
-  if (t.highway) {
+  if (t.natural === 'tree_row') rows.push(pts);
+  else if (t.highway) {
     roads.push({ name: t.name ?? '', w: +t.width || WIDTH[t.highway] || 7, pts });
   } else {
     const h = +t.height || (+t['building:levels'] || 3) * 3.2;
@@ -37,6 +41,15 @@ for (const el of elements) {
   }
 }
 
-const out = { attribution: '© OpenStreetMap contributors (ODbL)', origin: ORIGIN, roads, buildings };
+// Filari: un albero ogni 8 m lungo la linea, saltando quelli già mappati come singoli alberi (entro 3 m).
+for (const pts of rows) for (let i = 1; i < pts.length; i++) {
+  const [ax, az] = pts[i - 1], [bx, bz] = pts[i], n = Math.max(1, Math.round(Math.hypot(bx - ax, bz - az) / 8));
+  for (let k = i === 1 ? 0 : 1; k <= n; k++) {
+    const p = [+(ax + ((bx - ax) * k) / n).toFixed(1), +(az + ((bz - az) * k) / n).toFixed(1)];
+    if (!trees.some(([x, z]) => Math.hypot(x - p[0], z - p[1]) < 3)) trees.push(p);
+  }
+}
+
+const out = { attribution: '© OpenStreetMap contributors (ODbL)', origin: ORIGIN, roads, buildings, trees };
 writeFileSync(new URL('../public/data/fardella.json', import.meta.url), JSON.stringify(out));
-console.log(`strade ${roads.length}, edifici ${buildings.length}`);
+console.log(`strade ${roads.length}, edifici ${buildings.length}, alberi ${trees.length}`);
