@@ -16,7 +16,7 @@ export function createTraffic(Jolt: any, world: any, scene: THREE.Scene, data: C
   const pos = new Map<string, Pt>(), adj = new Map<string, { k: string; w: number; one: boolean }[]>();
   for (const r of data.roads) if (r.w >= MIN_W) for (let i = 1; i < r.pts.length; i++) {
     for (const [a, b] of r.oneway ? [[r.pts[i - 1], r.pts[i]]] : [[r.pts[i - 1], r.pts[i]], [r.pts[i], r.pts[i - 1]]]) {
-      pos.set(key(a), a);
+      pos.set(key(a), a); pos.set(key(b), b); // anche l'arrivo: in fondo a un senso unico è solo arrivo
       (adj.get(key(a)) ?? adj.set(key(a), []).get(key(a))!).push({ k: key(b), w: r.w, one: !!r.oneway });
     }
   }

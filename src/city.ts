@@ -65,15 +65,15 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
     scene.add(b);
   }
   scene.add(sea());
-  // Monte di Erice: mesh e collisioni dal rilievo (terrain.ts). Le strade che salgono seguono il profilo `level`.
+  // Monte di Erice (terrain.ts): prima le strade (il terreno si adatta a loro), poi mesh e collisioni.
+  const { profiles, level } = terrain.roads(data.roads);
   terrain.build(scene);
   terrain.colliders(world);
-  const { profiles, level } = terrain.roads(data.roads);
   const hill: number[] = []; // collisioni di carreggiate e incroci sul pendio (in piano basta il suolo)
 
   // Strade: per ogni punto della polilinea, due vertici spostati di ±w/2 sulla normale media. Sul pendio i punti sono
-  // quelli del profilo (ogni 5 m, quota liscia, piano in sezione) e sotto i bordi c'è un muretto che scende di 4 m.
-  const pos: number[] = [], idx: number[] = [], wall: number[] = [];
+  // quelli del profilo (ogni 5 m, quota liscia, piano in sezione), appena sopra il ripiano del terreno.
+  const pos: number[] = [], idx: number[] = [];
   data.roads.forEach((r, ri) => {
     const pr = profiles[ri], pts = pr ?? r.pts.map(([x, z]): [number, number, number] => [x, z, 0]);
     const base = pos.length / 3, n = pts.length;
@@ -89,15 +89,10 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
         if (pr) {
           const P = (v: number, c: number) => pos[v * 3 + c];
           for (const t of [k, k + 1, k + 2, k + 1, k + 3, k + 2]) hill.push(P(t, 0), P(t, 1), P(t, 2));
-          for (const [u, v] of [[k, k + 2], [k + 1, k + 3]]) {
-            const ax = P(u, 0), ay = P(u, 1), az = P(u, 2), bx = P(v, 0), by = P(v, 1), bz = P(v, 2);
-            wall.push(ax, ay, az, bx, by, bz, bx, by - 4, bz, ax, ay, az, bx, by - 4, bz, ax, ay - 4, az);
-          }
         }
       }
     }
   });
-  if (wall.length) scene.add(new THREE.Mesh(tris(wall), new THREE.MeshStandardMaterial({ color: '#9c9483', roughness: 0.95, side: THREE.DoubleSide })));
   const roadGeo = new THREE.BufferGeometry();
   roadGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   roadGeo.setIndex(idx);

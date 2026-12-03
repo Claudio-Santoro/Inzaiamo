@@ -9,7 +9,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 const ORIGIN = { lat: 38.0193, lon: 12.5250 }; // come fetch-osm.mjs
 const mLat = 111320, mLon = 111320 * Math.cos((ORIGIN.lat * Math.PI) / 180);
 // Area: la città più tutto il monte di Erice e i piedi (z negativo è nord).
-const X0 = -3200, X1 = 9800, Z0 = -6000, Z1 = 3000, STEP = 20, SEA = -32768;
+const X0 = -3200, X1 = 9800, Z0 = -6000, Z1 = 3000, STEP = 10, SEA = -32768;
 
 const file = process.argv[2];
 if (!file) throw new Error('uso: node scripts/build-dem.mjs w42080_s10.tif');

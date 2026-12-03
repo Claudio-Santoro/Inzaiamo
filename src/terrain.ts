@@ -20,7 +20,7 @@ export function hazeMaterial() {
   return m;
 }
 
-const LIFT = 25, CELL = 16, FINE_NEAR = 900, SKIRT = 15, SEA_FLOOR = -30, SIDE = 2;
+const LIFT = 25, CELL = 32, FINE_NEAR = 900, SKIRT = 15, SEA_FLOOR = -30, SIDE = 2;
 
 export type Terrain = ReturnType<typeof makeTerrain>;
 
@@ -58,9 +58,10 @@ export function makeTerrain(m: Meta, raw: Int16Array) {
   const cells: { fine: THREE.Mesh | null; coarse: THREE.Mesh; c: THREE.Vector3; ci: number; cj: number; group: THREE.Group }[] = [];
   const C_LOW = new THREE.Color('#b0a46e'), C_MACCHIA = new THREE.Color('#6f7a45'), C_ROCK = new THREE.Color('#a79e8a');
   const material = hazeMaterial();
-  const cellMesh = (ci: number, cj: number, k: number) => {
+  // low: la mesh rada vicina (oltre FINE_NEAR) sta 1,5 m sotto quella vera, così nelle conche non copre le strade.
+  const cellMesh = (ci: number, cj: number, k: number, low = false) => {
     const n = CELL / k + 1, pos: number[] = [], col: number[] = [], idx: number[] = [], c = new THREE.Color();
-    const y = (i: number, j: number) => (sea[Math.min(nz - 1, j) * nx + Math.min(nx - 1, i)] ? -10 : at(i, j) || -0.1); // piano: sotto la terraferma piatta
+    const y = (i: number, j: number) => (sea[Math.min(nz - 1, j) * nx + Math.min(nx - 1, i)] ? -10 : at(i, j) ? at(i, j) - (low ? 1.5 : 0) : -0.1); // piano: sotto la terraferma piatta
     for (let b = 0; b < n; b++) for (let a = 0; a < n; a++) {
       const i = ci * CELL + a * k, j = cj * CELL + b * k, h = y(i, j);
       pos.push(x0 + i * step, h, z0 + j * step);
@@ -99,7 +100,7 @@ export function makeTerrain(m: Meta, raw: Int16Array) {
       const group = new THREE.Group();
       for (let cj = 0; cj * CELL < nz - 1; cj++) for (let ci = 0; ci * CELL < nx - 1; ci++) {
         if (ci * CELL + CELL > nx - 1 || cj * CELL + CELL > nz - 1 || !hasRelief(ci * CELL, cj * CELL, CELL)) continue;
-        const coarse = cellMesh(ci, cj, 4); // la fitta si costruisce quando la camera si avvicina
+        const coarse = cellMesh(ci, cj, 4, true); // rada a 40 m; la fitta (10 m) si costruisce quando la camera si avvicina
         group.add(coarse);
         cells.push({ fine: null, coarse, c: coarse.geometry.boundingSphere!.center, ci, cj, group });
       }
@@ -109,7 +110,7 @@ export function makeTerrain(m: Meta, raw: Int16Array) {
     backdrop() {
       const parts: THREE.BufferGeometry[] = [];
       for (let cj = 0; cj * CELL + CELL <= nz - 1; cj++) for (let ci = 0; ci * CELL + CELL <= nx - 1; ci++)
-        if (hasRelief(ci * CELL, cj * CELL, CELL)) parts.push(cellMesh(ci, cj, 4).geometry);
+        if (hasRelief(ci * CELL, cj * CELL, CELL)) parts.push(cellMesh(ci, cj, 8).geometry);
       return parts.length ? new THREE.Mesh(mergeGeometries(parts)!, hazeMaterial()) : null;
     },
     /** Ogni frame: celle fitte vicino alla camera, rade lontano. */
@@ -121,9 +122,9 @@ export function makeTerrain(m: Meta, raw: Int16Array) {
         k.coarse.visible = !near;
       }
     },
-    /** Collisioni: campi di altezza statici da 32 celle (640 m) dove c'è rilievo; mare a -30 m. */
+    /** Collisioni: campi di altezza statici da 64 celle (640 m) dove c'è rilievo; mare a -30 m. */
     colliders(world: any) {
-      const C = 32;
+      const C = 64;
       for (let j0 = 0; j0 + C < nz; j0 += C) for (let i0 = 0; i0 + C < nx; i0 += C) {
         if (!hasRelief(i0, j0, C)) continue;
         const heights = new Float32Array((C + 1) * (C + 1));
@@ -131,20 +132,59 @@ export function makeTerrain(m: Meta, raw: Int16Array) {
         world.createHeightfieldChunk({ x: x0 + i0 * step, z: z0 + j0 * step, size: C * step, cells: C, heights });
       }
     },
-    /** Strade sul pendio: profilo per strada (punti ogni 5 m con quota, null se in piano) e quota stradale level(x, z). */
+    /** Strade sul pendio, da chiamare prima di build() e colliders(): profilo per strada (punti ogni 5 m con quota,
+     *  null se in piano) e quota stradale level(x, z). Le strade seguono il rilievo sfocato (~40 m): pendenze dolci,
+     *  niente gobbe, e agli incroci due strade hanno la stessa quota perché la leggono dallo stesso campo. Poi è il
+     *  terreno ad adattarsi alla strada: ripiano sotto la carreggiata, scarpate di scavo o riporto raccordate in 20 m. */
     roads(roads: { w: number; pts: Pt[] }[]) {
+      // Rilievo sfocato: due passate di media mobile su 9 nodi (±40 m), per righe e per colonne.
+      let s = Float32Array.from(g);
+      for (let pass = 0; pass < 2; pass++) {
+        const t = new Float32Array(s.length);
+        for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) { let a = 0; for (let d = -4; d <= 4; d++) a += s[j * nx + Math.min(nx - 1, Math.max(0, i + d))]; t[j * nx + i] = a / 9; }
+        for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) { let a = 0; for (let d = -4; d <= 4; d++) a += t[Math.min(nz - 1, Math.max(0, j + d)) * nx + i]; s[j * nx + i] = a / 9; }
+      }
+      const S = (x: number, z: number) => {
+        const fx = Math.min(nx - 1.001, Math.max(0, (x - x0) / step)), fz = Math.min(nz - 1.001, Math.max(0, (z - z0) / step)), i = Math.floor(fx), j = Math.floor(fz), tx = fx - i, tz = fz - j;
+        return (s[j * nx + i] * (1 - tx) + s[j * nx + i + 1] * tx) * (1 - tz) + (s[(j + 1) * nx + i] * (1 - tx) + s[(j + 1) * nx + i + 1] * tx) * tz;
+      };
       const profiles = roads.map((r) => {
-        const hw = r.w / 2 + SIDE, pts = resample(r.pts, 5);
-        const rawY = pts.map((p, i) => {
-          const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-          const nX = -(b[1] - a[1]) / l, nZ = (b[0] - a[0]) / l, h = Math.max(H(p[0], p[1]), H(p[0] + nX * hw, p[1] + nZ * hw), H(p[0] - nX * hw, p[1] - nZ * hw));
-          return h > 0 ? h + 0.25 : 0;
-        });
-        if (!rawY.some((y) => y > 0)) return null;
-        // Liscia lungo la strada (media su ±20 m) senza mai scendere sotto il terreno.
-        const y = rawY.map((v, i) => { let s = 0, n = 0; for (let k = Math.max(0, i - 4); k <= Math.min(rawY.length - 1, i + 4); k++) { s += rawY[k]; n++; } return Math.max(v, s / n); });
-        return pts.map((p, i): [number, number, number] => [p[0], p[1], y[i]]);
+        const pts = resample(r.pts, 5), y = pts.map(([x, z]) => S(x, z));
+        return y.some((v) => v > 0.05) ? pts.map((p, i): [number, number, number] => [p[0], p[1], y[i]]) : null;
       });
+      // Il terreno si adatta. I nodi entro carreggiata + marciapiede + una diagonale di cella sono esattamente al ripiano,
+      // 15 cm sotto la strada: così ogni cella toccata dalla strada ha i 4 angoli lì e il terreno non la copre mai (se due
+      // strade si contendono un nodo, la più bassa: l'altra resta sopra, mai sepolta). Attorno, per 15 m, il terreno si
+      // raccorda al rilievo vero; conta il campione di strada più vicino.
+      const bestT = new Float32Array(nx * nz).fill(Infinity), bestY = new Float32Array(nx * nz), forced = new Uint8Array(nx * nz);
+      profiles.forEach((pr, ri) => {
+        if (!pr) return;
+        const c = roads[ri].w / 2 + SIDE + step * Math.SQRT2;
+        for (const [x, z, y] of pr) {
+          for (let b = Math.max(0, Math.ceil((z - c - z0) / step)); b <= Math.min(nz - 1, Math.floor((z + c - z0) / step)); b++)
+            for (let a = Math.max(0, Math.ceil((x - c - x0) / step)); a <= Math.min(nx - 1, Math.floor((x + c - x0) / step)); a++) {
+              if (Math.hypot(x0 + a * step - x, z0 + b * step - z) > c) continue;
+              const k = b * nx + a;
+              if (!forced[k] || y - 0.15 < bestY[k]) { forced[k] = 1; bestT[k] = -1; bestY[k] = y - 0.15; }
+            }
+        }
+      });
+      profiles.forEach((pr, ri) => {
+        if (!pr) return;
+        const r1 = roads[ri].w / 2 + SIDE + step * Math.SQRT2, r2 = r1 + 15;
+        for (const [x, z, y] of pr) {
+          const i0 = Math.max(0, Math.floor((x - r2 - x0) / step)), i1 = Math.min(nx - 1, Math.ceil((x + r2 - x0) / step));
+          const j0 = Math.max(0, Math.floor((z - r2 - z0) / step)), j1 = Math.min(nz - 1, Math.ceil((z + r2 - z0) / step));
+          for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+            const k = j * nx + i, t = (Math.hypot(x0 + i * step - x, z0 + j * step - z) - r1) / 15;
+            if (!forced[k] && t < 1 && t < bestT[k]) { bestT[k] = Math.max(0, t); bestY[k] = y - 0.15; }
+          }
+        }
+      });
+      for (let k = 0; k < g.length; k++) if (bestT[k] < 1 && !sea[k]) {
+        const w = 1 - THREE.MathUtils.smoothstep(bestT[k], 0, 1);
+        g[k] = Math.max(0, g[k] + (bestY[k] - g[k]) * w);
+      }
       // Quota stradale: il campione di profilo più vicino, se entro carreggiata + marciapiede + 1 m; se no il terreno
       // (così chi esce di strada verso valle non viene riportato su dalla rete del kit).
       const GRID = 12, grid = new Map<number, [number, number, number, number][]>(), key = (gx: number, gz: number) => (gx + 4096) * 8192 + gz + 4096;
