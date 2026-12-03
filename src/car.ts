@@ -123,6 +123,11 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
       assist(input, h);
       const after = car.body.GetLinearVelocity(); lvx = after.GetX(); lvz = after.GetZ();
     },
+    /** Posa fisica (non interpolata), da leggere dentro il passo fisso. */
+    pose() {
+      const p = car.body.GetPosition(), q = car.body.GetRotation(), qx = q.GetX(), qy = q.GetY(), qz = q.GetZ(), qw = q.GetW();
+      return { x: p.GetX(), y: p.GetY(), z: p.GetZ(), yaw: Math.atan2(2 * (qx * qz + qw * qy), 1 - 2 * (qx * qx + qy * qy)) };
+    },
     health: () => health,
     wrecked: () => wreck > 0,
     /** Ammaccature per zona (muso, coda, destra, sinistra) e un contatore che cambia a ogni nuovo danno. */

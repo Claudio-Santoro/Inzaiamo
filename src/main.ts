@@ -8,6 +8,8 @@ import { t } from './i18n';
 import { createMinimap } from './minimap';
 import { createBackdrop } from './backdrop';
 import { dentCar } from './carModel';
+import { buildRoute, ANELLO_FARDELLA } from './route';
+import { createTimeTrial } from './timetrial';
 import { setupSky } from './sky';
 
 // WebGPU dove c'è, altrimenti three passa da solo a WebGL2.
@@ -39,6 +41,10 @@ addEventListener('resize', () => {
 const world: any = createJoltWorld(Jolt); // kit JS senza tipi (src/physics/)
 const car = createCar(Jolt, world, scene, buildCity(data, scene, world));
 const minimap = createMinimap(data, document.getElementById('minimap') as HTMLCanvasElement);
+const anello = buildRoute(data, ANELLO_FARDELLA);
+const trial = createTimeTrial(anello, 'anello-fardella', scene);
+minimap.setRoute(anello.pts);
+const ttHud = { tt: document.getElementById('tt')!, banner: document.getElementById('result')! };
 
 // Camera d'inseguimento: segue solo l'imbardata (niente mal di mare), FOV che si apre con la velocità.
 const back = new THREE.Vector3(), look = new THREE.Vector3(), fwd = new THREE.Vector3();
@@ -53,7 +59,7 @@ function chase(dt: number) {
   sky.follow(car.mesh.position);
   cullCity(camera.position);
   backdrop.update(camera.position);
-  minimap.update(car.mesh.position, fwd, car.speed());
+  minimap.update(car.mesh.position, fwd, car.speed(), trial.target());
 }
 
 const saluteEl = document.getElementById('salute')!, hpEl = document.getElementById('hp')!, segs = [...saluteEl.querySelectorAll('i')], crashEl = document.getElementById('crash')!;
@@ -75,9 +81,11 @@ renderer.setAnimationLoop((now) => {
   last = now;
   const alpha = world.step(dt, (h: number) => {
     car.step(readInput(), h);
+    trial.step(car.pose());
     simTime += h;
   });
   car.sync(alpha);
+  trial.frame(ttHud, alpha);
   const dmg = car.damage();
   if (dmg.version !== dentVersion) { dentVersion = dmg.version; dentCar(car.mesh, dmg.zones); }
   const on = Math.ceil(car.health() / 12.5);

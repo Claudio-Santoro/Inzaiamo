@@ -55,11 +55,16 @@
       #salute.low .bar i:not(.off) { animation: low 0.7s steps(2, jump-none) infinite; }
       @keyframes low { 50% { opacity: 0.35; } }
       /* Schianto: l'unico momento in cui il centro alto parla, mentre non si guida. */
-      #crash { position: absolute; top: 18%; left: 50%; translate: -50% 0; font-size: clamp(34px, 6vw, 64px); font-weight: 800; letter-spacing: 0.02em; opacity: 0; scale: 1.15;
+      /* Prova a tempo: in alto a sinistra sotto fps, giro e tempo grandi a cifre ferme. */
+      #tt { margin-top: 10px; display: grid; gap: 2px; justify-items: start; }
+      #tt span { font-size: 13px; letter-spacing: 0.12em; }
+      #tt b { font-size: 34px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+      #tt small { font-size: 12px; font-weight: 500; font-style: normal; opacity: 0.85; max-width: 34ch; font-variant-numeric: tabular-nums; }
+      .banner { position: absolute; top: 18%; left: 50%; translate: -50% 0; font-size: clamp(34px, 6vw, 64px); font-weight: 800; letter-spacing: 0.02em; opacity: 0; scale: 1.15;
         transition: opacity 200ms var(--ease), scale 400ms var(--ease); white-space: nowrap; }
-      #crash.on { opacity: 1; scale: 1; }
-      #crash small { display: block; text-align: center; font-size: 0.3em; letter-spacing: 0.14em; font-weight: 600; opacity: 0.9; }
-      @media (prefers-reduced-motion: reduce) { #salute.low .bar i { animation: none; } #crash { transition-duration: 1ms; } }
+      .banner.on { opacity: 1; scale: 1; }
+      .banner small { display: block; text-align: center; font-size: 0.3em; letter-spacing: 0.14em; font-weight: 600; opacity: 0.9; }
+      @media (prefers-reduced-motion: reduce) { #salute.low .bar i { animation: none; } .banner { transition-duration: 1ms; } }
 
       /* Comandi touch: solo su schermi touch. Ogni pulsante ha icona + testo (mai solo colore). */
       .touch { display: none; }
@@ -89,12 +94,14 @@
     <div id="game"></div>
     <div class="hud shadow">
       <div id="meta"><span id="fps">– fps</span><span id="help" data-i18n="help"></span></div>
+      <div id="tt"></div>
       <div id="speedo">
         <svg viewBox="0 0 200 112" aria-hidden="true"><path class="track" d="M20 104 A80 80 0 0 1 180 104" /><path id="arc" pathLength="100" d="M20 104 A80 80 0 0 1 180 104" /><path id="tip" pathLength="100" d="M20 104 A80 80 0 0 1 180 104" /></svg>
         <span id="speed">0</span><small>KM/H</small>
       </div>
       <div id="salute"><span data-i18n="health"></span> <span id="hp">8/8</span><div class="bar" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
-      <p id="crash" role="status" aria-live="assertive"><span data-i18n="crash"></span><small data-i18n="crashSub"></small></p>
+      <p id="result" class="banner" role="status" aria-live="polite"></p>
+      <p id="crash" class="banner" role="status" aria-live="assertive"><span data-i18n="crash"></span><small data-i18n="crashSub"></small></p>
       <canvas id="minimap" role="img" data-i18n-label="map"></canvas>
       <p id="osm">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors</p>
 

@@ -3,6 +3,7 @@ import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { streetDetails, ROAD_COLOR } from './streets';
 import { facadeMaterial, tagBuilding } from './facades';
+import { buildRoute, ANELLO_FARDELLA } from './route';
 import { positionWorld, time, mx_noise_vec3, vec3, normalize, transformNormalToView } from 'three/tsl';
 
 type Pt = [number, number];
@@ -83,6 +84,9 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any) {
   // Incroci, marciapiedi e segnaletica in una mesh; marciapiedi e cordoli sono anche collisioni (si sale sul cordolo).
   // Si costruiscono subito (~150 ms su desktop) perché la fisica deve essere uguale su ogni dispositivo dal primo passo.
   const details = streetDetails(data.roads);
+  // Percorsi di gara sgombri: niente auto in sosta entro 8 m dalla linea (i circuiti di Burnout sono chiusi).
+  const race = [buildRoute(data, ANELLO_FARDELLA).pts];
+  details.parked = details.parked.filter(([x, z]) => !race.some((pts) => pts.some((a, i) => segDist(x, z, a, pts[(i + 1) % pts.length]) < 8)));
   scene.add(split(details.geometry, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide }), 600, false));
   world.createStaticMeshQueued({ key: 'marciapiedi', positions: details.solid, indices: Uint32Array.from({ length: details.solid.length / 3 }, (_, i) => i), x: 0, y: 0, z: 0 });
 
@@ -303,4 +307,9 @@ function palmTrees(at: Pt[]) {
   const g = instances(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, flatShading: true }), at.map(([x, z], i) => [x, z, r(i) * 6.28]));
   g.traverse((o) => (o.castShadow = true));
   return g;
+}
+
+function segDist(x: number, z: number, [ax, az]: Pt, [bx, bz]: Pt) {
+  const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2));
+  return Math.hypot(x - ax - dx * t, z - az - dz * t);
 }

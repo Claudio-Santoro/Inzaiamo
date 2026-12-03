@@ -31,10 +31,13 @@ export function createMinimap(data: CityData, el: HTMLCanvasElement) {
   const ctx = el.getContext('2d')!;
   const citta = getComputedStyle(document.documentElement).getPropertyValue('--citta').trim() || '#ff6a00';
   let range = 200; // metri dal centro al bordo
+  let route: [number, number][] | null = null;
 
   return {
     /** Ogni frame: posizione dell'auto, direzione del muso sul piano (x, z) e velocità in m/s. */
-    update(p: THREE.Vector3, fwd: THREE.Vector3, speed: number) {
+    /** Giro della prova a tempo, disegnato sopra le strade nel colore città. */
+    setRoute(pts: [number, number][] | null) { route = pts; },
+    update(p: THREE.Vector3, fwd: THREE.Vector3, speed: number, target?: [number, number]) {
       const dpr = Math.min(devicePixelRatio, 2), size = Math.round(el.clientWidth * dpr);
       if (!size) return;
       if (el.width !== size) el.width = el.height = size;
@@ -47,7 +50,17 @@ export function createMinimap(data: CityData, el: HTMLCanvasElement) {
       const cy = r * 1.25; // auto sotto il centro: si vede più strada davanti che dietro
       const rot = -Math.PI / 2 - Math.atan2(fwd.z, fwd.x);
       ctx.translate(r, cy); ctx.rotate(rot); ctx.scale(k, k);
-      ctx.drawImage(map, -(p.x - x0) * S, -(p.z - z0) * S);
+      ctx.drawImage(map, -(p.x - x0) * S, -(p.z - z0) * S); // da qui 1 unità = 1 px dell'immagine, origine sull'auto
+      if (route) {
+        ctx.strokeStyle = citta; ctx.lineWidth = 4 * dpr / k; ctx.lineJoin = 'round';
+        ctx.beginPath();
+        route.forEach(([x, z], i) => (i ? ctx.lineTo((x - p.x) * S, (z - p.z) * S) : ctx.moveTo((x - p.x) * S, (z - p.z) * S)));
+        ctx.closePath(); ctx.stroke();
+      }
+      if (target) { // prossima porta: anello bianco pieno di nero, forma diversa dalla freccia
+        ctx.beginPath(); ctx.arc((target[0] - p.x) * S, (target[1] - p.z) * S, 5 * dpr / k, 0, Math.PI * 2);
+        ctx.fillStyle = '#111'; ctx.fill(); ctx.lineWidth = 2.5 * dpr / k; ctx.strokeStyle = '#fff'; ctx.stroke();
+      }
       ctx.restore();
       // Nord: una N sul bordo, dove punta il nord (-z) nella mappa ruotata.
       const na = rot - Math.PI / 2, nr = r - 11 * dpr;
