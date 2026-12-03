@@ -11,6 +11,7 @@ import { dentCar } from './carModel';
 import { buildRoute, ANELLO_FARDELLA } from './route';
 import { createTimeTrial } from './timetrial';
 import { createAudio } from './audio';
+import { createTraffic } from './traffic';
 import { setupSky } from './sky';
 
 // WebGPU dove c'è, altrimenti three passa da solo a WebGL2.
@@ -42,6 +43,7 @@ addEventListener('resize', () => {
 const world: any = createJoltWorld(Jolt); // kit JS senza tipi (src/physics/)
 const car = createCar(Jolt, world, scene, buildCity(data, scene, world));
 const minimap = createMinimap(data, document.getElementById('minimap') as HTMLCanvasElement);
+const traffic = createTraffic(Jolt, world, scene, data);
 const anello = buildRoute(data, ANELLO_FARDELLA);
 const trial = createTimeTrial(anello, 'anello-fardella', scene);
 minimap.setRoute(anello.pts);
@@ -84,10 +86,12 @@ renderer.setAnimationLoop((now) => {
   last = now;
   const alpha = world.step(dt, (h: number) => {
     car.step(readInput(), h);
+    if (traffic.step(car.pose(), car.speed())) car.addBoost(15); // quasi-incidente
     trial.step(car.pose());
     simTime += h;
   });
   car.sync(alpha);
+  traffic.sync(alpha);
   trial.frame(ttHud, alpha);
   const dmg = car.damage();
   if (dmg.version !== dentVersion) {
@@ -135,6 +139,7 @@ Object.assign(window, {
     pos: () => car.mesh.position.toArray(),
     fwd: () => new THREE.Vector3(0, 0, 1).applyQuaternion(car.mesh.quaternion).toArray(),
     triangles: () => renderer.info.render.triangles,
+    traffic: () => traffic.positions(),
     simTime: () => simTime, // secondi simulati: i test non dipendono dagli fps
   },
 });

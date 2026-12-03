@@ -63,7 +63,8 @@ for (const el of elements) {
   const t = el.tags ?? {};
   if (t.natural === 'tree_row') rows.push(pts);
   else if (t.highway) {
-    roads.push({ name: t.name ?? '', w: +t.width || WIDTH[t.highway] || 7, pts });
+    const one = t.oneway === 'yes' || t.oneway === '1' ? 1 : t.oneway === '-1' ? -1 : 0; // senso unico (-1: contro il disegno)
+    roads.push({ name: t.name ?? '', w: +t.width || WIDTH[t.highway] || 7, pts: one === -1 ? pts.reverse() : pts, ...(one ? { oneway: 1 } : {}) });
   } else {
     const h = +t.height || (+t['building:levels'] ? +t['building:levels'] * 3.2 + 0.6 : guessHeight(t.building, pts, el.id));
     buildings.push({ h: +h.toFixed(1), pts: pts.slice(0, -1) }); // OSM chiude il poligono ripetendo il primo punto

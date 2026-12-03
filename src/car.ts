@@ -151,6 +151,8 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
     },
     health: () => health,
     boost: () => boost,
+    /** Boost guadagnato (quasi-incidenti, e poi takedown e contromano). */
+    addBoost(n: number) { boost = Math.min(100, boost + n); },
     boosting: () => boosting,
     wrecked: () => wreck > 0,
     /** Ammaccature per zona (muso, coda, destra, sinistra) e un contatore che cambia a ogni nuovo danno. */

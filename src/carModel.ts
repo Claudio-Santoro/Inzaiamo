@@ -89,3 +89,23 @@ export function dentCar(mesh: THREE.Object3D, zones: number[]) {
     o.geometry.computeVertexNormals();
   });
 }
+
+/** Auto intera (scocca + ruote ferme) cotta in una geometria con colori ai vertici: per il traffico in InstancedMesh,
+ *  una chiamata di disegno per tutte. Scocca bianca: la vernice la dà il colore d'istanza. */
+export function bakeCar(): THREE.BufferGeometry {
+  const car = buildCarMesh('#ffffff');
+  for (const [x, z] of [[-0.82, 1.35], [0.82, 1.35], [-0.82, -1.3], [0.82, -1.3]]) { const w = buildWheel(0.34, 0.24); w.position.set(x, -0.26, z); car.add(w); }
+  car.updateMatrixWorld(true);
+  const parts: THREE.BufferGeometry[] = [];
+  car.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    const m = o.material as THREE.MeshStandardMaterial, src = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', src.getAttribute('position')); g.setAttribute('normal', src.getAttribute('normal'));
+    g.applyMatrix4(o.matrixWorld);
+    const c = m.color.clone().add(m.emissive.clone().multiplyScalar(m.emissiveIntensity * 0.5)), n = g.getAttribute('position').count;
+    g.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: n * 3 }, (_, i) => [c.r, c.g, c.b][i % 3]), 3));
+    parts.push(g);
+  });
+  return mergeGeometries(parts)!;
+}

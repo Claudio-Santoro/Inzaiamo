@@ -8,7 +8,7 @@ import { positionWorld, time, mx_noise_vec3, vec3, normalize, transformNormalToV
 
 type Pt = [number, number];
 export type CityData = {
-  roads: { name: string; w: number; pts: Pt[] }[];
+  roads: { name: string; w: number; pts: Pt[]; oneway?: 1 }[];
   buildings: { h: number; pts: Pt[] }[];
   trees?: Pt[];
   land?: Pt[][]; // terraferma e isolotti dalla costa OSM (scripts/fetch-osm.mjs)
