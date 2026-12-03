@@ -17,25 +17,7 @@ export function createTimeTrial(route: Route, id: string, scene: THREE.Scene) {
   // Medaglie dalla lunghezza: media di 95 / 82 / 70 km/h (da ritarare guidando).
   const total = route.length * LAPS, medals = [26.4, 22.8, 19.4].map((v) => Math.round((total / v) * 60));
 
-  // Porte: due pali e una fascia; quella di partenza a scacchi. Se ne vede una sola, la prossima.
-  const gate = (start: boolean) => {
-    const g = new THREE.Group();
-    const orange = new THREE.MeshStandardMaterial({ color: '#ff6a00', emissive: '#ff6a00', emissiveIntensity: 0.35, roughness: 0.6 });
-    for (const s of [-1, 1]) { const post = new THREE.Mesh(new THREE.BoxGeometry(0.5, 6, 0.5), orange); post.position.set(s * 8.5, 3, 0); g.add(post); }
-    let mat: THREE.Material = orange;
-    if (start) {
-      const c = document.createElement('canvas'); c.width = 256; c.height = 32;
-      const x = c.getContext('2d')!;
-      for (let i = 0; i < 16; i++) for (let j = 0; j < 2; j++) { x.fillStyle = (i + j) % 2 ? '#111' : '#f4f4f4'; x.fillRect(i * 16, j * 16, 16, 16); }
-      const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
-      mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.7 });
-    }
-    const band = new THREE.Mesh(new THREE.BoxGeometry(17.5, 1.1, 0.25), mat); band.position.y = 6.2; g.add(band);
-    g.traverse((o) => (o.castShadow = true));
-    scene.add(g);
-    return g;
-  };
-  const startGate = gate(true), nextGate = gate(false);
+  const startGate = buildGate(scene, true), nextGate = buildGate(scene, false);
   const place = (g: THREE.Group, i: number) => {
     const { p, dir } = route.gates[i];
     g.position.set(p[0], 0, p[1]);
@@ -113,4 +95,23 @@ export function createTimeTrial(route: Route, id: string, scene: THREE.Scene) {
 function clock(steps: number) {
   const s = steps / 60, m = Math.floor(s / 60);
   return `${m}:${(s - m * 60).toFixed(2).padStart(5, '0')}`;
+}
+
+// Porta: due pali e una fascia; quella di partenza a scacchi. Se ne vede una sola, la prossima.
+export function buildGate(scene: THREE.Scene, start: boolean) {
+  const g = new THREE.Group();
+  const orange = new THREE.MeshStandardMaterial({ color: '#ff6a00', emissive: '#ff6a00', emissiveIntensity: 0.35, roughness: 0.6 });
+  for (const s of [-1, 1]) { const post = new THREE.Mesh(new THREE.BoxGeometry(0.5, 6, 0.5), orange); post.position.set(s * 8.5, 3, 0); g.add(post); }
+  let mat: THREE.Material = orange;
+  if (start) {
+    const c = document.createElement('canvas'); c.width = 256; c.height = 32;
+    const x = c.getContext('2d')!;
+    for (let i = 0; i < 16; i++) for (let j = 0; j < 2; j++) { x.fillStyle = (i + j) % 2 ? '#111' : '#f4f4f4'; x.fillRect(i * 16, j * 16, 16, 16); }
+    const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+    mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.7 });
+  }
+  const band = new THREE.Mesh(new THREE.BoxGeometry(17.5, 1.1, 0.25), mat); band.position.y = 6.2; g.add(band);
+  g.traverse((o) => (o.castShadow = true));
+  scene.add(g);
+  return g;
 }

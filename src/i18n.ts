@@ -3,11 +3,15 @@ const STRINGS = {
   it: { help: 'WASD / frecce · Spazio freno a mano · R raddrizza · Shift boost · M audio', gyro: 'Attiva giroscopio', gyroOn: 'Giroscopio attivo', gyroNo: 'Permesso negato',
     left: 'SINISTRA', right: 'DESTRA', gas: 'GAS', brake: 'FRENO', handbrake: 'FRENO A\u00a0MANO', map: 'Mappa: la freccia è la tua auto, in alto è avanti', health: 'SALUTE', crash: 'SCHIANTO!', crashSub: 'AUTO NUOVA IN ARRIVO',
     timeTrial: 'PROVA A TEMPO', ttHint: 'Anello di Via Fardella: segui la linea arancione fino al portale a scacchi', lap: 'GIRO', record: 'RECORD', noRecord: 'nessun record',
-    ttLost: 'PROVA ANNULLATA', finished: 'ARRIVO', newRecord: 'NUOVO RECORD!', medals: ['ORO', 'ARGENTO', 'BRONZO'] },
+    ttLost: 'PROVA ANNULLATA', finished: 'ARRIVO', newRecord: 'NUOVO RECORD!', medals: ['ORO', 'ARGENTO', 'BRONZO'],
+    race: 'GARA TAKEDOWN', raceHint: 'Lungomare Dante Alighieri: segui la linea arancione fino al portale a scacchi, 5 rivali, 2 giri', takedowns: 'TAKEDOWN',
+    takedown: 'TAKEDOWN!', raceLost: 'GARA ANNULLATA', places: ['1° POSTO', '2° POSTO', '3° POSTO', '4° POSTO', '5° POSTO', '6° POSTO'] },
   en: { help: 'WASD / arrows · Space handbrake · R reset · Shift boost · M sound', gyro: 'Enable tilt steering', gyroOn: 'Tilt steering on', gyroNo: 'Permission denied',
     left: 'LEFT', right: 'RIGHT', gas: 'GAS', brake: 'BRAKE', handbrake: 'HANDBRAKE', map: 'Map: the arrow is your car, up is ahead', health: 'HEALTH', crash: 'WRECKED!', crashSub: 'NEW CAR INCOMING',
     timeTrial: 'TIME TRIAL', ttHint: 'Via Fardella loop: follow the orange line to the checkered gate', lap: 'LAP', record: 'RECORD', noRecord: 'no record yet',
-    ttLost: 'TRIAL CANCELLED', finished: 'FINISH', newRecord: 'NEW RECORD!', medals: ['GOLD', 'SILVER', 'BRONZE'] },
+    ttLost: 'TRIAL CANCELLED', finished: 'FINISH', newRecord: 'NEW RECORD!', medals: ['GOLD', 'SILVER', 'BRONZE'],
+    race: 'TAKEDOWN RACE', raceHint: 'Lungomare Dante Alighieri: follow the orange line to the checkered gate, 5 rivals, 2 laps', takedowns: 'TAKEDOWNS',
+    takedown: 'TAKEDOWN!', raceLost: 'RACE CANCELLED', places: ['1ST PLACE', '2ND PLACE', '3RD PLACE', '4TH PLACE', '5TH PLACE', '6TH PLACE'] },
 };
 const lang = navigator.language.toLowerCase().startsWith('it') ? 'it' : 'en';
 export const t = STRINGS[lang];

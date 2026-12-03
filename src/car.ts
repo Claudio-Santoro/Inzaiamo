@@ -50,7 +50,7 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
   let dented = 0;
   // Boost alla Burnout: si carica derapando (scivolata laterale > 4 m/s sopra 36 km/h), si usa tenendo premuto:
   // spinta di 10 m/s² in avanti fino al 118% della velocità massima, consuma 30 punti al secondo.
-  let boost = 0, boosting = false; // contatore: cambia quando le ammaccature cambiano (la grafica rideforma solo allora)
+  let boost = 0, boosting = false, jolt = 0, lastDmg = 0; // jolt: salto di velocità dell'ultimo passo (m/s) // contatore: cambia quando le ammaccature cambiano (la grafica rideforma solo allora)
   const safe: { x: number; z: number; yaw: number }[] = [];
   const bi = world.bodyInterface, id = car.bodyId, sv = new Jolt.Vec3(0, 0, 0);
   let driftSpeed = 0; // velocità da mantenere durante la derapata (0 = non in derapata)
@@ -107,6 +107,7 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
       }
       // Urto: salto di velocità dall'ultimo passo (dopo gli aiuti) a ora.
       const v = car.body.GetLinearVelocity(), vx = v.GetX(), vz = v.GetZ(), dvx = vx - lvx, dvz = vz - lvz, dv = Math.hypot(dvx, dvz);
+      jolt = wet ? 0 : dv;
       if (dv > HIT && !wet) {
         const q = car.body.GetRotation(), qx = q.GetX(), qy = q.GetY(), qz = q.GetZ(), qw = q.GetW();
         const fx = 2 * (qx * qz + qw * qy), fz = 1 - 2 * (qx * qx + qy * qy), fl = Math.hypot(fx, fz) || 1;
@@ -114,7 +115,7 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
         const zone = Math.abs(lz) >= Math.abs(lx) ? (lz < 0 ? 0 : 1) : lx < 0 ? 2 : 3;
         const dmg = (dv - HIT) * PER_MS * (zone >= 1 ? 1.25 : 1); // coda e fianchi soffrono di più
         zones[zone] = Math.min(1, zones[zone] + dmg / 60); dented++;
-        if (!wreck) { health = Math.max(0, health - dmg); if (health === 0) wreck = 1; }
+        if (!wreck) { lastDmg = Math.min(health, dmg); health = Math.max(0, health - dmg); if (health === 0) wreck = 1; }
       }
       if (wreck) input = { ...input, gas: 0, brake: 0.15, steer: 0, handbrake: false }; // distrutta: scivola e si ferma
       if (++tick % 60 === 0 && !wet && !wreck && !car.airborne) { // un punto sicuro al secondo, gli ultimi due
@@ -151,6 +152,10 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
     },
     health: () => health,
     boost: () => boost,
+    /** Salto di velocità dell'ultimo passo (m/s): c'è stato un urto. */
+    impact: () => jolt,
+    /** Takedown: chi sperona paga poco, restituisce la parte `f` del danno dell'ultimo urto (se non l'ha distrutta). */
+    forgive(f: number) { if (!wreck) { health = Math.min(100, health + lastDmg * f); lastDmg = 0; } },
     /** Boost guadagnato (quasi-incidenti, e poi takedown e contromano). */
     addBoost(n: number) { boost = Math.min(100, boost + n); },
     boosting: () => boosting,

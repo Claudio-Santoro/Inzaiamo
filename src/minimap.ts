@@ -37,7 +37,7 @@ export function createMinimap(data: CityData, el: HTMLCanvasElement) {
     /** Ogni frame: posizione dell'auto, direzione del muso sul piano (x, z) e velocità in m/s. */
     /** Giro della prova a tempo, disegnato sopra le strade nel colore città. */
     setRoute(pts: [number, number][] | null) { route = pts; },
-    update(p: THREE.Vector3, fwd: THREE.Vector3, speed: number, target?: [number, number]) {
+    update(p: THREE.Vector3, fwd: THREE.Vector3, speed: number, target?: [number, number], rivals: [number, number][] = []) {
       const dpr = Math.min(devicePixelRatio, 2), size = Math.round(el.clientWidth * dpr);
       if (!size) return;
       if (el.width !== size) el.width = el.height = size;
@@ -60,6 +60,11 @@ export function createMinimap(data: CityData, el: HTMLCanvasElement) {
       if (target) { // prossima porta: anello bianco pieno di nero, forma diversa dalla freccia
         ctx.beginPath(); ctx.arc((target[0] - p.x) * S, (target[1] - p.z) * S, 5 * dpr / k, 0, Math.PI * 2);
         ctx.fillStyle = '#111'; ctx.fill(); ctx.lineWidth = 2.5 * dpr / k; ctx.strokeStyle = '#fff'; ctx.stroke();
+      }
+      for (const [x, z] of rivals) { // rivali: quadratini bianchi bordati di nero
+        const w = 6 * dpr / k;
+        ctx.fillStyle = '#fff'; ctx.fillRect((x - p.x) * S - w / 2, (z - p.z) * S - w / 2, w, w);
+        ctx.lineWidth = 1.5 * dpr / k; ctx.strokeStyle = '#111'; ctx.strokeRect((x - p.x) * S - w / 2, (z - p.z) * S - w / 2, w, w);
       }
       ctx.restore();
       // Nord: una N sul bordo, dove punta il nord (-z) nella mappa ruotata.

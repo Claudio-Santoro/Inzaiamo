@@ -6,6 +6,8 @@ type Pt = [number, number];
 export type Route = { pts: Pt[]; gates: { p: Pt; dir: Pt }[]; length: number };
 
 export const ANELLO_FARDELLA: [string, number][] = [['Fardella', -450], ['Fardella', -86], ['Virgilio', -38], ['Virgilio', -380]];
+// Lungomare Dante Alighieri (mare a nord) e ritorno da Via Fardella: 2,2 km, 15 porte.
+export const ANELLO_LUNGOMARE: [string, number][] = [['Lungomare Dante', -640], ['Lungomare Dante', -90], ['Fardella', -90], ['Fardella', -600]];
 
 export function buildRoute(data: CityData, anchors: [string, number][], gateEvery = 150): Route {
   const key = (p: Pt) => p.join();

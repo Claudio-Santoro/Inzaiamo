@@ -8,11 +8,12 @@ import { t } from './i18n';
 import { createMinimap } from './minimap';
 import { createBackdrop } from './backdrop';
 import { dentCar } from './carModel';
-import { buildRoute, ANELLO_FARDELLA } from './route';
+import { buildRoute, ANELLO_FARDELLA, ANELLO_LUNGOMARE } from './route';
 import { createTimeTrial } from './timetrial';
 import { createAudio } from './audio';
 import { createTraffic } from './traffic';
 import { createCrashFx } from './crashfx';
+import { createRace } from './race';
 import { setupSky } from './sky';
 
 // WebGPU dove c'è, altrimenti three passa da solo a WebGL2.
@@ -47,8 +48,19 @@ const minimap = createMinimap(data, document.getElementById('minimap') as HTMLCa
 const traffic = createTraffic(Jolt, world, scene, data);
 const anello = buildRoute(data, ANELLO_FARDELLA);
 const trial = createTimeTrial(anello, 'anello-fardella', scene);
-minimap.setRoute(anello.pts);
+const lungomare = buildRoute(data, ANELLO_LUNGOMARE);
+const race = createRace(Jolt, world, scene, lungomare);
 const ttHud = { tt: document.getElementById('tt')!, banner: document.getElementById('result')! };
+const noHud = { tt: document.createElement('div'), banner: document.createElement('div') };
+// Evento mostrato in HUD e minimappa: quello in corso, altrimenti quello col portale di partenza più vicino.
+let shown: typeof trial | typeof race = trial;
+const pickEvent = () => {
+  if (trial.running()) return trial;
+  if (race.busy()) return race;
+  const p = car.mesh.position, d = (e: typeof trial | typeof race) => Math.hypot(e.target()[0] - p.x, e.target()[1] - p.z);
+  return d(race) < d(trial) ? race : trial;
+};
+minimap.setRoute(anello.pts);
 
 // Camera d'inseguimento: segue solo l'imbardata (niente mal di mare), FOV che si apre con la velocità.
 const back = new THREE.Vector3(), look = new THREE.Vector3(), fwd = new THREE.Vector3();
@@ -63,7 +75,7 @@ function chase(dt: number) {
   sky.follow(car.mesh.position);
   cullCity(camera.position);
   backdrop.update(camera.position);
-  minimap.update(car.mesh.position, fwd, car.speed(), trial.target());
+  minimap.update(car.mesh.position, fwd, car.speed(), shown.target(), race.rivals());
 }
 
 const saluteEl = document.getElementById('salute')!, hpEl = document.getElementById('hp')!, segs = [...saluteEl.querySelectorAll('i')], crashEl = document.getElementById('crash')!;
@@ -89,12 +101,16 @@ renderer.setAnimationLoop((now) => {
   const alpha = world.step(dt * fx.timeScale(), (h: number) => {
     car.step(readInput(), h);
     if (traffic.step(car.pose(), car.speed())) car.addBoost(15); // quasi-incidente
-    trial.step(car.pose());
+    if (!race.running()) trial.step(car.pose());
+    if (!trial.running()) { const b = race.step(car.pose(), car.speed(), car.impact()); if (b) { car.addBoost(b); car.forgive(0.7); } } // takedown
     simTime += h;
   });
   car.sync(alpha);
   traffic.sync(alpha);
-  trial.frame(ttHud, alpha);
+  const ev = pickEvent();
+  if (ev !== shown) { shown = ev; minimap.setRoute((ev === race ? lungomare : anello).pts); }
+  trial.frame(ev === trial ? ttHud : noHud, alpha);
+  race.frame(ev === race ? ttHud : noHud, alpha);
   const dmg = car.damage();
   if (dmg.version !== dentVersion) {
     dentVersion = dmg.version; dentCar(car.mesh, dmg.zones);
