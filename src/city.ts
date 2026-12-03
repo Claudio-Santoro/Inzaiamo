@@ -7,6 +7,7 @@ import { facadeMaterial, tagBuilding } from './facades';
 import { buildRoute, ANELLO_FARDELLA, ANELLO_LUNGOMARE } from './route';
 import { flatTerrain, hazeMaterial, type Terrain } from './terrain';
 import { bakeCar } from './carModel';
+import { detailMaterial } from './ground';
 import { positionWorld, time, mx_noise_vec3, vec3, normalize, transformNormalToView } from 'three/tsl';
 
 type Pt = [number, number];
@@ -104,7 +105,7 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
 
   // Grafica. In piano: asfalto sempre visibile, dettagli (marciapiedi, segnaletica) vicino. In salita una mesh a celle
   // con i colori del terreno (strade, marciapiedi, scarpate) che resta visibile fino a 1,5 km.
-  const asphalt = new THREE.Mesh(details.asphalt, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide }));
+  const asphalt = new THREE.Mesh(details.asphalt, detailMaterial(null));
   asphalt.receiveShadow = true;
   scene.add(asphalt);
   if (H.pos.length + soft.pos.length) {
@@ -127,7 +128,7 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
   // Percorsi di gara sgombri: niente auto in sosta entro 8 m dalla linea (i circuiti di Burnout sono chiusi).
   const race = [buildRoute(data, ANELLO_FARDELLA).pts, buildRoute(data, ANELLO_LUNGOMARE).pts];
   const parked = details.parked.filter(([x, z]) => terrain.H(x, z) === 0 && !race.some((pts) => pts.some((a, i) => segDist(x, z, a, pts[(i + 1) % pts.length]) < 8)));
-  scene.add(split(details.geometry, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide }), 600, false));
+  scene.add(split(details.geometry, detailMaterial(null, true), 600, false));
   world.createStaticMeshQueued({ key: 'marciapiedi', positions: details.solid, indices: Uint32Array.from({ length: details.solid.length / 3 }, (_, i) => i), x: 0, y: 0, z: 0 });
 
   // Arredo: lampioni e auto in sosta, una InstancedMesh ciascuno; contro entrambi ci si schianta.
