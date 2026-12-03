@@ -9,13 +9,15 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { vertexColor, mix, smoothstep, positionLocal, cameraPosition, distance, color } from 'three/tsl';
+import { groundDetail } from './ground';
+import { HAZE } from './sky';
 
 type Meta = { x0: number; z0: number; step: number; nx: number; nz: number; unit: number; sea: number; attribution: string };
 // Foschia del monte sulla distanza vera (anche nel fondale scalato: positionLocal è la posizione non scalata), al posto
 // della nebbia della città, che a 1,8 km lo cancellerebbe: Erice da Trapani si vede bene.
 export function hazeMaterial() {
   const m = new THREE.MeshStandardNodeMaterial({ roughness: 1, flatShading: true, fog: false });
-  m.colorNode = mix(vertexColor(), color('#b7cddd'), smoothstep(400, 9000, distance(positionLocal, cameraPosition)).mul(0.6));
+  m.colorNode = mix(groundDetail(vertexColor()), color(HAZE), smoothstep(400, 9000, distance(positionLocal, cameraPosition)).mul(0.6));
   return m;
 }
 

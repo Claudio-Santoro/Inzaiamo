@@ -2,7 +2,7 @@
 // nello shader dalle coordinate in metri delle pareti. Niente texture da scaricare e niente triangoli in più.
 // ExtrudeGeometry dà alle pareti uv = (coordinata orizzontale in metri, 1 - altezza dalla base in metri).
 import * as THREE from 'three/webgpu';
-import { attribute, uv, float, vec2, vec3, color, floor, fract, sin, dot, step, mix, abs, normalLocal } from 'three/tsl';
+import { attribute, uv, float, vec2, vec3, color, floor, fract, sin, dot, step, mix, abs, normalLocal, smoothstep } from 'three/tsl';
 
 const FLOOR = 3.2; // altezza di un piano (m), la stessa di scripts/fetch-osm.mjs
 const BAY = 3.6; // passo delle finestre (m)
@@ -76,6 +76,9 @@ export function facadeMaterial() {
 
   // seed < 0: monumento in pietra, niente finestre né negozi (Torre di Ligny)
   wallCol = mix(wallCol, base, step(seed, -0.5));
+  // Occlusione cotta (ticket 15): il piede del muro, dove arriva meno cielo e rimbalza l'asfalto, è più scuro; i piani
+  // bassi di una via stretta vedono meno cielo di quelli alti. Gratis: dipende solo dall'altezza sulla parete.
+  wallCol = wallCol.mul(mix(float(0.6), float(1), smoothstep(0, 1.6, h))).mul(mix(float(0.86), float(1), smoothstep(0, 12, h)));
   const m = new THREE.MeshStandardNodeMaterial({ metalness: 0 });
   m.colorNode = mix(roofCol, wallCol, wall);
   const isGlass = wall.mul(win.mul(step(r, 0.5)).add(shop.mul(step(r, 0.55))));
