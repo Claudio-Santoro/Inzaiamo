@@ -62,6 +62,8 @@ const EVENTS: { ev: Ev; route: typeof anello; title: string; where: string; info
   { ev: race2, route: centro, title: t.race, where: t.centro, info: t.rivalsLaps },
   { ev: trial, route: anello, title: t.timeTrial, where: t.fardella, info: t.ghostLaps },
 ];
+// Urto con un'altra auto se una (traffico o rivale) è entro 6 m dal centro: il danno è quello pieno.
+car.setNearCar((x, z) => [...traffic.positions(), ...EVENTS.flatMap((e) => ('rivals' in e.ev ? e.ev.rivals() : []))].some(([a, b]) => (a - x) ** 2 + (b - z) ** 2 < 36));
 const ttHud = { tt: document.getElementById('tt')!, banner: document.getElementById('result')! };
 const noHud = { tt: document.createElement('div'), banner: document.createElement('div') };
 // Evento mostrato in HUD e minimappa: quello in corso, altrimenti quello col portale di partenza più vicino.

@@ -44,7 +44,11 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
   // Danni (ticket 05): salute 0-100 che cala con la forza degli urti; a zero l'auto è distrutta, scivola per WRECK passi
   // e riparte nuova dal punto sicuro. L'urto si misura come salto di velocità orizzontale in un passo, oltre quello che
   // possono dare motore, freni e aiuti (~0,8 m/s per passo in curva al limite). Tutto a passo fisso: deterministico.
-  const HIT = 2, PER_MS = 2.8, WRECK = 150; // salute in 10 tacche, più resistente: muro a 55 km/h ≈ 4 tacche; a 120 km/h: distrutta
+  // Danni (salute 100 = 10 tacche). Contro muri, palazzi e pali crescono col quadrato della velocità persa: muro a 55 km/h
+  // ≈ 1 tacca, a 100 km/h ≈ 4, a 150 km/h distrutta. Contro un'altra auto (rivali, traffico) contano davvero: lineari e
+  // forti, frontale ×1,5 (scelta dell'utente: contano takedown e frontali).
+  const HIT = 2, PER_MS = 3.5, WALL = 0.078, WALL_FREE = 4, WRECK = 150;
+  let nearCar: (x: number, z: number) => boolean = () => false; // c'è un'altra auto addosso? (lo dice main)
   let health = 100, wreck = 0, lvx = 0, lvz = 0, placeAt: { x: number; z: number; yaw: number } | null = null;
   const zones = [0, 0, 0, 0]; // ammaccature 0-1: muso, coda, fianco destro (+x), fianco sinistro
   let dented = 0;
@@ -119,8 +123,11 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
         const fx = 2 * (qx * qz + qw * qy), fz = 1 - 2 * (qx * qx + qy * qy), fl = Math.hypot(fx, fz) || 1;
         const lz = (dvx * fx + dvz * fz) / fl, lx = (dvx * fz - dvz * fx) / fl; // nel riferimento dell'auto
         const zone = Math.abs(lz) >= Math.abs(lx) ? (lz < 0 ? 0 : 1) : lx < 0 ? 2 : 3;
-        const dmg = (dv - HIT) * PER_MS * (zone >= 1 ? 1.25 : 1); // coda e fianchi soffrono di più
-        zones[zone] = Math.min(1, zones[zone] + dmg / 60); dented++;
+        const dent = (dv - HIT) * PER_MS; // ammaccatura: si vede anche quando la salute scende poco
+        const cp = car.body.GetPosition(); // riletta: i valori di ritorno di Jolt si sovrascrivono a vicenda
+        const near = nearCar(cp.GetX(), cp.GetZ());
+        const dmg = near ? dent * (zone === 0 ? 1.5 : 1.25) : WALL * Math.max(0, dv - WALL_FREE) ** 2;
+        zones[zone] = Math.min(1, zones[zone] + dent / 60); dented++;
         if (!wreck) { lastDmg = Math.min(health, dmg); health = Math.max(0, health - dmg); if (health === 0) wreck = 1; }
       }
       if (wreck) input = { ...input, gas: 0, brake: 0.15, steer: 0, handbrake: false }; // distrutta: scivola e si ferma
@@ -167,6 +174,8 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
     /** Takedown: chi sperona paga poco, restituisce la parte `f` del danno dell'ultimo urto (se non l'ha distrutta). */
     /** Sposta l'auto (ferma, nuova) al prossimo passo fisso. `yaw` = atan2(dir x, dir z). */
     place(x: number, z: number, yaw: number) { placeAt = { x, z, yaw }; },
+    /** Chi dice se l'urto è con un'altra auto: cambia il danno (vedi WALL). */
+    setNearCar(f: (x: number, z: number) => boolean) { nearCar = f; },
     forgive(f: number) { if (!wreck) { health = Math.min(100, health + lastDmg * f); lastDmg = 0; } },
     /** Boost guadagnato (quasi-incidenti, e poi takedown e contromano). */
     addBoost(n: number) { boost = Math.min(100, boost + n); },
