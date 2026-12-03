@@ -30,7 +30,6 @@ const [Jolt, data, , terrain] = await Promise.all([
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5)); // mobile-first: oltre 1.5 il costo cresce più della resa
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
-renderer.toneMapping = THREE.NeutralToneMapping; // ACES sbiadisce intonaci e asfalto sotto il cielo chiaro
 document.getElementById('game')!.append(renderer.domElement);
 
 const scene = new THREE.Scene();
