@@ -30,8 +30,29 @@ La spec della **v1 giocabile** di Inzaiamo (takedown stile Burnout in città ita
 - [Determinismo tra browser](issues/11-determinismo-browser.md): Chromium, Firefox e WebKit identici al bit su 20 s di guida con collisioni (`npm run determinismo`); niente da cambiare ora; resta da verificare su telefoni ARM reali prima del netcode.
 - [Generatori di città](issues/10-confronto-generatori-citta.md): resta `city.ts` (15k triangoli, 3 draw call, 29 KB); OSM2World pesa 80 volte tanto e non fa né tetti (mancano i dati) né incroci; Blosm free non aggiunge niente. Da OSM2World si prendono gli alberi (filare di Via Fardella) come InstancedMesh. Prototipo sul branch `wayfinder/10-generatori-citta`.
 - [Marciapiedi fisici](issues/12-marciapiedi-fisici.md): il rollio di 61° sul cordolo veniva dalla sfera di contatto delle ruote del kit; con il tester a raggio (impostato in `car.ts`, kit invariato) 4-6°, guida sul piano identica. Marciapiedi ora solidi, determinismo confermato.
+- [Dati e licenze per il realismo](issues/13-dati-e-licenze.md): LiDAR MASE 2 m (DTM e DSM, **CC BY 4.0**) copre Trapani e Casa Santa, non Erice né la SP31 → altezze degli edifici dall'nDSM in città, TINITALY sul monte; ESA WorldCover (CC BY 4.0) e Sentinel-2 per il territorio; scartati il mosaico EOX (NC) e le ortofoto SITR (©AGEA). 33 GeoTIFF (11 tessere × DTM, DSM First, DSM Last) scaricati via API in `~/dati/lidar-trapani/`; crediti pronti nel ticket.
 
 ## Not yet specified
+
+- **Realismo del mondo** (priorità dell'utente, prima del resto della v1; ricerca `docs/research/realismo-mondo.md`).
+  - Si resta su three/webgpu + Jolt, web e mobile.
+  - Scartati:
+    - FiveM;
+    - Google 3D Tiles (in più bloccate nell'EEA);
+    - fotogrammetria e splat (niente rilievi propri).
+  - Ticket da 13 a 22:
+    - 13, dati e licenze: LiDAR MASE, ortofoto;
+    - 14, materiali CC0 KTX2;
+    - 15, luce;
+    - 16, territorio;
+    - 17, edifici;
+    - 18, landmark in Blender;
+    - 19, vegetazione;
+    - 20, costa e lontano;
+    - 21, segnaletica;
+    - 22, draw call.
+  - Attenzione: in salita le draw call sono già circa 160, oltre il budget di 100. Il ticket 22 viene prima di
+    edifici e costa.
 
 - IA avversaria e traffico civile (dipende dal loop di gioco e dal motore fisico).
 - Audio: motori, sgommate, crash (bundle GDC di Sonniss), Web Audio e mix su mobile.
