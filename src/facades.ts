@@ -1,0 +1,68 @@
+// Facciate procedurali (TSL): finestre, persiane, davanzali, negozi al piano terra, cornicione e zoccolo, disegnati
+// nello shader dalle coordinate in metri delle pareti. Niente texture da scaricare e niente triangoli in più.
+// ExtrudeGeometry dà alle pareti uv = (coordinata orizzontale in metri, 1 - altezza dalla base in metri).
+import * as THREE from 'three/webgpu';
+import { attribute, uv, float, vec2, vec3, color, floor, fract, sin, dot, step, mix, abs, normalLocal } from 'three/tsl';
+
+const FLOOR = 3.2; // altezza di un piano (m), la stessa di scripts/fetch-osm.mjs
+const BAY = 3.6; // passo delle finestre (m)
+
+type N = any; // nodi TSL: i tipi di three/tsl non aiutano qui
+const rnd = (v: N) => fract(sin(dot(v, vec2(12.9898, 78.233))).mul(43758.5453));
+const inside = (p: N, x0: number, x1: number, y0: number, y1: number) =>
+  step(x0, p.x).mul(step(p.x, x1)).mul(step(y0, p.y)).mul(step(p.y, y1));
+
+/** Materiale degli edifici: vuole gli attributi `color` (intonaco), `bh` (altezza dell'edificio) e `seed` (0-1). */
+export function facadeMaterial() {
+  const base = attribute('color', 'vec3'), bh = attribute('bh', 'float'), seed = attribute('seed', 'float');
+  const h = float(1).sub(uv().y), u = uv().x; // metri: altezza dalla base e posizione lungo la parete
+  const wall = step(abs(normalLocal.y), 0.5);
+
+  const level = floor(h.div(FLOOR)), bay = floor(u.div(BAY));
+  const p = vec2(fract(u.div(BAY)).mul(BAY), fract(h.div(FLOOR)).mul(FLOOR)); // punto dentro la campata
+  // Ingressi dell'hash interi: l'attributo seed interpolato varia di pochissimo da pixel a pixel e l'hash lo
+  // amplificherebbe in rumore (ogni pixel a caso vetro o persiana).
+  const id = floor(seed.mul(97).add(0.5));
+  const r = rnd(vec2(bay.add(id.mul(31)), level.add(id)));
+  const top = floor(bh.sub(3.05).div(FLOOR)); // ultimo piano la cui finestra (fino a 2,6 m) sta sotto il cornicione
+  const ground = step(level, 0.5);
+  const upper = step(1, level).mul(step(level, top));
+
+  const shop = ground.mul(inside(p, 0.45, 3.15, 0, 2.75));
+  const win = upper.mul(inside(p, 1.15, 2.45, 0.85, 2.6));
+  const sill = upper.mul(inside(p, 1, 2.6, 0.72, 0.85));
+  const cornice = step(bh.sub(0.45), h);
+  const plinth = step(h, 0.4).mul(float(1).sub(shop));
+
+  // Persiane alla trapanese, verdi o marroni per edificio; chiuse in circa metà delle finestre.
+  const shutter = mix(color('#4d6a4b'), color('#6e4b33'), step(58, id));
+  const glass = color('#1d242c');
+  const winCol = mix(glass, shutter.mul(float(0.85).add(r.mul(0.3))), step(0.5, r));
+  // Negozi: vetrina scura o saracinesca a lamelle.
+  const roll = color('#8a8b8a').mul(float(0.8).add(step(0.5, fract(p.y.mul(7))).mul(0.2)));
+  const shopCol = mix(glass, roll, step(0.55, r));
+
+  let wallCol: N = base;
+  wallCol = mix(wallCol, base.mul(0.72), plinth);
+  wallCol = mix(wallCol, base.mul(1.12), cornice);
+  wallCol = mix(wallCol, vec3(0.86, 0.83, 0.77), sill);
+  wallCol = mix(wallCol, winCol, win);
+  wallCol = mix(wallCol, shopCol, shop);
+  const roofCol = mix(base.mul(0.8), color('#9d9586'), 0.5); // terrazze piatte
+
+  const m = new THREE.MeshStandardNodeMaterial({ metalness: 0 });
+  m.colorNode = mix(roofCol, wallCol, wall);
+  const isGlass = wall.mul(win.mul(step(r, 0.5)).add(shop.mul(step(r, 0.55))));
+  m.roughnessNode = mix(float(0.9), float(0.3), isGlass); // i vetri riflettono il cielo
+  return m;
+}
+
+/** Attributi per-edificio da aggiungere alla geometria estrusa prima di unirla alle altre. */
+export function tagBuilding(g: THREE.BufferGeometry, facade: THREE.Color, height: number, seed: number) {
+  const n = g.getAttribute('position').count;
+  const col = new Float32Array(n * 3), bh = new Float32Array(n).fill(height), sd = new Float32Array(n).fill(seed);
+  for (let i = 0; i < n; i++) col.set([facade.r, facade.g, facade.b], i * 3);
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  g.setAttribute('bh', new THREE.BufferAttribute(bh, 1));
+  g.setAttribute('seed', new THREE.BufferAttribute(sd, 1));
+}

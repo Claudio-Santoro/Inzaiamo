@@ -11,7 +11,7 @@ const KERB = 0.15; // altezza del cordolo
 const ROAD_Y = 0.03, PAINT_Y = 0.05;
 const DASH = 3, GAP = 6; // mezzeria urbana
 const rgb = (hex: string) => new THREE.Color(hex).toArray() as RGB;
-export const ROAD_COLOR = '#3b3d42';
+export const ROAD_COLOR = '#4a4846'; // grigio caldo: sotto il cielo un grigio freddo vira al blu
 const C_ROAD = rgb(ROAD_COLOR), C_WALK = rgb('#b9b2a4'), C_KERB = rgb('#dcd8cf'), C_PAINT = rgb('#ecebe6');
 
 export function streetDetails(roads: Road[]) {

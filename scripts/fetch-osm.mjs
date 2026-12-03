@@ -13,13 +13,21 @@ const query = `[out:json][timeout:90];
  way["natural"="tree_row"](${S},${W},${N},${E}););
 out geom tags;`;
 
-const res = await fetch('https://overpass-api.de/api/interpreter', {
-  method: 'POST',
-  headers: { 'User-Agent': 'inzaiamo-dev/0.1' },
-  body: new URLSearchParams({ data: query }),
-});
-if (!res.ok) throw new Error(`Overpass ${res.status}: ${await res.text()}`);
-const { elements } = await res.json();
+// Overpass pubblico a volte è pieno (502/504): si riprova con attesa crescente.
+async function overpass(q) {
+  for (let wait = 5; ; wait *= 2) {
+    const res = await fetch('https://overpass-api.de/api/interpreter', {
+      method: 'POST',
+      headers: { 'User-Agent': 'inzaiamo-dev/0.1' },
+      body: new URLSearchParams({ data: q }),
+    });
+    if (res.ok) return (await res.json()).elements;
+    if (![429, 502, 503, 504].includes(res.status) || wait > 80) throw new Error(`Overpass ${res.status}: ${await res.text()}`);
+    console.log(`Overpass ${res.status}, riprovo tra ${wait} s`);
+    await new Promise((r) => setTimeout(r, wait * 1000));
+  }
+}
+const elements = await overpass(query);
 
 // ponytail: proiezione equirettangolare locale, errore trascurabile su ~2 km. Per città intere → UTM.
 const mLat = 111320, mLon = 111320 * Math.cos((ORIGIN.lat * Math.PI) / 180);
@@ -50,6 +58,18 @@ for (const pts of rows) for (let i = 1; i < pts.length; i++) {
   }
 }
 
-const out = { attribution: '© OpenStreetMap contributors (ODbL)', origin: ORIGIN, roads, buildings, trees };
+// Costa: le vie natural=coastline hanno la terra a sinistra. Le aperte si concatenano (fine = inizio della successiva)
+// e la terraferma si chiude con due punti lontani verso est, dove a Trapani non c'è mare; le chiuse sono isolotti.
+// Riquadro più ampio di quello delle strade, così il mare si vede fino all'orizzonte.
+const coast = await overpass(`[out:json][timeout:90];way["natural"="coastline"](38.000,12.48,38.04,12.57);out geom;`);
+const land = [], open = coast.filter((w) => w.nodes[0] !== w.nodes.at(-1));
+for (const w of coast) if (w.nodes[0] === w.nodes.at(-1)) land.push(w.geometry.map(toXZ).slice(0, -1));
+const chain = [open.find((w) => !open.some((v) => v.nodes.at(-1) === w.nodes[0]))];
+while (chain.length < open.length) chain.push(open.find((w) => w.nodes[0] === chain.at(-1).nodes.at(-1)));
+const shore = chain.flatMap((w, i) => (i ? w.geometry.slice(1) : w.geometry)).map(toXZ);
+const [first, last] = [shore[0], shore.at(-1)];
+land.push([...shore, [8000, last[1]], [8000, first[1]]]);
+
+const out = { attribution: '© OpenStreetMap contributors (ODbL)', origin: ORIGIN, roads, buildings, trees, land };
 writeFileSync(new URL('../public/data/fardella.json', import.meta.url), JSON.stringify(out));
-console.log(`strade ${roads.length}, edifici ${buildings.length}, alberi ${trees.length}`);
+console.log(`strade ${roads.length}, edifici ${buildings.length}, alberi ${trees.length}, terre ${land.length} (costa ${shore.length} punti)`);

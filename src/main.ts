@@ -5,6 +5,7 @@ import { buildCity, type CityData } from './city';
 import { createCar } from './car';
 import { readInput, enableGyro } from './input';
 import { t } from './i18n';
+import { setupSky } from './sky';
 
 // WebGPU dove c'è, altrimenti three passa da solo a WebGL2.
 const renderer = new THREE.WebGPURenderer({ antialias: true });
@@ -18,20 +19,13 @@ const [Jolt, data] = await Promise.all([
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5)); // mobile-first: oltre 1.5 il costo cresce più della resa
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMapping = THREE.NeutralToneMapping; // ACES sbiadisce intonaci e asfalto sotto il cielo chiaro
 document.getElementById('game')!.append(renderer.domElement);
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color('#9cc3e0');
-scene.fog = new THREE.Fog('#9cc3e0', 150, 650);
-scene.add(new THREE.HemisphereLight('#cfe6ff', '#8a7a5c', 1.4));
-const sun = new THREE.DirectionalLight('#fff1d6', 2.6);
-sun.castShadow = true;
-sun.shadow.mapSize.set(1024, 1024);
-Object.assign(sun.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, near: 1, far: 300 });
-scene.add(sun, sun.target);
+const sky = setupSky(renderer, scene);
 
-const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.3, 1500);
+const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.3, 2500);
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
@@ -51,8 +45,7 @@ function chase(dt: number) {
   camera.lookAt(look);
   camera.fov = THREE.MathUtils.lerp(camera.fov, 62 + Math.min(Math.abs(car.speed()), 60) * 0.35, 1 - Math.exp(-dt * 3));
   camera.updateProjectionMatrix();
-  sun.position.copy(car.mesh.position).add({ x: 40, y: 80, z: 25 } as THREE.Vector3);
-  sun.target.position.copy(car.mesh.position);
+  sky.follow(car.mesh.position);
 }
 
 const speedEl = document.getElementById('speed')!, fpsEl = document.getElementById('fps')!, arcEl = document.getElementById('arc')!, tipEl = document.getElementById('tip')!;
