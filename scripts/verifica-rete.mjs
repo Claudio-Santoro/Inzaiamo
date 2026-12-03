@@ -3,13 +3,17 @@
 // Uso: node scripts/verifica-rete.mjs [x0 z0 x1 z1] [--json file]
 import { register } from 'node:module';
 import { readFileSync, writeFileSync } from 'node:fs';
-// gli import di src/ sono senza estensione (Vite): qui si risolvono verso .ts
+// gli import di src/ sono senza estensione (Vite): qui si risolvono verso .ts; le immagini diventano il loro URL
 register('data:text/javascript,' + encodeURIComponent(`
 import { existsSync } from 'node:fs'; import { fileURLToPath } from 'node:url';
 export async function resolve(s, c, next) {
+  if (/\\.(jpe?g|png|webp)(\\?url)?$/.test(s)) return { url: 'data:text/javascript,export default ' + encodeURIComponent(JSON.stringify(s)), shortCircuit: true }; // immagini (Vite: il loro URL)
   if ((s.startsWith('./') || s.startsWith('../')) && !/\\.[cm]?[jt]s$/.test(s)) { const u = new URL(s + '.ts', c.parentURL); if (existsSync(fileURLToPath(u))) return next(u.href, c); }
   return next(s, c);
-}`));
+}
+`));
+// le texture (ground.ts) si caricano con un <img>: in node basta un elemento finto, la verifica non disegna
+globalThis.document ??= { createElementNS: () => ({ addEventListener() {}, removeEventListener() {}, style: {} }) };
 const root = new URL('../', import.meta.url);
 const THREE = await import('three/webgpu');
 const { makeTerrain } = await import('../src/terrain.ts');
