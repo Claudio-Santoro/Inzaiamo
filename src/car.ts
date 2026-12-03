@@ -29,6 +29,11 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
   // heading della città: avanti = (cos h, -sin h) sul piano XZ; yaw di Jolt: 0 = +Z → atan2(dx, dz).
   const yaw = Math.atan2(Math.cos(spawn.heading), -Math.sin(spawn.heading));
   const car = new WheeledVehicle(world, { ...TUNE, spawn: { x: spawn.x, z: spawn.z }, yaw, heightAt });
+  // Contatto delle ruote a raggio invece della sfera del kit: con la sfera, sugli spigoli del cordolo l'auto rollava
+  // fino a 61°; col raggio 4-7°. Sul piano la guida misurata è identica (ticket 12).
+  const up = new Jolt.Vec3(0, 1, 0);
+  car.constraint.SetVehicleCollisionTester(new Jolt.VehicleCollisionTesterRay(world.layers.MOVING, up, (80 * Math.PI) / 180));
+  Jolt.destroy(up);
   const env = { heightAt, surfaceAt: () => 'asphalt', groundContact: true, wetness: 0 };
   const bi = world.bodyInterface, id = car.bodyId, sv = new Jolt.Vec3(0, 0, 0);
   let driftSpeed = 0; // velocità da mantenere durante la derapata (0 = non in derapata)

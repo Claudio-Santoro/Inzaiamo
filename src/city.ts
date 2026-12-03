@@ -40,12 +40,13 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any) {
   const roads = new THREE.Mesh(roadGeo, new THREE.MeshStandardMaterial({ color: ROAD_COLOR, roughness: 0.85, side: THREE.DoubleSide }));
   roads.receiveShadow = true;
   scene.add(roads);
-  // Incroci, marciapiedi e segnaletica sono solo grafica (~150 ms su desktop): si costruiscono dopo il primo fotogramma.
-  setTimeout(() => {
-    const streets = new THREE.Mesh(streetDetails(data.roads), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide }));
-    streets.receiveShadow = true;
-    scene.add(streets);
-  });
+  // Incroci, marciapiedi e segnaletica in una mesh; marciapiedi e cordoli sono anche collisioni (si sale sul cordolo).
+  // Si costruiscono subito (~150 ms su desktop) perché la fisica deve essere uguale su ogni dispositivo dal primo passo.
+  const details = streetDetails(data.roads);
+  const streets = new THREE.Mesh(details.geometry, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide }));
+  streets.receiveShadow = true;
+  scene.add(streets);
+  world.createStaticMeshQueued({ key: 'marciapiedi', positions: details.solid, indices: Uint32Array.from({ length: details.solid.length / 3 }, (_, i) => i), x: 0, y: 0, z: 0 });
 
   // Edifici: ExtrudeGeometry triangola anche il tetto; il colore per-edificio sta nei vertici.
   const parts: THREE.BufferGeometry[] = [];
@@ -69,7 +70,7 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any) {
   // Collisioni edifici: una sola mesh statica con la stessa geometria che si vede.
   const v = bGeo.getAttribute('position').array as Float32Array;
   world.createStaticMeshQueued({ key: 'edifici', positions: v, indices: Uint32Array.from({ length: v.length / 3 }, (_, i) => i), x: 0, y: 0, z: 0 });
-  world.pumpMeshQueue(1);
+  world.pumpMeshQueue(2);
 
   // Alberi (filari di Via Fardella e alberi singoli OSM): una InstancedMesh, cioè una draw call, e un solo
   // corpo statico composto per i tronchi, contro cui ci si schianta.

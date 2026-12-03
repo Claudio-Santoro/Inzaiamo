@@ -29,6 +29,7 @@ La spec della **v1 giocabile** di Inzaiamo (takedown stile Burnout in città ita
 - [Mondo visivo e HUD](issues/08-mondo-visivo.md): lo standard del genere (scelta dell'utente); corsivo Saira bianco, un colore per città solo su forme; tachimetro ad arco al centro, comandi negli angoli; sistema in `DESIGN.md`.
 - [Determinismo tra browser](issues/11-determinismo-browser.md): Chromium, Firefox e WebKit identici al bit su 20 s di guida con collisioni (`npm run determinismo`); niente da cambiare ora; resta da verificare su telefoni ARM reali prima del netcode.
 - [Generatori di città](issues/10-confronto-generatori-citta.md): resta `city.ts` (15k triangoli, 3 draw call, 29 KB); OSM2World pesa 80 volte tanto e non fa né tetti (mancano i dati) né incroci; Blosm free non aggiunge niente. Da OSM2World si prendono gli alberi (filare di Via Fardella) come InstancedMesh. Prototipo sul branch `wayfinder/10-generatori-citta`.
+- [Marciapiedi fisici](issues/12-marciapiedi-fisici.md): il rollio di 61° sul cordolo veniva dalla sfera di contatto delle ruote del kit; con il tester a raggio (impostato in `car.ts`, kit invariato) 4-6°, guida sul piano identica. Marciapiedi ora solidi, determinismo confermato.
 
 ## Not yet specified
 
@@ -39,7 +40,6 @@ La spec della **v1 giocabile** di Inzaiamo (takedown stile Burnout in città ita
 - Terreno con dislivello: heightfield dal DEM, strade sul profilo, guida rimisurata in salita e discesa (salita di Erice).
 - Menu, onboarding, salvataggi e progressione lato UI.
 - Rimappatura dei comandi: dove vive e come si presenta.
-- [Marciapiedi fisici](issues/12-marciapiedi-fisici.md): con il collider l'auto rolla fino a 61° anche su 6 cm; oggi i marciapiedi sono solo grafica.
 
 ## Out of scope
 

@@ -115,7 +115,13 @@ export function streetDetails(roads: Road[]) {
   geo.setAttribute('position', new THREE.Float32BufferAttribute(B.pos, 3));
   geo.setAttribute('color', new THREE.Float32BufferAttribute(B.col, 3));
   geo.computeVertexNormals();
-  return geo;
+  // Fisica: gli stessi triangoli di marciapiedi e cordoli, anche al rovescio (Jolt ignora le facce girate e qui
+  // l'avvolgimento dipende dal lato della strada).
+  const solid = new Float32Array(B.solid.length * 2);
+  solid.set(B.solid);
+  for (let i = 0; i < B.solid.length; i += 9)
+    solid.set([...B.solid.slice(i, i + 3), ...B.solid.slice(i + 6, i + 9), ...B.solid.slice(i + 3, i + 6)], B.solid.length + i);
+  return { geometry: geo, solid };
 }
 
 // Curva quadratica da a a b con controllo nell'incrocio delle due linee dei cordoli; dritta se non si incontrano davanti.
@@ -131,8 +137,6 @@ function cornerCurve(a: { p: Pt; d: Pt }, b: { p: Pt; d: Pt }, chord: number): P
   });
 }
 
-// ponytail: i marciapiedi sono solo grafica (l'auto ci passa attraverso di 15 cm). La versione fisica fa rollare
-// l'auto fino a 61° anche con un cordolo di 6 cm: ticket 12, banco sul branch wayfinder/12-cordolo.
 function sidewalk(B: Builder, pts: Pt[], o0: number, o1: number) {
   strip(B, pts, o0, o1, KERB, C_WALK);
   wall(B, pts, o0, C_KERB);
@@ -145,10 +149,13 @@ function sidewalk(B: Builder, pts: Pt[], o0: number, o1: number) {
 
 type V3 = [number, number, number];
 type RGB = [number, number, number];
-const vert = (B: Builder, p: V3, c: RGB) => { B.pos.push(p[0], p[2], p[1]); B.col.push(c[0], c[1], c[2]); };
+const vert = (B: Builder, p: V3, c: RGB) => {
+  B.pos.push(p[0], p[2], p[1]); B.col.push(c[0], c[1], c[2]);
+  if (c === C_WALK || c === C_KERB) B.solid.push(p[0], p[2], p[1]); // marciapiedi e cordoli sono anche fisica
+};
 
-type Builder = { pos: number[]; col: number[] };
-const builder = (): Builder => ({ pos: [], col: [] });
+type Builder = { pos: number[]; col: number[]; solid: number[] };
+const builder = (): Builder => ({ pos: [], col: [], solid: [] });
 
 // V3 = [x, z, y]: i punti arrivano dal piano della mappa più un'altezza.
 function quad(B: Builder, a: V3, b: V3, c: V3, d: V3, col: RGB) {
