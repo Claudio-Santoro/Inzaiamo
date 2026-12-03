@@ -17,7 +17,7 @@ const C_ROAD = rgb(ROAD_COLOR), C_WALK = rgb('#b9b2a4'), C_KERB = rgb('#dcd8cf')
 
 /** builtUp(p): c'è un abitato attorno? Fuori (campagna) niente marciapiedi, lampioni né sosta; bare(id): strada
  *  sempre senza (le provinciali che salgono a Erice). */
-export function streetDetails(roads: Road[], builtUp: (p: Pt) => boolean = () => true, bare: (id: number) => boolean = () => false) {
+export function streetDetails(roads: Road[], builtUp: (p: Pt) => boolean = () => true, bare: (id: number) => boolean = () => false, ownPaint: (id: number) => boolean = () => false) {
   // Incroci: nodi toccati da due o più strade. Raggio libero = carreggiata più larga + marciapiede.
   const use = new Map<string, { n: number; hw: number }>();
   for (const r of roads) for (const p of r.pts) {
@@ -57,7 +57,7 @@ export function streetDetails(roads: Road[], builtUp: (p: Pt) => boolean = () =>
       ends.set(j.join(), list); src++;
       // Strisce pedonali sugli incroci veri (tre o più strade), sulle strade larghe e non troppo corte,
       // e non dove finirebbero sopra un'altra strada (incroci ammucchiati).
-      if (node(j).n >= 3 && e.w >= 7 && L > r + 8) {
+      if (node(j).n >= 3 && e.w >= 7 && L > r + 8 && !ownPaint(e.id)) {
         const z = cut(pts, r - 3, r - 0.5), zm = cut(pts, r - 1.75, r - 1.75)[0];
         if (![-hw + 1, 0, hw - 1].some((o) => onRoad(off(zm, n, o), e.id)))
           for (let o = -hw + 0.6; o + 0.5 <= hw - 0.4; o += 1) strip(B, z, o, o + 0.5, PAINT_Y, C_PAINT);
@@ -67,7 +67,7 @@ export function streetDetails(roads: Road[], builtUp: (p: Pt) => boolean = () =>
     const r0 = radius(e.pts[0]), r1 = radius(e.pts[e.pts.length - 1]);
     if (L < r0 + r1 + 1) continue; // tratto tutto dentro gli incroci (es. l'attraversamento di uno spartitraffico)
     const trimmed = cut(e.pts, r0, L - r1), tl = L - r0 - r1;
-    if (e.w >= 6) for (let s = 1; s + DASH <= tl - 1; s += DASH + GAP) strip(B, cut(trimmed, s, s + DASH), -0.07, 0.07, PAINT_Y, C_PAINT);
+    if (e.w >= 6 && !ownPaint(e.id)) for (let s = 1; s + DASH <= tl - 1; s += DASH + GAP) strip(B, cut(trimmed, s, s + DASH), -0.07, 0.07, PAINT_Y, C_PAINT);
     const t = resample(trimmed, 10);
     if (e.w < 7) continue;
 

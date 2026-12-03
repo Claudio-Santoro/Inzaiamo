@@ -4,7 +4,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { streetDetails, oneFace, ROAD_COLOR } from './streets';
 import { facadeMaterial, tagBuilding } from './facades';
 import { buildRoute, ANELLO_FARDELLA, ANELLO_LUNGOMARE } from './route';
-import { flatTerrain, type Terrain } from './terrain';
+import { flatTerrain, hazeMaterial, type Terrain } from './terrain';
 import { bakeCar } from './carModel';
 import { positionWorld, time, mx_noise_vec3, vec3, normalize, transformNormalToView } from 'three/tsl';
 
@@ -65,8 +65,14 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
     scene.add(b);
   }
   scene.add(sea());
-  // Monte di Erice (terrain.ts): prima le strade (il terreno si adatta a loro), poi mesh e collisioni.
-  const { profiles, level } = terrain.roads(data.roads);
+  // Abitato: celle di 20 m con un vertice di edificio entro una cella. Fuori, niente marciapiedi né arredo, e in salita
+  // le strade hanno la sezione completa (banchine e scarpate).
+  const built = new Set<number>(), bk = (x: number, z: number) => (Math.floor(x / 20) + 4096) * 8192 + Math.floor(z / 20) + 4096;
+  for (const b of data.buildings) for (const [x, z] of b.pts) built.add(bk(x, z));
+  const builtUp = ([x, z]: Pt) => { for (let dz = -20; dz <= 20; dz += 20) for (let dx = -20; dx <= 20; dx += 20) if (built.has(bk(x + dx, z + dz))) return true; return false; };
+  // Monte di Erice (terrain.ts, hillroads.ts): prima le strade (levigate; il terreno si adatta a loro), poi mesh e collisioni.
+  const hillRoads = terrain.roads(data.roads, builtUp), { profiles, level } = hillRoads;
+  const banded = (ri: number) => hillRoads.kind[ri] === 'band';
   terrain.build(scene);
   terrain.colliders(world);
   const hill: number[] = []; // collisioni di carreggiate e incroci sul pendio (in piano basta il suolo)
@@ -75,6 +81,7 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
   // quelli del profilo (ogni 5 m, quota liscia, piano in sezione), appena sopra il ripiano del terreno.
   const pos: number[] = [], idx: number[] = [];
   data.roads.forEach((r, ri) => {
+    if (banded(ri)) return; // ha la sua sezione completa
     const pr = profiles[ri], pts = pr ?? r.pts.map(([x, z]): [number, number, number] => [x, z, 0]);
     const base = pos.length / 3, n = pts.length;
     for (let i = 0; i < n; i++) {
@@ -102,12 +109,17 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
   scene.add(roads);
   // Incroci, marciapiedi e segnaletica in una mesh; marciapiedi e cordoli sono anche collisioni (si sale sul cordolo).
   // Si costruiscono subito (~150 ms su desktop) perché la fisica deve essere uguale su ogni dispositivo dal primo passo.
-  // Abitato: celle di 20 m con un vertice di edificio entro una cella. Fuori, niente marciapiedi né arredo.
-  const built = new Set<number>(), bk = (x: number, z: number) => (Math.floor(x / 20) + 4096) * 8192 + Math.floor(z / 20) + 4096;
-  for (const b of data.buildings) for (const [x, z] of b.pts) built.add(bk(x, z));
-  const builtUp = ([x, z]: Pt) => { for (let dz = -20; dz <= 20; dz += 20) for (let dx = -20; dx <= 20; dx += 20) if (built.has(bk(x + dx, z + dz))) return true; return false; };
   // Le strade che salgono a Erice (provinciali e regionali): niente marciapiedi né sosta, come chiesto.
-  const details = streetDetails(data.roads, builtUp, (id) => /Strada (Provinciale|Regionale)/.test(data.roads[id].name));
+  const details = streetDetails(data.roads, builtUp, (id) => banded(id) || /Strada (Provinciale|Regionale)/.test(data.roads[id].name), banded);
+  // Strade in salita con sezione completa: carreggiata, banchine, scarpate e raccordo, divise in celle come il resto.
+  if (hillRoads.band.pos.length) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(hillRoads.band.pos, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(hillRoads.band.col, 3));
+    g.computeVertexNormals();
+    scene.add(split(g, hazeMaterial(), 1500, false));
+    for (const v of hillRoads.band.solid) hill.push(v);
+  }
   // Sul pendio i dettagli (incroci, marciapiedi, segnaletica) salgono alla quota stradale; l'asfalto degli incroci lì
   // diventa anche collisione.
   const lift = (a: ArrayLike<number> & { [i: number]: number }) => { for (let i = 0; i < a.length; i += 3) { const y = level(a[i], a[i + 2]); if (y) a[i + 1] += y; } };
@@ -218,7 +230,7 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
     .sort((a, b) => b.pts.length - a.pts.length)[0] ?? data.roads[0];
   const m = Math.floor((fardella.pts.length - 1) / 2);
   const [x0, z0] = fardella.pts[m], [x1, z1] = fardella.pts[m + 1];
-  return { x: x0, z: z0, heading: Math.atan2(-(z1 - z0), x1 - x0), level };
+  return { x: x0, z: z0, heading: Math.atan2(-(z1 - z0), x1 - x0), level, roadKind: hillRoads.kind };
 }
 
 function paint(g: THREE.BufferGeometry, color: string) {

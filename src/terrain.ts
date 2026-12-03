@@ -1,13 +1,14 @@
 // Il monte di Erice dal rilievo TINITALY/1.1 (INGV, CC BY 4.0; scripts/build-dem.mjs). Quota di gioco = rilievo − 25 m,
 // mai sotto 0: Trapani (sotto i 25 m) resta piatta com'era, il terreno nasce dove comincia la salita, senza gradini.
 // Erice sta così a ~725 m invece di 750: non si nota.
-// - H(x, z): quota del terreno, conservativa (il massimo delle due triangolazioni possibili della cella), così ciò che
-//   ci si appoggia non viene bucato dal terreno né visivo né fisico.
-// - roads(): profilo delle strade sul pendio (piano in sezione, liscio lungo la strada) e quota stradale level(x, z).
-// - Mesh a celle di 320 m: fitta (20 m) vicino alla camera, rada (80 m) lontano, con bandelle sui bordi contro le fessure.
+// - H(x, z): quota del terreno, con la stessa triangolazione dei campi di altezza di Jolt (diagonale dal nodo (i, j) a
+//   (i+1, j+1)) e della mesh visiva: grafica e fisica coincidono.
+// - roads(): strade in salita (hillroads.ts) e terreno adattato a loro; quota della superficie level(x, z).
+// - Mesh a celle di 320 m: fitta (10 m) vicino alla camera, rada (40 m) lontano, con bandelle sui bordi contro le fessure.
 // - Collisioni: campi di altezza Jolt statici dove c'è rilievo; sul mare -30 m, così chi esce dalla banchina cade in acqua.
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { buildHillRoads, baryY } from './hillroads';
 import { vertexColor, mix, smoothstep, positionLocal, cameraPosition, distance, color } from 'three/tsl';
 
 type Pt = [number, number];
@@ -42,22 +43,36 @@ export function makeTerrain(m: Meta, raw: Int16Array) {
     if (raw[i] === m.sea) sea[i] = 1;
     else g[i] = Math.max(0, raw[i] * m.unit - LIFT);
   }
+  const g0 = Float32Array.from(g); // rilievo naturale, prima che le strade adattino il terreno
   const at = (i: number, j: number) => g[Math.min(nz - 1, Math.max(0, j)) * nx + Math.min(nx - 1, Math.max(0, i))];
-  const H = (x: number, z: number) => {
+  // Quota sui triangoli della griglia, diagonale (i, j)-(i+1, j+1) come Jolt e come la mesh.
+  const sampler = (arr: Float32Array) => (x: number, z: number) => {
     const fx = (x - x0) / step, fz = (z - z0) / step;
     if (fx < 0 || fz < 0 || fx >= nx - 1 || fz >= nz - 1) return 0;
-    const i = Math.floor(fx), j = Math.floor(fz), tx = fx - i, tz = fz - j;
-    const a = at(i, j), b = at(i + 1, j), c = at(i, j + 1), d = at(i + 1, j + 1);
-    if (a === 0 && b === 0 && c === 0 && d === 0) return 0;
-    const t1 = tx > tz ? a + (b - a) * tx + (d - b) * tz : a + (c - a) * tz + (d - c) * tx; // diagonale a-d
-    const t2 = tx + tz < 1 ? a + (b - a) * tx + (c - a) * tz : d + (c - d) * (1 - tx) + (b - d) * (1 - tz); // diagonale b-c
-    return Math.max(t1, t2);
+    const i = Math.floor(fx), j = Math.floor(fz), tx = fx - i, tz = fz - j, k = j * nx + i;
+    const a = arr[k], b = arr[k + 1], c = arr[k + nx], d = arr[k + nx + 1];
+    return tx > tz ? a + (b - a) * tx + (d - b) * tz : a + (c - a) * tz + (d - c) * tx;
   };
+  const H = sampler(g), Hn = sampler(g0);
 
   // Mesh: per cella di CELL passi, una versione fitta e una rada; si accende l'una o l'altra secondo la distanza.
   const cells: { fine: THREE.Mesh | null; coarse: THREE.Mesh; c: THREE.Vector3; ci: number; cj: number; group: THREE.Group }[] = [];
   const C_LOW = new THREE.Color('#b0a46e'), C_MACCHIA = new THREE.Color('#6f7a45'), C_ROCK = new THREE.Color('#a79e8a');
   const material = hazeMaterial();
+  // Colore di un nodo dal rilievo naturale: erba secca in basso, macchia sui versanti, roccia calcarea dove è ripido;
+  // macchie fisse dal punto. colorAt lo interpola, così le scarpate delle strade si fondono col terreno.
+  const at0 = (i: number, j: number) => g0[Math.min(nz - 1, Math.max(0, j)) * nx + Math.min(nx - 1, Math.max(0, i))];
+  const nodeColor = (i: number, j: number, c: THREE.Color) => {
+    const h = at0(i, j), s = Math.hypot(at0(i + 1, j) - at0(i - 1, j), at0(i, j + 1) - at0(i, j - 1)) / (2 * step);
+    const r = ((((i * 73856093) ^ (j * 19349663)) >>> 0) % 1000) / 1000;
+    return c.copy(C_LOW).lerp(C_MACCHIA, Math.min(1, h / 120) * (0.6 + r * 0.4)).lerp(C_ROCK, THREE.MathUtils.smoothstep(s, 0.45, 0.9));
+  };
+  const q0 = new THREE.Color(), q1 = new THREE.Color(), q2 = new THREE.Color(), q3 = new THREE.Color();
+  const colorAt = (x: number, z: number, c: THREE.Color) => {
+    const fx = Math.min(nx - 1.001, Math.max(0, (x - x0) / step)), fz = Math.min(nz - 1.001, Math.max(0, (z - z0) / step)), i = Math.floor(fx), j = Math.floor(fz), tx = fx - i, tz = fz - j;
+    nodeColor(i, j, q0); nodeColor(i + 1, j, q1); nodeColor(i, j + 1, q2); nodeColor(i + 1, j + 1, q3);
+    return c.copy(q0.lerp(q1, tx)).lerp(q2.lerp(q3, tx), tz);
+  };
   // low: la mesh rada vicina (oltre FINE_NEAR) sta 1,5 m sotto quella vera, così nelle conche non copre le strade.
   const cellMesh = (ci: number, cj: number, k: number, low = false) => {
     const n = CELL / k + 1, pos: number[] = [], col: number[] = [], idx: number[] = [], c = new THREE.Color();
@@ -65,13 +80,11 @@ export function makeTerrain(m: Meta, raw: Int16Array) {
     for (let b = 0; b < n; b++) for (let a = 0; a < n; a++) {
       const i = ci * CELL + a * k, j = cj * CELL + b * k, h = y(i, j);
       pos.push(x0 + i * step, h, z0 + j * step);
-      // Colore: erba secca in basso, macchia sui versanti, roccia calcarea dove è ripido; macchie fisse dal punto.
-      const s = Math.hypot(at(i + 1, j) - at(i - 1, j), at(i, j + 1) - at(i, j - 1)) / (2 * step);
-      const r = ((((i * 73856093) ^ (j * 19349663)) >>> 0) % 1000) / 1000;
-      c.copy(C_LOW).lerp(C_MACCHIA, Math.min(1, h / 120) * (0.6 + r * 0.4)).lerp(C_ROCK, THREE.MathUtils.smoothstep(s, 0.45, 0.9));
+      nodeColor(i, j, c);
       col.push(c.r, c.g, c.b);
     }
-    for (let b = 0; b + 1 < n; b++) for (let a = 0; a + 1 < n; a++) { const p = b * n + a; idx.push(p, p + n, p + 1, p + 1, p + n, p + n + 1); }
+    // stessa diagonale dei campi di altezza di Jolt: (i, j)-(i+1, j+1)
+    for (let b = 0; b + 1 < n; b++) for (let a = 0; a + 1 < n; a++) { const p = b * n + a; idx.push(p, p + n, p + n + 1, p, p + n + 1, p + 1); }
     // Bandelle: il bordo ripetuto SKIRT metri più in basso, così tra cella fitta e rada non si vede il cielo.
     const edge = [...Array(n).keys()].map((a) => a).concat([...Array(n).keys()].map((b) => b * n + n - 1)).concat([...Array(n).keys()].map((a) => (n - 1) * n + n - 1 - a)).concat([...Array(n).keys()].map((b) => (n - 1 - b) * n));
     const base = pos.length / 3;
@@ -98,6 +111,7 @@ export function makeTerrain(m: Meta, raw: Int16Array) {
     /** Mesh del terreno, celle con rilievo. */
     build(scene: THREE.Scene) {
       const group = new THREE.Group();
+      group.name = 'terreno';
       for (let cj = 0; cj * CELL < nz - 1; cj++) for (let ci = 0; ci * CELL < nx - 1; ci++) {
         if (ci * CELL + CELL > nx - 1 || cj * CELL + CELL > nz - 1 || !hasRelief(ci * CELL, cj * CELL, CELL)) continue;
         const coarse = cellMesh(ci, cj, 4, true); // rada a 40 m; la fitta (10 m) si costruisce quando la camera si avvicina
@@ -117,7 +131,7 @@ export function makeTerrain(m: Meta, raw: Int16Array) {
     update(cam: THREE.Vector3) {
       for (const k of cells) {
         const near = k.c.distanceTo(cam) < FINE_NEAR;
-        if (near && !k.fine) { k.fine = cellMesh(k.ci, k.cj, 1); k.fine.castShadow = true; k.group.add(k.fine); }
+        if (near && !k.fine) { k.fine = cellMesh(k.ci, k.cj, 1); k.group.add(k.fine); } // niente ombre portate: la griglia scavata le farebbe a dente di sega sulla strada
         if (k.fine) k.fine.visible = near;
         k.coarse.visible = !near;
       }
@@ -132,30 +146,40 @@ export function makeTerrain(m: Meta, raw: Int16Array) {
         world.createHeightfieldChunk({ x: x0 + i0 * step, z: z0 + j0 * step, size: C * step, cells: C, heights });
       }
     },
-    /** Strade sul pendio, da chiamare prima di build() e colliders(): profilo per strada (punti ogni 5 m con quota,
-     *  null se in piano) e quota stradale level(x, z). Le strade seguono il rilievo sfocato (~40 m): pendenze dolci,
-     *  niente gobbe, e agli incroci due strade hanno la stessa quota perché la leggono dallo stesso campo. Poi è il
-     *  terreno ad adattarsi alla strada: ripiano sotto la carreggiata, scarpate di scavo o riporto raccordate in 20 m. */
-    roads(roads: { w: number; pts: Pt[] }[]) {
-      // Rilievo sfocato: due passate di media mobile su 9 nodi (±40 m), per righe e per colonne.
-      let s = Float32Array.from(g);
-      for (let pass = 0; pass < 2; pass++) {
-        const t = new Float32Array(s.length);
-        for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) { let a = 0; for (let d = -4; d <= 4; d++) a += s[j * nx + Math.min(nx - 1, Math.max(0, i + d))]; t[j * nx + i] = a / 9; }
-        for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) { let a = 0; for (let d = -4; d <= 4; d++) a += t[Math.min(nz - 1, Math.max(0, j + d)) * nx + i]; s[j * nx + i] = a / 9; }
+    /** Strade in salita, da chiamare prima di build() e colliders(). Cambia la pianta delle strade in salita (le
+     *  leviga: aggiorna r.pts) e adatta il terreno: sotto le sezioni complete (fuori dall'abitato) lo abbassa 30 cm
+     *  sotto la loro superficie; sotto le strade dell'abitato fa un ripiano 15 cm sotto la carreggiata, raccordato in
+     *  15 m. Ritorna il tipo di ogni strada, i profili (abitato), la geometria delle sezioni e level(x, z). */
+    roads(roads: { name: string; w: number; pts: Pt[] }[], builtUp: (p: Pt) => boolean = () => false) {
+      const hr = buildHillRoads(roads, Hn, builtUp, colorAt);
+      roads.forEach((r, ri) => { if (hr.kind[ri] !== 'flat') r.pts = hr.sparse[ri]; });
+      const profiles = roads.map((_, ri) => (hr.kind[ri] === 'bench' ? hr.pts[ri].map((p, i): [number, number, number] => [p[0], p[1], hr.ys[ri][i]]) : null));
+      const near = new Uint8Array(nx * nz); // nodi vicini a strade in salita: level() guarda lì, altrove una lettura
+      // Sotto le sezioni. La sezione in scavo è concava (carreggiata piana, poi scarpata che sale) e la griglia tra due nodi
+      // è una retta: abbassare i nodi sotto la sezione nel loro punto non basta. Un nodo scende solo se le 4 celle attorno
+      // stanno tutte sotto la sezione, e allora sotto il minimo della sezione in quelle celle: nessun punto di quelle celle
+      // può superarla. I nodi al bordo esterno restano naturali, dove il raccordo coincide col terreno.
+      const T = hr.band.tris, cap = new Float32Array(nx * nz).fill(Infinity), seen = new Uint8Array(nx * nz);
+      const inBand = (i: number, j: number) => hr.bandY(x0 + i * step, z0 + j * step) !== null;
+      for (let t = 0; t < T.length; t += 9) {
+        const i0 = Math.max(1, Math.floor((Math.min(T[t], T[t + 3], T[t + 6]) - x0) / step)), i1 = Math.min(nx - 2, Math.ceil((Math.max(T[t], T[t + 3], T[t + 6]) - x0) / step));
+        const j0 = Math.max(1, Math.floor((Math.min(T[t + 2], T[t + 5], T[t + 8]) - z0) / step)), j1 = Math.min(nz - 2, Math.ceil((Math.max(T[t + 2], T[t + 5], T[t + 8]) - z0) / step));
+        for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+          const k = j * nx + i;
+          near[k] = 1;
+          if (seen[k] || sea[k]) continue;
+          seen[k] = 1;
+          let inside = true;
+          for (let b = -1; b <= 1 && inside; b++) for (let a = -1; a <= 1 && inside; a++) inside = inBand(i + a, j + b);
+          if (!inside) continue;
+          let m = Infinity;
+          for (let b = -2; b <= 2; b++) for (let a = -2; a <= 2; a++) { const y = hr.bandY(x0 + (i + a / 2) * step, z0 + (j + b / 2) * step); if (y !== null) m = Math.min(m, y); }
+          cap[k] = m - 0.4;
+          g[k] = Math.max(0, Math.min(g[k], cap[k]));
+        }
       }
-      const S = (x: number, z: number) => {
-        const fx = Math.min(nx - 1.001, Math.max(0, (x - x0) / step)), fz = Math.min(nz - 1.001, Math.max(0, (z - z0) / step)), i = Math.floor(fx), j = Math.floor(fz), tx = fx - i, tz = fz - j;
-        return (s[j * nx + i] * (1 - tx) + s[j * nx + i + 1] * tx) * (1 - tz) + (s[(j + 1) * nx + i] * (1 - tx) + s[(j + 1) * nx + i + 1] * tx) * tz;
-      };
-      const profiles = roads.map((r) => {
-        const pts = resample(r.pts, 5), y = pts.map(([x, z]) => S(x, z));
-        return y.some((v) => v > 0.05) ? pts.map((p, i): [number, number, number] => [p[0], p[1], y[i]]) : null;
-      });
-      // Il terreno si adatta. I nodi entro carreggiata + marciapiede + una diagonale di cella sono esattamente al ripiano,
-      // 15 cm sotto la strada: così ogni cella toccata dalla strada ha i 4 angoli lì e il terreno non la copre mai (se due
-      // strade si contendono un nodo, la più bassa: l'altra resta sopra, mai sepolta). Attorno, per 15 m, il terreno si
-      // raccorda al rilievo vero; conta il campione di strada più vicino.
+      // Strade dell'abitato: ripiano. I nodi entro carreggiata + marciapiede + una diagonale di cella sono 15 cm sotto la
+      // strada (così ogni cella toccata dalla strada ha i 4 angoli lì); se due strade si contendono un nodo, la più bassa.
       const bestT = new Float32Array(nx * nz).fill(Infinity), bestY = new Float32Array(nx * nz), forced = new Uint8Array(nx * nz);
       profiles.forEach((pr, ri) => {
         if (!pr) return;
@@ -183,7 +207,7 @@ export function makeTerrain(m: Meta, raw: Int16Array) {
       });
       for (let k = 0; k < g.length; k++) if (bestT[k] < 1 && !sea[k]) {
         const w = 1 - THREE.MathUtils.smoothstep(bestT[k], 0, 1);
-        g[k] = Math.max(0, g[k] + (bestY[k] - g[k]) * w);
+        g[k] = Math.max(0, Math.min(cap[k], g[k] + (bestY[k] - g[k]) * w)); // mai sopra una sezione completa
       }
       // Quota stradale: il campione di profilo più vicino, se entro carreggiata + marciapiede + 1 m; se no il terreno
       // (così chi esce di strada verso valle non viene riportato su dalla rete del kit).
@@ -192,7 +216,6 @@ export function makeTerrain(m: Meta, raw: Int16Array) {
         if (pr) for (const [x, z, y] of pr) { const k = key(Math.floor(x / GRID), Math.floor(z / GRID)); (grid.get(k) ?? grid.set(k, []).get(k)!).push([x, z, y, (roads[ri].w / 2 + SIDE + 1) ** 2]); }
       });
       // Bandierine sulla griglia del rilievo: c'è una strada in salita entro una cella? In città no: una sola lettura.
-      const near = new Uint8Array(nx * nz);
       for (const k of grid.keys()) {
         const gx = Math.floor(k / 8192) - 4096, gz = (k % 8192) - 4096, i = Math.floor((gx * GRID - x0) / step), j = Math.floor((gz * GRID - z0) / step);
         for (let b = j - 1; b <= j + 2; b++) for (let a = i - 1; a <= i + 2; a++) if (a >= 0 && b >= 0 && a < nx && b < nz) near[b * nx + a] = 1;
@@ -200,6 +223,8 @@ export function makeTerrain(m: Meta, raw: Int16Array) {
       const level = (x: number, z: number) => {
         const ci = Math.floor((x - x0) / step), cj = Math.floor((z - z0) / step);
         if (ci < 0 || cj < 0 || ci >= nx || cj >= nz || !near[cj * nx + ci]) return H(x, z);
+        const b = hr.bandY(x, z);
+        if (b !== null) return b; // sulla sezione (carreggiata, banchina, scarpata, raccordo): la sua superficie
         let best = -1, bd = Infinity;
         const gx = Math.floor(x / GRID), gz = Math.floor(z / GRID);
         for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) for (const s of grid.get(key(gx + dx, gz + dz)) ?? []) {
@@ -208,7 +233,7 @@ export function makeTerrain(m: Meta, raw: Int16Array) {
         }
         return best >= 0 ? best : H(x, z);
       };
-      return { profiles, level };
+      return { kind: hr.kind, profiles, band: hr.band, level };
     },
   };
 }

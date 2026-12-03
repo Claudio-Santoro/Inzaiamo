@@ -43,3 +43,10 @@ test('i palazzi fermano l\'auto', async ({ page }) => {
   expect(r.dist).toBeLessThan(40);
   expect(r.speed).toBeLessThan(2);
 });
+
+test('fuori strada in salita l\'auto resta sul terreno', async ({ page }) => {
+  test.setTimeout(180_000);
+  await page.goto('/prova.html');
+  const worst = (await page.evaluate("import('/tests/salita.page.ts').then((m) => m.offRoad())")) as number;
+  expect(worst, 'scarto minimo auto - superficie').toBeGreaterThan(0.2);
+});
