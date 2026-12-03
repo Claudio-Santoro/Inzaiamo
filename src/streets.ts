@@ -1,0 +1,221 @@
+// Dettagli stradali da OSM: superficie degli incroci, marciapiedi con cordolo, mezzeria tratteggiata, strisce pedonali.
+// Ogni strada viene spezzata agli incroci e accorciata di un raggio libero: lì finiscono marciapiedi e mezzeria,
+// e l'incrocio diventa un poligono a sé (guscio convesso delle bocche), con il cordolo sugli angoli.
+import * as THREE from 'three/webgpu';
+
+type Pt = [number, number];
+type Road = { name: string; w: number; pts: Pt[] };
+
+const SIDE = 2; // larghezza del marciapiede (m)
+const KERB = 0.15; // altezza del cordolo
+const ROAD_Y = 0.03, PAINT_Y = 0.05;
+const DASH = 3, GAP = 6; // mezzeria urbana
+const rgb = (hex: string) => new THREE.Color(hex).toArray() as RGB;
+export const ROAD_COLOR = '#3b3d42';
+const C_ROAD = rgb(ROAD_COLOR), C_WALK = rgb('#b9b2a4'), C_KERB = rgb('#dcd8cf'), C_PAINT = rgb('#ecebe6');
+
+export function streetDetails(roads: Road[]) {
+  // Incroci: nodi toccati da due o più strade. Raggio libero = carreggiata più larga + marciapiede.
+  const use = new Map<string, { n: number; hw: number }>();
+  for (const r of roads) for (const p of r.pts) {
+    const u = use.get(p.join()) ?? { n: 0, hw: 0 };
+    u.n++; u.hw = Math.max(u.hw, r.w / 2);
+    use.set(p.join(), u);
+  }
+  const node = (p: Pt) => use.get(p.join())!;
+  const radius = (p: Pt) => (node(p).n > 1 ? node(p).hw + SIDE + 0.5 : 0);
+
+  // Tratti tra un incrocio e l'altro.
+  const edges: { id: number; w: number; pts: Pt[] }[] = [];
+  roads.forEach((r, id) => {
+    let a = 0;
+    for (let i = 1; i < r.pts.length; i++) if (i === r.pts.length - 1 || node(r.pts[i]).n > 1) {
+      edges.push({ id, w: r.w, pts: r.pts.slice(a, i + 1) }); a = i;
+    }
+  });
+
+  const onRoad = ribbonTest(roads);
+  const B = builder();
+  const ends = new Map<string, { p: Pt; src: number }[]>(); // per incrocio: gli angoli delle bocche
+  let src = 0;
+
+  for (const e of edges) {
+    const hw = e.w / 2, L = length(e.pts);
+    for (const fromStart of [true, false]) {
+      const pts = fromStart ? e.pts : [...e.pts].reverse(), j = pts[0];
+      if (node(j).n < 2) continue;
+      const r = radius(j), d = Math.min(r, L);
+      const [p, q] = cut(pts, Math.max(0, d - 0.5), Math.min(L, d + 0.5));
+      const n = unitNormal(p, q ?? p), c = cut(pts, d, d)[0];
+      const list = ends.get(j.join()) ?? [];
+      list.push({ p: off(c, n, hw), src }, { p: off(c, n, -hw), src });
+      ends.set(j.join(), list); src++;
+      // Strisce pedonali sugli incroci veri (tre o più strade), solo sulle strade a doppio senso di larghezza normale.
+      if (node(j).n >= 3 && e.w >= 7 && L > r) {
+        const z = cut(pts, r - 3, r - 0.5);
+        for (let o = -hw + 0.6; o + 0.5 <= hw - 0.4; o += 1) strip(B, z, o, o + 0.5, PAINT_Y, C_PAINT);
+      }
+    }
+
+    const r0 = radius(e.pts[0]), r1 = radius(e.pts[e.pts.length - 1]);
+    if (L < r0 + r1 + 1) continue; // tratto tutto dentro gli incroci (es. l'attraversamento di uno spartitraffico)
+    const trimmed = cut(e.pts, r0, L - r1), tl = L - r0 - r1;
+    if (e.w >= 6) for (let s = 1; s + DASH <= tl - 1; s += DASH + GAP) strip(B, cut(trimmed, s, s + DASH), -0.07, 0.07, PAINT_Y, C_PAINT);
+    const t = resample(trimmed, 10);
+    if (e.w < 7) continue; // niente marciapiedi su vicoli e strade di servizio
+
+    // Marciapiedi: a pezzi di 10 m, saltando quelli che cadrebbero su un'altra strada.
+    const ns = normals(t);
+    for (const s of [1, -1]) {
+      let run: Pt[] = [];
+      const flush = () => { if (run.length > 1) sidewalk(B, straighten(run), s * hw, s * (hw + SIDE)); run = []; };
+      for (let i = 0; i + 1 < t.length; i++) {
+        const m: Pt = [(t[i][0] + t[i + 1][0]) / 2, (t[i][1] + t[i + 1][1]) / 2];
+        const nm: Pt = [(ns[i][0] + ns[i + 1][0]) / 2, (ns[i][1] + ns[i + 1][1]) / 2];
+        if (onRoad(off(m, nm, s * (hw + SIDE / 2)), e.id)) { flush(); continue; }
+        if (!run.length) run.push(t[i]);
+        run.push(t[i + 1]);
+      }
+      flush();
+    }
+  }
+
+  // Incroci: poligono convesso delle bocche; dove due bocche diverse si toccano c'è un angolo di marciapiede.
+  for (const [k, list] of ends) {
+    if (list.length < 4) continue;
+    const h = convexHull(list);
+    for (let i = 1; i < h.length - 1; i++) // asfalto dell'incrocio, a ventaglio
+      for (const c of [h[0], h[i + 1], h[i]]) vert(B, [...c.p, ROAD_Y], C_ROAD);
+    const [cx, cz] = k.split(',').map(Number);
+    for (let i = 0; i < h.length; i++) {
+      const a = h[i], b = h[(i + 1) % h.length];
+      if (a.src === b.src) continue; // bocca della strada: niente cordolo
+      const dx = b.p[0] - a.p[0], dz = b.p[1] - a.p[1], l = Math.hypot(dx, dz);
+      if (l < 0.5) continue;
+      let n: Pt = [-dz / l, dx / l];
+      if ((a.p[0] - cx) * n[0] + (a.p[1] - cz) * n[1] < 0) n = [-n[0], -n[1]]; // verso l'esterno dell'incrocio
+      const mid: Pt = [(a.p[0] + b.p[0]) / 2 + n[0], (a.p[1] + b.p[1]) / 2 + n[1]];
+      if (onRoad(mid, -1)) continue;
+      const a2 = off(a.p, n, SIDE), b2 = off(b.p, n, SIDE);
+      quad(B, [...a.p, KERB], [...b.p, KERB], [...b2, KERB], [...a2, KERB], C_WALK);
+      quad(B, [...a.p, ROAD_Y], [...b.p, ROAD_Y], [...b.p, KERB], [...a.p, KERB], C_KERB);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(B.pos, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(B.col, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
+
+// ponytail: i marciapiedi sono solo grafica (l'auto ci passa attraverso di 15 cm). Collider quando servirà il salto del cordolo.
+function sidewalk(B: Builder, pts: Pt[], o0: number, o1: number) {
+  strip(B, pts, o0, o1, KERB, C_WALK);
+  wall(B, pts, o0, C_KERB);
+  const ns = normals(pts);
+  for (const i of [0, pts.length - 1]) { // testate, per non vedere la lastra "sospesa"
+    const a = off(pts[i], ns[i], o0), b = off(pts[i], ns[i], o1);
+    quad(B, [...a, ROAD_Y], [...b, ROAD_Y], [...b, KERB], [...a, KERB], C_KERB);
+  }
+}
+
+type V3 = [number, number, number];
+type RGB = [number, number, number];
+const vert = (B: Builder, p: V3, c: RGB) => { B.pos.push(p[0], p[2], p[1]); B.col.push(c[0], c[1], c[2]); };
+type Builder = { pos: number[]; col: number[] };
+const builder = (): Builder => ({ pos: [], col: [] });
+
+// V3 = [x, z, y]: i punti arrivano dal piano della mappa più un'altezza.
+function quad(B: Builder, a: V3, b: V3, c: V3, d: V3, col: RGB) {
+  vert(B, a, col); vert(B, b, col); vert(B, c, col); vert(B, a, col); vert(B, c, col); vert(B, d, col);
+}
+function strip(B: Builder, pts: Pt[], o0: number, o1: number, y: number, color: RGB) {
+  const ns = normals(pts);
+  for (let i = 0; i + 1 < pts.length; i++)
+    quad(B, [...off(pts[i], ns[i], o0), y], [...off(pts[i + 1], ns[i + 1], o0), y], [...off(pts[i + 1], ns[i + 1], o1), y], [...off(pts[i], ns[i], o1), y], color);
+}
+function wall(B: Builder, pts: Pt[], o: number, color: RGB) {
+  const ns = normals(pts);
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const a = off(pts[i], ns[i], o), b = off(pts[i + 1], ns[i + 1], o);
+    quad(B, [...a, ROAD_Y], [...b, ROAD_Y], [...b, KERB], [...a, KERB], color);
+  }
+}
+
+const off = (p: Pt, n: Pt, o: number): Pt => [p[0] + n[0] * o, p[1] + n[1] * o];
+function unitNormal(a: Pt, b: Pt): Pt {
+  const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1;
+  return [-dz / l, dx / l];
+}
+// Stessa normale media di city.ts, così marciapiedi e asfalto combaciano.
+const normals = (pts: Pt[]) => pts.map((_, i) => unitNormal(pts[Math.max(0, i - 1)], pts[Math.min(pts.length - 1, i + 1)]));
+const length = (pts: Pt[]) => pts.reduce((s, p, i) => (i ? s + Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) : 0), 0);
+
+// Il pezzo di polilinea tra le distanze s0 e s1 dall'inizio.
+function cut(pts: Pt[], s0: number, s1: number): Pt[] {
+  const out: Pt[] = [];
+  let acc = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const [ax, az] = pts[i - 1], [bx, bz] = pts[i], l = Math.hypot(bx - ax, bz - az);
+    if (l > 0) {
+      const t0 = (s0 - acc) / l, t1 = (s1 - acc) / l;
+      const at = (t: number): Pt => [ax + (bx - ax) * t, az + (bz - az) * t];
+      if (t1 >= 0 && t0 <= 1) { if (!out.length) out.push(at(Math.max(0, t0))); out.push(at(Math.min(1, t1))); }
+    }
+    acc += l;
+  }
+  return out;
+}
+function resample(pts: Pt[], step: number): Pt[] {
+  const out: Pt[] = pts.slice(0, 1);
+  for (let i = 1; i < pts.length; i++) {
+    const [ax, az] = pts[i - 1], [bx, bz] = pts[i], n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / step));
+    for (let k = 1; k <= n; k++) out.push([ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n]);
+  }
+  return out;
+}
+
+// Toglie i punti in mezzo ai tratti dritti (li aveva aggiunti resample solo per il test di sovrapposizione).
+function straighten(pts: Pt[]): Pt[] {
+  const out = [pts[0]];
+  for (let i = 1; i < pts.length - 1; i++) {
+    const a = out[out.length - 1], b = pts[i], c = pts[i + 1];
+    const cross = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]);
+    if (Math.abs(cross) > 0.02 * Math.hypot(b[0] - a[0], b[1] - a[1]) * Math.hypot(c[0] - b[0], c[1] - b[1])) out.push(b);
+  }
+  out.push(pts[pts.length - 1]);
+  return out;
+}
+
+// "Questo punto è sulla carreggiata di un'altra strada?" con una griglia di celle da 25 m.
+function ribbonTest(roads: Road[]) {
+  const CELL = 25, grid = new Map<string, [Pt, Pt, number, number][]>();
+  roads.forEach((r, id) => {
+    for (let i = 1; i < r.pts.length; i++) {
+      const a = r.pts[i - 1], b = r.pts[i], h = r.w / 2;
+      for (let cx = Math.floor((Math.min(a[0], b[0]) - h) / CELL); cx <= Math.floor((Math.max(a[0], b[0]) + h) / CELL); cx++)
+        for (let cz = Math.floor((Math.min(a[1], b[1]) - h) / CELL); cz <= Math.floor((Math.max(a[1], b[1]) + h) / CELL); cz++) {
+          const k = cx + ',' + cz;
+          if (!grid.has(k)) grid.set(k, []);
+          grid.get(k)!.push([a, b, h, id]);
+        }
+    }
+  });
+  return (p: Pt, skip: number) => (grid.get(Math.floor(p[0] / CELL) + ',' + Math.floor(p[1] / CELL)) ?? []).some(([a, b, h, id]) => {
+    if (id === skip) return false;
+    const dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz || 1;
+    const t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / l2;
+    return t >= 0 && t <= 1 && Math.abs((p[0] - a[0]) * dz - (p[1] - a[1]) * dx) / Math.sqrt(l2) <= h;
+  });
+}
+
+// Guscio convesso (monotone chain) di punti etichettati.
+function convexHull<T extends { p: Pt }>(pts: T[]): T[] {
+  const s = [...pts].sort((a, b) => a.p[0] - b.p[0] || a.p[1] - b.p[1]);
+  const cross = (o: T, a: T, b: T) => (a.p[0] - o.p[0]) * (b.p[1] - o.p[1]) - (a.p[1] - o.p[1]) * (b.p[0] - o.p[0]);
+  const lo: T[] = [], hi: T[] = [];
+  for (const q of s) { while (lo.length > 1 && cross(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop(); lo.push(q); }
+  for (const q of s.reverse()) { while (hi.length > 1 && cross(hi[hi.length - 2], hi[hi.length - 1], q) <= 0) hi.pop(); hi.push(q); }
+  return lo.slice(0, -1).concat(hi.slice(0, -1));
+}

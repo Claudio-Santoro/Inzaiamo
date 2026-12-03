@@ -1,6 +1,7 @@
 // Dati OSM (già in metri locali, vedi scripts/fetch-osm.mjs) → strade a nastro + edifici estrusi, ciascuno in UNA mesh.
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { streetDetails, ROAD_COLOR } from './streets';
 
 type Pt = [number, number];
 export type CityData = {
@@ -21,7 +22,6 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any) {
 
   // Strade: per ogni punto della polilinea, due vertici spostati di ±w/2 sulla normale media.
   const pos: number[] = [], idx: number[] = [];
-  const corners = new Map<string, { roads: number; pts: Pt[] }>(); // per nodo: i bordi dei nastri che ci passano
   for (const r of data.roads) {
     const base = pos.length / 3, n = r.pts.length;
     for (let i = 0; i < n; i++) {
@@ -30,26 +30,22 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any) {
       const nx = (-dz / len) * r.w * 0.5, nz = (dx / len) * r.w * 0.5;
       const [x, z] = r.pts[i];
       pos.push(x + nx, 0.03, z + nz, x - nx, 0.03, z - nz);
-      const c = corners.get(r.pts[i].join()) ?? { roads: 0, pts: [] };
-      c.roads++; c.pts.push([x + nx, z + nz], [x - nx, z - nz]);
-      corners.set(r.pts[i].join(), c);
       if (i > 0) { const k = base + (i - 1) * 2; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
     }
-  }
-  // Incroci: dove si toccano due o più strade, il guscio convesso dei loro bordi chiude i buchi tra i nastri.
-  for (const { roads, pts } of corners.values()) {
-    if (roads < 2) continue;
-    const hull = convexHull(pts), base = pos.length / 3;
-    for (const [x, z] of hull) pos.push(x, 0.03, z);
-    for (let k = 1; k < hull.length - 1; k++) idx.push(base, base + k + 1, base + k);
   }
   const roadGeo = new THREE.BufferGeometry();
   roadGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   roadGeo.setIndex(idx);
   roadGeo.computeVertexNormals();
-  const roads = new THREE.Mesh(roadGeo, new THREE.MeshStandardMaterial({ color: '#3b3d42', roughness: 0.85, side: THREE.DoubleSide }));
+  const roads = new THREE.Mesh(roadGeo, new THREE.MeshStandardMaterial({ color: ROAD_COLOR, roughness: 0.85, side: THREE.DoubleSide }));
   roads.receiveShadow = true;
   scene.add(roads);
+  // Incroci, marciapiedi e segnaletica sono solo grafica (~150 ms su desktop): si costruiscono dopo il primo fotogramma.
+  setTimeout(() => {
+    const streets = new THREE.Mesh(streetDetails(data.roads), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide }));
+    streets.receiveShadow = true;
+    scene.add(streets);
+  });
 
   // Edifici: ExtrudeGeometry triangola anche il tetto; il colore per-edificio sta nei vertici.
   const parts: THREE.BufferGeometry[] = [];
@@ -110,14 +106,4 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any) {
 function paint(g: THREE.BufferGeometry, color: string) {
   const c = new THREE.Color(color), n = g.getAttribute('position').count;
   g.setAttribute('color', new THREE.Float32BufferAttribute(new Array(n).fill(0).flatMap(() => [c.r, c.g, c.b]), 3));
-}
-
-// Guscio convesso (monotone chain); restituisce i punti in senso antiorario nel piano x-z.
-function convexHull(pts: Pt[]): Pt[] {
-  const p = [...pts].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  const cross = (o: Pt, a: Pt, b: Pt) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
-  const lo: Pt[] = [], hi: Pt[] = [];
-  for (const q of p) { while (lo.length > 1 && cross(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop(); lo.push(q); }
-  for (const q of p.reverse()) { while (hi.length > 1 && cross(hi[hi.length - 2], hi[hi.length - 1], q) <= 0) hi.pop(); hi.push(q); }
-  return lo.slice(0, -1).concat(hi.slice(0, -1));
 }
