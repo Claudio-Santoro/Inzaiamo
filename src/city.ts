@@ -80,12 +80,13 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
   // Le strade che salgono a Erice (provinciali e regionali): niente marciapiedi né sosta.
   const details = streetDetails(roads3, net.hill, builtUp, (id) => /Strada (Provinciale|Regionale)/.test(data.roads[id].name));
   // Le scarpate si fermano sulle superfici dure di tutte le strade.
-  const hardTris: number[] = [], hardOwn: number[] = [];
+  const hardTris: number[] = [], hardOwn: number[] = [], driveTris: number[] = [];
   for (const P of details.parts) for (let t = 0; t < P.cat.length; t++) if (P.cat[t] !== CAT.kerb && P.cat[t] !== CAT.paint) {
     for (let k = 0; k < 9; k++) hardTris.push(P.pos[t * 9 + k]);
     hardOwn.push(P.own[t]);
+    if (P.cat[t] === CAT.road || P.cat[t] === CAT.junction) for (let k = 0; k < 9; k++) driveTris.push(P.pos[t * 9 + k]);
   }
-  const hard = triIndex(hardTris, hardOwn);
+  const hard = triIndex(hardTris, hardOwn), drive = triIndex(driveTris);
   const segs = data.roads.flatMap((r, i) => net.lines[i].slice(1).map((b, k): [number, number, number, number, number, number, number] => { const a = net.lines[i][k]; return [a[0], a[1], a[2], b[0], b[1], b[2], r.w / 2 + SIDE]; }));
   const soft = embankments(details.chains, (x, z, skip, eps) => hard.top(x, z, skip, eps), segs, terrain.Hn, terrain.colorAt);
   // In salita grafica e fisica sono gli stessi triangoli: asfalto, banchine, piano dei marciapiedi, scarpate e raccordi.
@@ -138,7 +139,8 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
     new THREE.BoxGeometry(1.6, 0.08, 0.08).translate(0.75, 6.9, 0).toNonIndexed(),
     new THREE.BoxGeometry(0.5, 0.12, 0.25).translate(1.4, 6.85, 0).toNonIndexed(),
   ])!;
-  const lamps = details.lamps.map(([x, z, a]) => [x, z, a, level(x, z)]); // sul marciapiede (o dove finisce, nelle curve)
+  // sul marciapiede (o dove finisce, nelle curve); mai sull'asfalto (marciapiede che entra in un'altra strada)
+  const lamps = details.lamps.filter(([x, z]) => [[0, 0], [0.3, 0], [-0.3, 0], [0, 0.3], [0, -0.3]].every(([dx, dz]) => !drive.all(x + dx, z + dz).length)).map(([x, z, a]) => [x, z, a, level(x, z)]);
   scene.add(instances(lampGeo, new THREE.MeshStandardMaterial({ color: '#3d4245', roughness: 0.6, metalness: 0.5 }), lamps));
   const carGeo = bakeCar().translate(0, 0.6, 0); // la stessa auto del traffico, ruote a terra
   const PARKED = ['#d9d6cf', '#8c9196', '#2c3036', '#6d2a2a', '#2f4a63', '#b9b4a6', '#54606b', '#f0eee8'];

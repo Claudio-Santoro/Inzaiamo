@@ -46,10 +46,12 @@ export function streetDetails(roads: Road[], hill: boolean[] = [], builtUp: (p: 
   const E = edges.length; // proprietari: tratto = indice, incrocio = E + indice
 
   const onRoad = ribbonTest(roads), onSide = sideTest(roads);
+  const atNode = new Map<string, Set<number>>(); // nodo d'incrocio → strade che vi arrivano
+  roads.forEach((r, id) => { for (const p of r.pts) if (node(p).n > 1) { const k = nk(p); if (!atNode.has(k)) atNode.set(k, new Set()); atNode.get(k)!.add(id); } });
   const F = builder(), A = builder(), H = builder(); // dettagli in piano, asfalto in piano, tutto in salita
   // Arredo: [x, z, rotazione attorno a y, quota]. Lampione: braccio (+x locale) verso la strada. Auto: muso (+z locale) lungo la strada.
   const lamps: [number, number, number, number][] = [], parked: [number, number, number, number][] = [];
-  type End = { p: P3; d: Pt; src: number; eid: number; side: number; start: boolean; hill: boolean };
+  type End = { p: P3; d: Pt; sn: Pt; src: number; eid: number; side: number; start: boolean; hill: boolean };
   const ends = new Map<string, End[]>(); // per incrocio: gli angoli delle bocche, con la direzione verso il centro
   const chains: Chain[] = [];
   // bordo esterno dei tratti in salita alle bocche (per gli angoli): `${eid},${lato},${inizio}` → sezione e tipo
@@ -65,7 +67,12 @@ export function streetDetails(roads: Road[], hill: boolean[] = [], builtUp: (p: 
       const cc = cut(pts, d, Math.min(L, d + 0.5));
       const n = unitNormal(cc[0], cc[cc.length - 1]), c = cut(pts, d, d)[0], dir: Pt = [-n[1], n[0]]; // dir: dalla bocca verso il nodo
       const list = ends.get(nk(j)) ?? [];
-      list.push({ p: off(c, n, hw), d: dir, src, eid, side: fromStart ? 1 : -1, start: fromStart, hill: up }, { p: off(c, n, -hw), d: dir, src, eid, side: fromStart ? -1 : 1, start: fromStart, hill: up });
+      // gli angoli della bocca, e gli stessi spostati fino al nodo: nelle curve strette il nodo sta fuori dal poligono
+      // delle sole bocche, e con loro l'asfalto arriva fino allo spigolo esterno
+      for (const sg of [1, -1]) {
+        const p = off(c, n, sg * hw), sn: Pt = [n[0] * sg, n[1] * sg], side = (fromStart ? 1 : -1) * sg;
+        list.push({ p, d: dir, sn, src, eid, side, start: fromStart, hill: up }, { p: [p[0] + dir[0] * d, p[1] + dir[1] * d, p[2]], d: dir, sn, src: -1 - src * 2 - (sg > 0 ? 0 : 1), eid: -1, side, start: fromStart, hill: up });
+      }
       ends.set(nk(j), list); src++;
       // Strisce pedonali sugli incroci veri (tre o più strade) dell'abitato, sulle strade larghe e non troppo corte,
       // e non dove finirebbero sopra un'altra strada (incroci ammucchiati).
@@ -75,7 +82,16 @@ export function streetDetails(roads: Road[], hill: boolean[] = [], builtUp: (p: 
           for (let o = -hw + 0.6; o + 0.5 <= hw - 0.4; o += 1) strip(B, z, o, o + 0.5, PAINT_Y, C_PAINT, CAT.paint, eid);
       }
     }
+  });
 
+  // Poligoni degli incroci (prima dei lati: un lato o un angolo non entra nell'asfalto di un altro incrocio).
+  const hulls = new Map<string, End[]>();
+  for (const [k, list] of ends) if (list.length >= 8) hulls.set(k, convexHull(list));
+  const inHull = hullTest(hulls);
+
+  edges.forEach((e, eid) => {
+    const hw = e.w / 2, L = length(e.pts), up = !!hill[e.id], B = up ? H : F, BA = up ? H : A;
+    const own = [nk(e.pts[0]), nk(e.pts[e.pts.length - 1])]; // i suoi incroci
     const r0 = radius(e.pts[0]), r1 = radius(e.pts[e.pts.length - 1]);
     if (L < r0 + r1 + 0.01) return; // tratto tutto dentro gli incroci (es. l'attraversamento di uno spartitraffico)
     const trimmed = cut(e.pts, r0, L - r1), tl = L - r0 - r1;
@@ -97,10 +113,12 @@ export function streetDetails(roads: Road[], hill: boolean[] = [], builtUp: (p: 
       for (let i = 1; i < t.length; i++) st.push(st[i - 1] + Math.hypot(t[i][0] - t[i - 1][0], t[i][1] - t[i - 1][1]));
       const kind = t.slice(1).map((_, i) => {
         const m = mid(t[i], t[i + 1]), nm = mid2(ns[i], ns[i + 1]);
-        // accanto alla bocca di un incrocio il lato tocca per forza le strade che vi arrivano: l'angolo lo raccorda
-        const atMouth = (node(e.pts[0]).n > 1 && st[i] < 4) || (node(e.pts[e.pts.length - 1]).n > 1 && st[st.length - 1] - st[i + 1] < 4);
-        if (up ? !atMouth && [[t[i], ns[i], st[i]], [m, nm, (st[i] + st[i + 1]) / 2], [t[i + 1], ns[i + 1], st[i + 1]]].some(([p, n, sv]) => [0.5, 1].some((f) => onSide(off(p as P3, n as Pt, s * (hw + SIDE * f)), e.id, e.s0 + r0 + (sv as number), 0.5)))
-          : onRoad(off(m, nm, s * (hw + SIDE / 2)), e.id)) return 0;
+        // accanto alla bocca di un incrocio il lato tocca per forza le strade che vi arrivano (l'angolo lo raccorda):
+        // quelle non contano, le altre sì
+        const ex = new Set<number>([...(st[i] < 4 && node(e.pts[0]).n > 1 ? atNode.get(nk(e.pts[0]))! : []), ...(st[st.length - 1] - st[i + 1] < 4 && node(e.pts[e.pts.length - 1]).n > 1 ? atNode.get(nk(e.pts[e.pts.length - 1]))! : [])]);
+        if ([m, t[i], t[i + 1]].some((p, k) => [0.5, 1.5].some((f) => inHull(off(p, k ? ns[i + k - 1] : nm, s * (hw + f)), own)))) return 0;
+        if (up ? [[t[i], ns[i], st[i]], [m, nm, (st[i] + st[i + 1]) / 2], [t[i + 1], ns[i + 1], st[i + 1]]].some(([p, n, sv]) => [0.5, 1].some((f) => onSide(off(p as P3, n as Pt, s * (hw + SIDE * f)), e.id, e.s0 + r0 + (sv as number), 0.5, ex)))
+          : [[t[i], ns[i]], [m, nm], [t[i + 1], ns[i + 1]]].some(([p, n]) => [0.3, 1, 2].some((f) => onRoad(off(p as P3, n as Pt, s * (hw + f)), e.id)))) return 0;
         return !bare(e.id) && e.w >= 7 && builtUp([m[0], m[1]]) ? 1 : up ? 2 : 0; // 1 marciapiede, 2 banchina
       });
       let i0 = -1; // inizio del tratto di marciapiede
@@ -165,9 +183,9 @@ export function streetDetails(roads: Road[], hill: boolean[] = [], builtUp: (p: 
   // banchina, se le due strade non hanno marciapiede).
   let jid = 0;
   for (const [k, list] of ends) {
-    if (list.length < 4) continue;
+    if (list.length < 8) continue; // almeno due bocche
     const up = list.some((m) => m.hill), B = up ? H : F, BA = up ? H : A, own = E + jid++;
-    const h = convexHull(list);
+    const h = hulls.get(k)!;
     for (let i = 1; i < h.length - 1; i++) tri(BA, h[0].p, h[i + 1].p, h[i].p, ROAD_Y, C_ROAD, CAT.junction, own); // asfalto, a ventaglio
     const [cx, cz] = k.split(',').map(Number);
     for (let i = 0; i < h.length; i++) {
@@ -179,19 +197,15 @@ export function streetDetails(roads: Road[], hill: boolean[] = [], builtUp: (p: 
       let n: Pt = [-dz / l, dx / l];
       if ((a.p[0] - cx) * n[0] + (a.p[1] - cz) * n[1] < 0) n = [-n[0], -n[1]]; // verso l'esterno dell'incrocio
       const m = mid(a.p, b.p);
-      if (onRoad([m[0] + n[0], m[1] + n[1]], -1)) continue;
+      if (onRoad([m[0] + n[0], m[1] + n[1]], -1) || inHull([m[0] + n[0], m[1] + n[1]], [k])) continue;
       // Angolo arrotondato: curva tra le due bocche con il vertice dove si incontrerebbero i due cordoli.
       // L'asfalto tra la corda e la curva si aggiunge a ventaglio.
       const curve = cornerCurve(a, b, l);
       for (let i = 1; i + 1 < curve.length; i++) tri(BA, a.p, curve[i], curve[i + 1], ROAD_Y, C_ROAD, CAT.junction, own);
       const cn = normals(curve).map((m): Pt => (m[0] * n[0] + m[1] * n[1] < 0 ? [-m[0], -m[1]] : m));
       // agli estremi la normale è quella del lato della strada che arriva, così l'angolo combacia con il suo lato
-      const endN = (e: typeof a, o: typeof b, me?: { e: Edge }): Pt => {
-        if (me) return [me.e.n[0], me.e.n[1]];
-        const q: Pt = [e.d[1], -e.d[0]];
-        return q[0] * (o.p[0] - e.p[0]) + q[1] * (o.p[1] - e.p[1]) < 0 ? [-q[0], -q[1]] : q;
-      };
-      cn[0] = endN(a, b, ma); cn[cn.length - 1] = endN(b, a, mb);
+      const endN = (e: End, me?: { e: Edge }): Pt => (me ? [me.e.n[0], me.e.n[1]] : e.sn);
+      cn[0] = endN(a, ma); cn[cn.length - 1] = endN(b, mb);
       const walk = !up || (!!ma?.walk && !!mb?.walk);
       // bordo esterno: la curva spostata di SIDE; dove si ripiega (angoli stretti) la corda tra i due capi
       const q = curve.map((p, i) => off(p, cn[i], SIDE)), N = q.length - 1;
@@ -407,11 +421,34 @@ function sideTest(roads: Road[]) {
       s += l;
     }
   });
-  return (p: P3, id: number, s: number, m: number) => (grid.get(Math.floor(p[0] / CELL) + ',' + Math.floor(p[1] / CELL)) ?? []).some(([a, b, h, j, sm]) => {
+  return (p: P3, id: number, s: number, m: number, except?: Set<number>) => (grid.get(Math.floor(p[0] / CELL) + ',' + Math.floor(p[1] / CELL)) ?? []).some(([a, b, h, j, sm]) => {
+    if (j !== id && except?.has(j)) return false;
     const dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz || 1, l = Math.sqrt(l2);
     if (j === id && Math.abs(sm - s) < 25 + l / 2) return false;
     const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / l2));
     return Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dz * t) <= h + m;
+  });
+}
+
+// "Questo punto è dentro il poligono di un incrocio (tranne quelli in `except`)?" Celle da 25 m.
+function hullTest(hulls: Map<string, { p: P3 }[]>) {
+  const CELL = 25, grid = new Map<string, [string, { p: P3 }[]][]>();
+  for (const [k, h] of hulls) {
+    const xs = h.map((q) => q.p[0]), zs = h.map((q) => q.p[1]);
+    for (let cx = Math.floor(Math.min(...xs) / CELL); cx <= Math.floor(Math.max(...xs) / CELL); cx++)
+      for (let cz = Math.floor(Math.min(...zs) / CELL); cz <= Math.floor(Math.max(...zs) / CELL); cz++) {
+        const g = cx + ',' + cz; if (!grid.has(g)) grid.set(g, []); grid.get(g)!.push([k, h]);
+      }
+  }
+  return (p: P3 | Pt, except: string[]) => (grid.get(Math.floor(p[0] / CELL) + ',' + Math.floor(p[1] / CELL)) ?? []).some(([k, h]) => {
+    if (except.includes(k)) return false;
+    let sg = 0; // convesso: dentro se dalla stessa parte di tutti i lati
+    for (let i = 0; i < h.length; i++) {
+      const a = h[i].p, b = h[(i + 1) % h.length].p, c = (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
+      if (Math.abs(c) < 1e-9) continue;
+      if (!sg) sg = Math.sign(c); else if (Math.sign(c) !== sg) return false;
+    }
+    return sg !== 0;
   });
 }
 

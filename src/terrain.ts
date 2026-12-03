@@ -148,46 +148,55 @@ export function makeTerrain(m: Meta, raw: Int16Array) {
     Hn,
     colorAt,
     /** Una regola sola, da chiamare prima di build() e colliders(): il terreno resta 40 cm sotto le superfici dure
-     *  delle strade (carreggiate, incroci, marciapiedi, banchine) e mai sopra scarpate e raccordi. Vincoli su campioni
-     *  ogni 2,5 m; dove il terreno li supera, i tre nodi del suo triangolo (diagonale di Jolt) scendono quanto basta,
+     *  delle strade (carreggiate, incroci, marciapiedi, banchine) e 10 cm sotto scarpate e raccordi. Vincoli su campioni
+     *  ogni 1,25 m; dove il terreno li supera, i tre nodi del suo triangolo (diagonale di Jolt) scendono quanto basta,
      *  in proporzione al peso, finché nessun vincolo è violato. Lontano dalle strade il terreno resta naturale e al
      *  bordo del raccordo coincide con lui. */
     fit(hard: ArrayLike<number>, soft: ArrayLike<number>) {
-      const ds = step / 4, cap = new Map<number, number>(); // campione (u, v) sulla griglia di 2,5 m → quota massima del terreno
+      // campioni (u, v) sulla griglia di 1,25 m → quota massima del terreno, a tessere di 64 × 64 (solo dove ci sono strade)
+      const S = 8, ds = step / S, TS = 64, tiles = new Map<number, Float32Array>(), U = (nx - 1) * S, V = (nz - 1) * S;
       const raster = (T: ArrayLike<number>, margin: number) => {
         for (let t = 0; t < T.length; t += 9) {
           const ax = T[t], ay = T[t + 1], az = T[t + 2], bx = T[t + 3], by = T[t + 4], bz = T[t + 5], cx = T[t + 6], cy = T[t + 7], cz = T[t + 8];
           const d = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
           if (Math.abs(d) < 1e-9) continue;
-          for (let v = Math.ceil((Math.min(az, bz, cz) - z0) / ds); v <= Math.floor((Math.max(az, bz, cz) - z0) / ds); v++)
-            for (let u = Math.ceil((Math.min(ax, bx, cx) - x0) / ds); u <= Math.floor((Math.max(ax, bx, cx) - x0) / ds); u++) {
-              const x = x0 + u * ds, z = z0 + v * ds;
-              const l1 = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / d, l2 = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / d, l3 = 1 - l1 - l2;
-              if (l1 < -1e-6 || l2 < -1e-6 || l3 < -1e-6) continue;
-              const y = l1 * ay + l2 * by + l3 * cy - margin, k = v * 65536 + u, o = cap.get(k);
-              if (o === undefined || y < o) cap.set(k, y);
-            }
+          const v0 = Math.max(0, Math.ceil((Math.min(az, bz, cz) - z0) / ds)), v1 = Math.min(V - 1, Math.floor((Math.max(az, bz, cz) - z0) / ds));
+          const u0 = Math.max(0, Math.ceil((Math.min(ax, bx, cx) - x0) / ds)), u1 = Math.min(U - 1, Math.floor((Math.max(ax, bx, cx) - x0) / ds));
+          for (let v = v0; v <= v1; v++) for (let u = u0; u <= u1; u++) {
+            const x = x0 + u * ds, z = z0 + v * ds;
+            const l1 = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / d, l2 = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / d, l3 = 1 - l1 - l2;
+            if (l1 < -1e-6 || l2 < -1e-6 || l3 < -1e-6) continue;
+            const tk = Math.floor(v / TS) * 65536 + Math.floor(u / TS);
+            let tile = tiles.get(tk);
+            if (!tile) { tile = new Float32Array(TS * TS).fill(Infinity); tiles.set(tk, tile); }
+            const y = l1 * ay + l2 * by + l3 * cy - margin, o = (v % TS) * TS + (u % TS);
+            if (y < tile[o]) tile[o] = y;
+          }
         }
       };
       raster(hard, 0.4);
-      raster(soft, 0);
+      raster(soft, 0.1); // 10 cm anche sotto le scarpate: tra un campione e l'altro il terreno piega diverso
+      let cu: number[] = [], cv: number[] = [], cc: number[] = [];
+      for (const [tk, tile] of tiles) {
+        const tu = (tk % 65536) * TS, tv = Math.floor(tk / 65536) * TS;
+        for (let o = 0; o < TS * TS; o++) if (tile[o] !== Infinity) { cu.push(tu + (o % TS)); cv.push(tv + Math.floor(o / TS)); cc.push(tile[o]); }
+      }
       // abbassare un nodo non crea violazioni nuove: si ripassano solo i vincoli ancora violati
-      let act = [...cap].filter(([k]) => { const u = k % 65536, v = (k - u) / 65536; return u >= 0 && v >= 0 && u < (nx - 1) * 4 && v < (nz - 1) * 4; });
-      for (let pass = 0; pass < 40 && act.length; pass++) {
-        const next: [number, number][] = [];
-        for (const kc of act) {
-          const k = kc[0], u = k % 65536, v = (k - u) / 65536, i = u >> 2, j = v >> 2, tx = (u & 3) / 4, tz = (v & 3) / 4, n = j * nx + i;
+      for (let pass = 0; pass < 40 && cu.length; pass++) {
+        const nu: number[] = [], nv: number[] = [], nc: number[] = [];
+        for (let q = 0; q < cu.length; q++) {
+          const u = cu[q], v = cv[q], i = Math.floor(u / S), j = Math.floor(v / S), tx = (u % S) / S, tz = (v % S) / S, n = j * nx + i;
           // triangolo della griglia: (i, j)-(i+1, j)-(i+1, j+1) se tx > tz, altrimenti (i, j)-(i, j+1)-(i+1, j+1)
           const up = tx > tz, k2 = up ? n + 1 : n + nx, k3 = n + nx + 1, w1 = up ? 1 - tx : 1 - tz, w2 = up ? tx - tz : tz - tx, w3 = up ? tz : tx;
-          const e = w1 * g[n] + w2 * g[k2] + w3 * g[k3] - kc[1];
+          const e = w1 * g[n] + w2 * g[k2] + w3 * g[k3] - cc[q];
           if (e <= 0.005) continue;
-          next.push(kc);
+          nu.push(u); nv.push(v); nc.push(cc[q]);
           const f = e / (w1 * w1 + w2 * w2 + w3 * w3);
           if (!sea[n]) g[n] = Math.max(0, g[n] - f * w1);
           if (!sea[k2]) g[k2] = Math.max(0, g[k2] - f * w2);
           if (!sea[k3]) g[k3] = Math.max(0, g[k3] - f * w3);
         }
-        act = next;
+        cu = nu; cv = nv; cc = nc;
       }
     },
   };

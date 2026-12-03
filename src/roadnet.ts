@@ -24,10 +24,22 @@ const sm = (t: number) => { const u = Math.max(0, Math.min(1, t)); return u * u 
 
 /** Linee 3D di tutte le strade. hill[ri]: la strada tocca il rilievo o sale (ha scarpate e fisica propria). */
 // Strade affiancate (carreggiate separate, rampe accanto alla strada): dove corrono parallele e vicine prendono la
-// stessa quota (la media), piena dove le carreggiate si toccano, che svanisce a 2·SIDE + 3 m più in là.
+// stessa quota (la media), piena dove le carreggiate si toccano, che svanisce 3 m più in là.
 function sideBySide(roads: Road[], line: Pt[][], nat: number[][], on: boolean[], pin?: boolean[][]) {
   const CELL = 25, grid = new Map<string, [number, number][]>();
   roads.forEach((_, ri) => { if (on[ri]) line[ri].forEach((p, i) => { if (i) { const k = Math.floor(p[0] / CELL) + ',' + Math.floor(p[1] / CELL); if (!grid.has(k)) grid.set(k, []); grid.get(k)!.push([ri, i]); } }); });
+  // con gli altipiani degli incroci fermi la correzione svanisce in JOIN metri verso ciascuno: niente scalini
+  const fade = roads.map((_, ri) => {
+    const P = line[ri], f = P.map(() => 1);
+    if (!on[ri] || !pin?.[ri]?.length) return f;
+    const s = [0];
+    for (let i = 1; i < P.length; i++) s.push(s[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]));
+    let last = -Infinity;
+    for (let i = 0; i < P.length; i++) { if (pin[ri][i]) last = s[i]; f[i] = Math.min(f[i], sm((s[i] - last) / JOIN)); }
+    last = Infinity;
+    for (let i = P.length - 1; i >= 0; i--) { if (pin[ri][i]) last = s[i]; f[i] = Math.min(f[i], sm((last - s[i]) / JOIN)); }
+    return f;
+  });
   for (let pass = 0; pass < 2; pass++) {
     const next = nat.map((y) => y.slice());
     roads.forEach((ra, ri) => {
@@ -36,20 +48,24 @@ function sideBySide(roads: Road[], line: Pt[][], nat: number[][], on: boolean[],
       P.forEach((p, i) => {
         const tx = P[Math.min(P.length - 1, i + 1)][0] - P[Math.max(0, i - 1)][0], tz = P[Math.min(P.length - 1, i + 1)][1] - P[Math.max(0, i - 1)][1], tl = Math.hypot(tx, tz) || 1;
         let sw = 1, sy = nat[ri][i];
-        const cx = Math.floor(p[0] / CELL), cz = Math.floor(p[1] / CELL), best = new Map<number, [number, number]>(); // strada → [distanza, quota]
+        // per ogni altra strada: peso = il più alto dei suoi tratti, quota = media dei tratti pesata (tutto continuo)
+        const cx = Math.floor(p[0] / CELL), cz = Math.floor(p[1] / CELL), best = new Map<number, [number, number, number]>(); // strada → [peso max, Σ peso·quota, Σ peso]
         for (let gx = cx - 1; gx <= cx + 1; gx++) for (let gz = cz - 1; gz <= cz + 1; gz++) for (const [rj, j] of grid.get(gx + ',' + gz) ?? []) {
           if (rj === ri) continue;
           const a = line[rj][j - 1], b = line[rj][j], dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz || 1;
-          if (Math.abs(dx * tx + dz * tz) < 0.85 * Math.sqrt(l2) * tl) continue; // non parallela
-          const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / l2)), d = Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dz * t);
-          const o = best.get(rj);
-          if (!o || d < o[0]) best.set(rj, [d, nat[rj][j - 1] + (nat[rj][j] - nat[rj][j - 1]) * t]);
+          const par = sm((Math.abs(dx * tx + dz * tz) / (Math.sqrt(l2) * tl) - 0.8) / 0.1); // parallele, senza soglie nette
+          if (par <= 0) continue;
+          const tr = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / l2, t = Math.max(0, Math.min(1, tr)), d = Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dz * t);
+          // di fianco, non oltre il capo (una strada che continua l'altra in un nodo non le sta accanto)
+          const beyond = Math.abs(tr - t) * Math.sqrt(l2), touch = ra.w / 2 + roads[rj].w / 2;
+          const w = (1 - sm((d - touch) / 3)) * par * (1 - sm(beyond / 2)); // carreggiate che si toccano; i tornanti no
+          if (w <= 0) continue;
+          const o = best.get(rj) ?? [0, 0, 0];
+          o[0] = Math.max(o[0], w); o[1] += w * (nat[rj][j - 1] + (nat[rj][j] - nat[rj][j - 1]) * t); o[2] += w;
+          best.set(rj, o);
         }
-        for (const [rj, [d, y]] of best) {
-          const touch = ra.w / 2 + roads[rj].w / 2 + 1, w = 1 - sm((d - touch) / (2 * SIDE + 3));
-          if (w > 0) { sw += w; sy += w * y; }
-        }
-        if (!pin?.[ri][i]) next[ri][i] = sy / sw;
+        for (const [, [w, wy, ws]] of best) { sw += w; sy += (w * wy) / ws; }
+        next[ri][i] = nat[ri][i] + (sy / sw - nat[ri][i]) * fade[ri][i];
       });
     });
     nat.forEach((y, ri) => { if (on[ri]) next[ri].forEach((v, i) => (y[i] = v)); });
@@ -74,7 +90,9 @@ export function roadNet(roads: Road[], Hn: Hfn) {
       p.forEach((q, i) => { q[0] = nx[i]; q[1] = nz[i]; });
     }
     let y = p.map(([x, z]) => Hn(x, z));
-    for (let pass = 0; pass < 3; pass++) y = y.map((_, i) => { let s = 0, n = 0; for (let k = Math.max(0, i - 4); k <= Math.min(y.length - 1, i + 4); k++) { s += y[k]; n++; } return s / n; });
+    // media mobile simmetrica (±4 campioni, più stretta verso i capi): ai capi la quota resta quella vera, così due
+    // strade che si incontrano in un nodo vi arrivano alla stessa quota
+    for (let pass = 0; pass < 3; pass++) y = y.map((_, i) => { const h = Math.min(4, i, y.length - 1 - i); let s = 0; for (let k = i - h; k <= i + h; k++) s += y[k]; return s / (2 * h + 1); });
     line[ri] = p; nat[ri] = y;
   };
   roads.forEach((r, ri) => { if (relief[ri]) densify(ri, true); else { line[ri] = r.pts; nat[ri] = r.pts.map(() => 0); } });
@@ -127,10 +145,14 @@ export function roadNet(roads: Road[], Hn: Hfn) {
       let L0: [number, number, number] | null = null, R0: [number, number, number] | null = null;
       for (const q of plat) { if (sv >= q[0] - 1e-9 && sv <= q[1] + 1e-9) return q[2]; if (q[1] < sv) L0 = q; else if (!R0 && q[0] > sv) R0 = q; }
       const cL = L0 ? L0[2] - natAt(L0[1]) : 0, cR = R0 ? R0[2] - natAt(R0[0]) : 0;
-      let c: number;
-      if (L0 && R0 && R0[0] - L0[1] < 2 * JOIN) c = cL + (cR - cL) * sm((sv - L0[1]) / (R0[0] - L0[1]));
-      else c = (L0 ? cL * (1 - sm((sv - L0[1]) / JOIN)) : 0) + (R0 ? cR * (1 - sm((R0[0] - sv) / JOIN)) : 0);
-      return Math.max(0, y[i] + c);
+      // tra due altipiani vicini: dall'uno all'altro, in piano agli estremi
+      if (L0 && R0 && R0[0] - L0[1] < 2 * JOIN) return Math.max(0, L0[2] + (R0[2] - L0[2]) * sm((sv - L0[1]) / (R0[0] - L0[1])));
+      // altrimenti il profilo naturale spostato per arrivare alla quota dell'altipiano, e accanto all'altipiano lo
+      // scarto da quella quota che cresce piano (pendenza zero sul bordo: niente spigolo nel cambio di pendenza)
+      const uL = L0 ? sv - L0[1] : Infinity, uR = R0 ? R0[0] - sv : Infinity;
+      const base = y[i] + (L0 ? cL * (1 - sm(uL / JOIN)) : 0) + (R0 ? cR * (1 - sm(uR / JOIN)) : 0);
+      const near = uL < uR ? L0 : R0, u = Math.min(uL, uR);
+      return Math.max(0, near && u < JOIN ? near[2] + (base - near[2]) * sm(u / JOIN) : base);
     });
     const flat = s.map((sv) => plat.some((q) => sv >= q[0] - 1e-9 && sv <= q[1] + 1e-9));
     return { p, s, yy, cuts, flat };

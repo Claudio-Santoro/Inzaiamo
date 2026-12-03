@@ -9,6 +9,7 @@
 //   (quota comune) più di 5 cm tra un punto e l'altro;
 // - cordolo: un cordolo non è 15 cm sopra la sua carreggiata (12 cm sopra l'asfalto, che sta 3 cm sopra);
 // - arredo: la base di un lampione o di un albero non tocca la superficie (±5 cm);
+// - ostacolo: un lampione sull'asfalto, o un marciapiede sopra l'asfalto di un'altra strada;
 // - interrotta: lungo la linea di una strada manca la carreggiata, o qualcosa la copre (strada che finisce nel nulla).
 import { triIndex } from '../src/roadnet';
 import { CAT } from '../src/streets';
@@ -133,6 +134,14 @@ export function verifyNet(d: Debug, area?: [number, number, number, number]) {
   // Arredo: la base tocca la superficie.
   for (const [x, z, , y] of d.lamps) if (inArea(x, z)) { const s = below(x, z, y + 0.2); if (Math.abs(s - y) > 0.05) add('arredo', x, z, y, y - s); }
   for (const [x, z, y] of d.trees) if (inArea(x, z)) { const s = below(x, z, y + 0.2); if (Math.abs(s - y) > 0.05) add('arredo', x, z, y, y - s); }
+
+  // Ostacoli in carreggiata: lampioni sull'asfalto, marciapiedi (pezzi di cordolo) sopra l'asfalto di un'altra strada.
+  for (const [x, z, , y] of d.lamps) if (inArea(x, z) && [[0, 0], [0.3, 0], [-0.3, 0], [0, 0.3], [0, -0.3]].some(([dx, dz]) => road.all(x + dx, z + dz).some(([yy]) => Math.abs(yy - y) < 1))) add('ostacolo', x, z, y, 1);
+  for (const P of d.parts) for (let t = 0; t < P.cat.length; t++) {
+    if (P.cat[t] !== CAT.walk) continue;
+    const o = t * 9, x = (P.pos[o] + P.pos[o + 3] + P.pos[o + 6]) / 3, y = (P.pos[o + 1] + P.pos[o + 4] + P.pos[o + 7]) / 3, z = (P.pos[o + 2] + P.pos[o + 5] + P.pos[o + 8]) / 3;
+    if (inArea(x, z) && road.all(x, z).some(([yy, tt]) => Math.abs(yy - y) < 1 && driveOwn[tt / 9] % 1e7 !== P.own[t])) add('ostacolo', x, z, y, 0);
+  }
 
   // Collegamenti: lungo ogni linea, ogni 2 m, c'è l'asfalto alla quota della linea e niente sopra.
   d.net.lines.forEach((line) => {
