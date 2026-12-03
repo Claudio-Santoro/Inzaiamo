@@ -65,6 +65,8 @@ export function facadeMaterial() {
   wallCol = mix(wallCol, shopCol, shop);
   const roofCol = mix(base.mul(0.8), color('#9d9586'), 0.5); // terrazze piatte
 
+  // seed < 0: monumento in pietra, niente finestre né negozi (Torre di Ligny)
+  wallCol = mix(wallCol, base, step(seed, -0.5));
   const m = new THREE.MeshStandardNodeMaterial({ metalness: 0 });
   m.colorNode = mix(roofCol, wallCol, wall);
   const isGlass = wall.mul(win.mul(step(r, 0.5)).add(shop.mul(step(r, 0.55))));

@@ -111,16 +111,31 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any) {
   // Edifici: ExtrudeGeometry triangola anche il tetto; il colore per-edificio sta nei vertici.
   const parts: THREE.BufferGeometry[] = [];
   const c = new THREE.Color();
+  const tanks: [number, number, number, number][] = [], merlons: THREE.BufferGeometry[] = [];
   data.buildings.forEach((b, i) => {
     if (b.pts.length < 3) return;
+    const cx = b.pts.reduce((s, p) => s + p[0], 0) / b.pts.length, cz = b.pts.reduce((s, p) => s + p[1], 0) / b.pts.length;
+    const ligny = Math.hypot(cx - LIGNY[0], cz - LIGNY[1]) < 30;
+    if (ligny) { b = { ...b, h: 15 }; merlons.push(battlements(b.pts, b.h)); }
+    // Cisterne d'acqua sui tetti delle palazzine: tipiche della Sicilia (una o due, a caso fisso).
+    const rr = ((i * 40503) >>> 0) % 100;
+    if (cx > -1000 && b.h > 9 && rr < 70 && inPoly([cx, cz], b.pts)) {
+      tanks.push([cx, cz, rr, b.h]);
+      if (rr < 30 && inPoly([cx + 2.2, cz], b.pts)) tanks.push([cx + 2.2, cz, rr * 2, b.h]);
+    }
     const shape = new THREE.Shape(b.pts.map(([x, z]) => new THREE.Vector2(x, -z)));
     const g = new THREE.ExtrudeGeometry(shape, { depth: b.h, bevelEnabled: false });
     g.rotateX(-Math.PI / 2);
     const pal = b.pts[0][0] < -1000 ? FACADES_OLD : FACADES_NEW, r = ((i * 2654435761) >>> 0) / 4294967296;
-    tagBuilding(g, c.set(pal[Math.floor(r * 7919) % pal.length]), b.h, r);
+    tagBuilding(g, c.set(ligny ? '#cdb084' : pal[Math.floor(r * 7919) % pal.length]), b.h, ligny ? -1 : r);
     parts.push(g);
   });
   const bGeo = mergeGeometries(parts)!;
+  const tankGeo = new THREE.CylinderGeometry(0.62, 0.62, 1.3, 10).translate(0, 0.95, 0).toNonIndexed();
+  const legs = new THREE.BoxGeometry(1.1, 0.3, 1.1).translate(0, 0.15, 0).toNonIndexed();
+  const TANKS = ['#e8e4da', '#cfd6dc', '#d9cdb3', '#9aa4ad'];
+  scene.add(instances(mergeGeometries([tankGeo, legs])!, new THREE.MeshStandardMaterial({ roughness: 0.5 }), tanks, (i) => TANKS[tanks[i][2] % TANKS.length]));
+  scene.add(landmarks(merlons));
   parts.forEach((g) => g.dispose());
   scene.add(split(bGeo, facadeMaterial(), Infinity, true)); // la sagoma della città resta visibile fino alla foschia
 
@@ -131,7 +146,13 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any) {
 
   // Alberi (filari di Via Fardella e alberi singoli OSM): una InstancedMesh, cioè una draw call, e un solo
   // corpo statico composto per i tronchi, contro cui ci si schianta.
-  const trees = data.trees ?? [];
+  // Palme dove gli alberi stanno vicino al mare (lungomare, Villa Margherita, piazze sulla costa); altrove alberi.
+  const coast = (data.land ?? []).flat();
+  const nearSea = ([x, z]: Pt) => coast.some(([a, b]) => Math.abs(a - x) < 90 && Math.abs(b - z) < 90 && Math.hypot(a - x, b - z) < 90);
+  const palms = (data.trees ?? []).filter(nearSea);
+  scene.add(palmTrees(palms));
+  const trees = (data.trees ?? []).filter((p) => !nearSea(p));
+  world.createStaticCompound(palms.map(([x, z]) => ({ x, y: 1.5, z, hx: 0.25, hy: 1.5, hz: 0.25 })));
   if (trees.length) {
     const trunk = new THREE.CylinderGeometry(0.16, 0.22, 2.4, 6).translate(0, 1.2, 0);
     const crown = new THREE.IcosahedronGeometry(1.8, 0).scale(1, 0.85, 1).translate(0, 3.5, 0);
@@ -219,15 +240,15 @@ function split(geo: THREE.BufferGeometry, mat: THREE.Material, near: number, sha
   geo.dispose();
   return group;
 }
-function instances(geo: THREE.BufferGeometry, mat: THREE.Material, at: [number, number, number][], color?: (i: number) => string) {
+function instances(geo: THREE.BufferGeometry, mat: THREE.Material, at: number[][], color?: (i: number) => string) {
   const group = new THREE.Group(), byCell = new Map<string, number[]>();
   at.forEach(([x, z], i) => { const k = `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`; byCell.set(k, [...(byCell.get(k) ?? []), i]); });
   const m = new THREE.Matrix4(), c = new THREE.Color();
   for (const list of byCell.values()) {
     const mesh = new THREE.InstancedMesh(geo, mat, list.length);
     list.forEach((i, j) => {
-      const [x, z, a] = at[i];
-      mesh.setMatrixAt(j, m.makeRotationY(a).setPosition(x, 0, z));
+      const [x, z, a, y = 0] = at[i];
+      mesh.setMatrixAt(j, m.makeRotationY(a).setPosition(x, y, z));
       if (color) mesh.setColorAt(j, c.set(color(i)));
     });
     mesh.computeBoundingSphere();
@@ -240,4 +261,46 @@ function instances(geo: THREE.BufferGeometry, mat: THREE.Material, at: [number, 
 /** Ogni frame: accende solo le celle entro la loro distanza dalla camera. */
 export function cullCity(p: THREE.Vector3) {
   for (const k of cells) k.o.visible = k.c.distanceTo(p) < k.near + CELL * 0.71;
+}
+
+// Monumenti del porto: Torre di Ligny (edificio OSM rialzato e merlato) e il Castello della Colombaia sul suo isolotto
+// (in OSM è una relazione, non un edificio: torre ottagonale sopra il bastione, forme semplici dalle foto).
+const LIGNY: Pt = [-2461, -36], COLOMBAIA: Pt = [-2551, 862];
+
+function battlements(pts: Pt[], h: number) {
+  const out: THREE.BufferGeometry[] = [];
+  for (let i = 0; i < pts.length; i++) {
+    const [ax, az] = pts[i], [bx, bz] = pts[(i + 1) % pts.length], l = Math.hypot(bx - ax, bz - az);
+    for (let s = 0.6; s < l - 0.4; s += 1.8)
+      out.push(new THREE.BoxGeometry(0.9, 1, 0.6).rotateY(Math.atan2(bx - ax, bz - az)).translate(ax + ((bx - ax) * s) / l, h + 0.5, az + ((bz - az) * s) / l).toNonIndexed());
+  }
+  return mergeGeometries(out)!;
+}
+
+function landmarks(extra: THREE.BufferGeometry[]) {
+  const [x, z] = COLOMBAIA;
+  const fort = new THREE.CylinderGeometry(24, 26, 8, 8).translate(x, 4, z).toNonIndexed();
+  const tower = new THREE.CylinderGeometry(6.5, 7.2, 24, 8).rotateY(Math.PI / 8).translate(x + 4, 8 + 12, z - 2).toNonIndexed();
+  const ring: Pt[] = Array.from({ length: 8 }, (_, i) => [x + 4 + Math.cos(i * Math.PI / 4) * 6.3, z - 2 + Math.sin(i * Math.PI / 4) * 6.3]);
+  const ringFort: Pt[] = Array.from({ length: 8 }, (_, i) => [x + Math.cos(i * Math.PI / 4 + Math.PI / 8) * 23.5, z + Math.sin(i * Math.PI / 4 + Math.PI / 8) * 23.5]);
+  const geo = mergeGeometries([fort, tower, battlements(ring, 32), battlements(ringFort, 8), ...extra])!;
+  const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: '#cdb084', roughness: 0.95, flatShading: true }));
+  m.castShadow = m.receiveShadow = true;
+  return m;
+}
+
+// Palme: fusto alto e sottile, otto fronde che ricadono (colori nei vertici: l'instanceColor tingerebbe anche il fusto).
+function palmTrees(at: Pt[]) {
+  const trunk = new THREE.CylinderGeometry(0.17, 0.3, 7, 6).translate(0, 3.5, 0).toNonIndexed();
+  paint(trunk, '#9c8a6c');
+  const fronds = Array.from({ length: 8 }, (_, k) => {
+    const f = new THREE.BoxGeometry(0.7, 0.05, 3.2).translate(0, 0, 1.6).rotateX(0.45 + (k % 2) * 0.25).rotateY((k * Math.PI) / 4).translate(0, 7, 0).toNonIndexed();
+    paint(f, k % 3 ? '#5f8a3c' : '#6f9846');
+    return f;
+  });
+  const geo = mergeGeometries([trunk, ...fronds])!;
+  const r = (i: number) => ((i * 2654435761) >>> 0) / 4294967296;
+  const g = instances(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, flatShading: true }), at.map(([x, z], i) => [x, z, r(i) * 6.28]));
+  g.traverse((o) => (o.castShadow = true));
+  return g;
 }
