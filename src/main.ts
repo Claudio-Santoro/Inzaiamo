@@ -55,6 +55,12 @@ let last = performance.now(), fps = 60, simTime = 0;
 // Per le misure sul telefono: grafica usata e secondi dall'apertura della pagina al primo fotogramma.
 const backend = (renderer.backend as any).isWebGPUBackend ? 'WebGPU' : 'WebGL2';
 let startup = '';
+// Prima del primo fotogramma: camera già dietro l'auto e programmi grafici compilati, così la città non compare a pezzi
+// (il WebGL compila in parallelo e intanto salta gli oggetti non pronti).
+car.sync(1);
+camera.position.copy(car.mesh.position);
+chase(10);
+await renderer.compileAsync(scene, camera);
 renderer.setAnimationLoop((now) => {
   const dt = Math.min((now - last) / 1000, 0.25);
   last = now;

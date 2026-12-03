@@ -81,9 +81,7 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any) {
   // Incroci, marciapiedi e segnaletica in una mesh; marciapiedi e cordoli sono anche collisioni (si sale sul cordolo).
   // Si costruiscono subito (~150 ms su desktop) perché la fisica deve essere uguale su ogni dispositivo dal primo passo.
   const details = streetDetails(data.roads);
-  const streets = new THREE.Mesh(details.geometry, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide }));
-  streets.receiveShadow = true;
-  scene.add(streets);
+  scene.add(split(details.geometry, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide }), 600, false));
   world.createStaticMeshQueued({ key: 'marciapiedi', positions: details.solid, indices: Uint32Array.from({ length: details.solid.length / 3 }, (_, i) => i), x: 0, y: 0, z: 0 });
 
   // Arredo: lampioni e auto in sosta, una InstancedMesh ciascuno; contro entrambi ci si schianta.
@@ -121,9 +119,7 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any) {
   });
   const bGeo = mergeGeometries(parts)!;
   parts.forEach((g) => g.dispose());
-  const buildings = new THREE.Mesh(bGeo, facadeMaterial());
-  buildings.castShadow = buildings.receiveShadow = true;
-  scene.add(buildings);
+  scene.add(split(bGeo, facadeMaterial(), Infinity, true)); // la sagoma della città resta visibile fino alla foschia
 
   // Collisioni edifici: una sola mesh statica con la stessa geometria che si vede.
   const v = bGeo.getAttribute('position').array as Float32Array;
@@ -193,7 +189,33 @@ function inPoly([x, z]: Pt, poly: Pt[]) {
 // Arredo a celle di CELL metri, una InstancedMesh per cella: si disegnano solo le celle vicine (near) e nel campo
 // visivo (frustum culling di three, anche per le ombre). Su tutta Trapani sono migliaia di oggetti.
 const CELL = 250, NEAR = 350;
-const cells: THREE.InstancedMesh[] = [];
+const cells: { o: THREE.Object3D; c: THREE.Vector3; near: number }[] = [];
+
+// Geometria non indicizzata → una mesh per cella (triangoli assegnati per baricentro). Il frustum culling di three
+// scarta le celle fuori vista (anche dalla mappa d'ombra); cullCity spegne quelle oltre `near` metri.
+function split(geo: THREE.BufferGeometry, mat: THREE.Material, near: number, shadow: boolean) {
+  const P = geo.getAttribute('position').array, names = Object.keys(geo.attributes), byCell = new Map<string, number[]>();
+  for (let t = 0; t < P.length / 9; t++) {
+    const x = (P[t * 9] + P[t * 9 + 3] + P[t * 9 + 6]) / 3, z = (P[t * 9 + 2] + P[t * 9 + 5] + P[t * 9 + 8]) / 3;
+    const k = `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`;
+    (byCell.get(k) ?? byCell.set(k, []).get(k)!).push(t);
+  }
+  const group = new THREE.Group();
+  for (const tris of byCell.values()) {
+    const g = new THREE.BufferGeometry();
+    for (const name of names) {
+      const a = geo.getAttribute(name), n = a.itemSize * 3, out = new Float32Array(tris.length * n);
+      tris.forEach((t, i) => out.set((a.array as Float32Array).subarray(t * n, t * n + n), i * n));
+      g.setAttribute(name, new THREE.BufferAttribute(out, a.itemSize));
+    }
+    g.computeBoundingSphere();
+    const m = new THREE.Mesh(g, mat);
+    m.castShadow = shadow; m.receiveShadow = true;
+    group.add(m); cells.push({ o: m, c: g.boundingSphere!.center, near });
+  }
+  geo.dispose();
+  return group;
+}
 function instances(geo: THREE.BufferGeometry, mat: THREE.Material, at: [number, number, number][], color?: (i: number) => string) {
   const group = new THREE.Group(), byCell = new Map<string, number[]>();
   at.forEach(([x, z], i) => { const k = `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`; byCell.set(k, [...(byCell.get(k) ?? []), i]); });
@@ -207,12 +229,12 @@ function instances(geo: THREE.BufferGeometry, mat: THREE.Material, at: [number, 
     });
     mesh.computeBoundingSphere();
     mesh.receiveShadow = true;
-    group.add(mesh); cells.push(mesh);
+    group.add(mesh); cells.push({ o: mesh, c: mesh.boundingSphere!.center, near: NEAR });
   }
   return group;
 }
 
-/** Ogni frame: accende solo le celle d'arredo entro NEAR metri dalla camera. */
+/** Ogni frame: accende solo le celle entro la loro distanza dalla camera. */
 export function cullCity(p: THREE.Vector3) {
-  for (const m of cells) m.visible = m.boundingSphere!.center.distanceTo(p) < NEAR + CELL * 0.71;
+  for (const k of cells) k.o.visible = k.c.distanceTo(p) < k.near + CELL * 0.71;
 }
