@@ -27,6 +27,7 @@ La spec della **v1 giocabile** di Inzaiamo (takedown stile Burnout in città ita
 - [Loop di gioco v1](issues/06-loop-di-gioco.md): Trapani con 3 percorsi (Via Fardella, lungomare e porto, salita SP31 funivia → Erice); guida libera + gara a takedown + time trial, 12 eventi a stelle, boost alla Burnout, traffico leggero, 3 auto; terreno TINITALY per la salita.
 - [blender-mcp da WSL](issues/03-blender-mcp.md): collegato; server MCP su Windows lanciato da WSL, Blender solo su localhost, telemetria spenta; percorsi WSL in Blender come `//wsl.localhost/Ubuntu/...`.
 - [Mondo visivo e HUD](issues/08-mondo-visivo.md): lo standard del genere (scelta dell'utente); corsivo Saira bianco, un colore per città solo su forme; tachimetro ad arco al centro, comandi negli angoli; sistema in `DESIGN.md`.
+- [Determinismo tra browser](issues/11-determinismo-browser.md): Chromium, Firefox e WebKit identici al bit su 20 s di guida con collisioni (`npm run determinismo`); niente da cambiare ora; resta da verificare su telefoni ARM reali prima del netcode.
 
 ## Not yet specified
 
