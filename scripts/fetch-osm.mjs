@@ -84,6 +84,31 @@ for (const pts of rows) for (let i = 1; i < pts.length; i++) {
   }
 }
 
+// Una strada spezzata in più way OSM (cambi di limite, ponti, linee del bus) torna un pezzo solo, dove due pezzi con
+// stesso nome, larghezza e senso unico si toccano in un punto in cui non arriva altro: le strade in salita si levigano
+// e si costruiscono per pezzo, e una giunzione finta lascerebbe uno spigolo o un buco.
+{
+  const k = (p) => p[0] + ',' + p[1];
+  let merged = 0;
+  for (let again = true; again; ) {
+    again = false;
+    const uses = new Map();
+    for (const r of roads) for (const p of r.pts) uses.set(k(p), (uses.get(k(p)) ?? 0) + 1);
+    for (let a = 0; a < roads.length && !again; a++) for (let b = 0; b < roads.length && !again; b++) {
+      const A = roads[a], B = roads[b];
+      if (a === b || A.name !== B.name || A.w !== B.w || !A.oneway !== !B.oneway || !A.alley !== !B.alley) continue;
+      const end = k(A.pts.at(-1));
+      if (uses.get(end) !== 2) continue;
+      let pts = null;
+      if (k(B.pts[0]) === end) pts = B.pts;
+      else if (!A.oneway && k(B.pts.at(-1)) === end) pts = [...B.pts].reverse();
+      if (!pts || k(pts.at(-1)) === k(A.pts[0])) continue; // un anello chiuso resta com'è
+      A.pts = A.pts.concat(pts.slice(1)); roads.splice(b, 1); merged++; again = true;
+    }
+  }
+  console.log(`strade unite: ${merged}`);
+}
+
 // Le facciate che invadono carreggiata e marciapiede (vicoli allargati, mappature imprecise) arretrano fino al bordo
 // del marciapiede; gli edifici che si riducono a poco spariscono, e così gli alberi in mezzo alla strada.
 // ponytail: spinta vertice per vertice, due passate; poligoni storti se una strada attraversa un edificio (archi, androni).

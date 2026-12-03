@@ -128,7 +128,14 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
   lift(details.asphalt);
   details.geometry.computeVertexNormals();
   for (let i = 0; i < details.asphalt.length; i += 9) if (details.asphalt[i + 1] > 0.1) hill.push(...details.asphalt.subarray(i, i + 9));
-  if (hill.length) { const p = oneFace(hill); world.createStaticMeshQueued({ key: 'strade in salita', positions: p, indices: Uint32Array.from({ length: p.length / 3 }, (_, i) => i), x: 0, y: 0, z: 0 }); }
+  // A pezzi da 60k triangoli: una mesh unica da centinaia di migliaia Jolt non riesce a costruirla (e il kit la scarta).
+  if (hill.length) {
+    const p = oneFace(hill), CH = 60000 * 9;
+    for (let o = 0; o < p.length; o += CH) {
+      const part = p.subarray(o, Math.min(p.length, o + CH));
+      world.createStaticMeshQueued({ key: 'strade in salita ' + o / CH, positions: part, indices: Uint32Array.from({ length: part.length / 3 }, (_, i) => i), x: 0, y: 0, z: 0 });
+    }
+  }
   // Percorsi di gara sgombri: niente auto in sosta entro 8 m dalla linea (i circuiti di Burnout sono chiusi).
   const race = [buildRoute(data, ANELLO_FARDELLA).pts, buildRoute(data, ANELLO_LUNGOMARE).pts];
   details.parked = details.parked.filter(([x, z]) => terrain.H(x, z) === 0 && !race.some((pts) => pts.some((a, i) => segDist(x, z, a, pts[(i + 1) % pts.length]) < 8)));

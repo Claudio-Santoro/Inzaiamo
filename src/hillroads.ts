@@ -14,9 +14,9 @@ type Road = { name: string; w: number; pts: Pt[] };
 export type HillRoads = ReturnType<typeof buildHillRoads>;
 
 const STEP = 2.5, SHOULDER = 1.5, FEATHER = 15, SLOPE_MAX = 30, CUT = 1, FILL = 1.5, JOIN = 30;
-const C_ROAD = new THREE.Color('#4a4846'), C_SHOULDER = new THREE.Color('#8c8577'), C_CUT = new THREE.Color('#a39882'), C_FILL = new THREE.Color('#9c9466'), C_PAINT = new THREE.Color('#ecebe6');
+const C_ROAD = new THREE.Color('#4a4846'), C_SHOULDER = new THREE.Color('#8c8577'), C_CUT = new THREE.Color('#6e624f'), C_FILL = new THREE.Color('#77784c'), C_PAINT = new THREE.Color('#ecebe6');
 
-export function buildHillRoads(roads: Road[], Hn: (x: number, z: number) => number, builtUp: (p: Pt) => boolean, colorAt: (x: number, z: number, c: THREE.Color) => void) {
+export function buildHillRoads(roads: Road[], Hn: (x: number, z: number) => number, builtUp: (p: Pt) => boolean, colorAt: (x: number, z: number, c: THREE.Color) => THREE.Color) {
   const key = (p: Pt) => p[0] + ',' + p[1];
   const uses = new Map<string, number>();
   for (const r of roads) for (const p of r.pts) uses.set(key(p), (uses.get(key(p)) ?? 0) + 1);
@@ -54,7 +54,6 @@ export function buildHillRoads(roads: Road[], Hn: (x: number, z: number) => numb
   // 3. Sezioni delle strade fuori dall'abitato.
   const pos: number[] = [], col: number[] = [], solid: number[] = [];
   const tris: number[] = []; // per la ricerca della quota: x,y,z ×3 (anche la fascia di raccordo)
-  const c = new THREE.Color(), cA = new THREE.Color(), cB = new THREE.Color();
   const tri = (a: number[], b: number[], d: number[], ca: THREE.Color, cb: THREE.Color, cd: THREE.Color, phys: boolean) => {
     // girato verso l'alto (Jolt ignora le facce girate)
     const up = (b[2] - a[2]) * (d[0] - a[0]) - (b[0] - a[0]) * (d[2] - a[2]) > 0;
@@ -63,22 +62,50 @@ export function buildHillRoads(roads: Road[], Hn: (x: number, z: number) => numb
     tris.push(...a, ...p1, ...p2);
     if (phys) solid.push(...a, ...p1, ...p2);
   };
+  const collide = ([a, b, d]: number[][]) => { // solo fisica, girato verso l'alto
+    const up = (b[2] - a[2]) * (d[0] - a[0]) - (b[0] - a[0]) * (d[2] - a[2]) > 0;
+    solid.push(...a, ...(up ? b : d), ...(up ? d : b));
+  };
   const quad = (a: number[], b: number[], d: number[], e: number[], ca: THREE.Color, cb: THREE.Color, cd: THREE.Color, ce: THREE.Color, phys: boolean) => {
     tri(a, b, d, ca, cb, cd, phys); tri(a, d, e, ca, cd, ce, phys);
+  };
+  // Corridoi di tutte le strade (carreggiata + banchina), per gli incroci: una sezione non entra nella carreggiata di
+  // un'altra strada, e le sue scarpate e raccordi che ci passano sopra vanno sotto quella strada.
+  const SEG = 20, segs = new Map<number, number[][]>(), sk = (x: number, z: number) => (Math.floor(x / SEG) + 4096) * 8192 + Math.floor(z / SEG) + 4096;
+  roads.forEach((r, ri) => {
+    const p = pts[ri], y = kind[ri] === 'flat' ? null : ys[ri], half = r.w / 2 + SHOULDER;
+    for (let i = 1; i < p.length; i++) {
+      const sg = [p[i - 1][0], p[i - 1][1], y ? y[i - 1] : 0, p[i][0], p[i][1], y ? y[i] : 0, half, ri, r.w / 2];
+      for (let x = Math.floor((Math.min(sg[0], sg[3]) - half) / SEG); x <= Math.floor((Math.max(sg[0], sg[3]) + half) / SEG); x++)
+        for (let z = Math.floor((Math.min(sg[1], sg[4]) - half) / SEG); z <= Math.floor((Math.max(sg[1], sg[4]) + half) / SEG); z++) {
+          const k = (x + 4096) * 8192 + z + 4096; (segs.get(k) ?? segs.set(k, []).get(k)!).push(sg);
+        }
+    }
+  });
+  // La strada più bassa (diversa da ri) il cui corridoio contiene (x, z): [quota, distanza dall'asse, mezza carreggiata].
+  const other = (x: number, z: number, ri: number): [number, number, number] | null => {
+    let best: [number, number, number] | null = null;
+    for (const [ax, az, ay, bx, bz, by, half, rj, hw] of segs.get(sk(x, z)) ?? []) {
+      if (rj === ri) continue;
+      const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2));
+      const d = Math.hypot(x - ax - dx * t, z - az - dz * t);
+      if (d <= half) { const yy = ay + (by - ay) * t; if (!best || yy < best[0]) best = [yy, d, hw]; }
+    }
+    return best;
   };
   roads.forEach((r, ri) => {
     if (kind[ri] !== 'band') return;
     const p = pts[ri], y = ys[ri], s = arc(p), hw = r.w / 2, n = p.length;
-    // sezioni: ogni 8 m, più fitte dove la strada gira; sempre sugli incroci e sugli estremi
+    const joins = pinned[ri].map((pn, k) => (pn && (uses.get(key(p[k])) ?? 0) > 1 ? s[k] : NaN)).filter((v) => v === v);
+    const nearJoin = (i: number) => joins.some((sj) => Math.abs(sj - s[i]) < 25);
+    // sezioni: ogni 8 m, più fitte dove la strada gira, tutte vicino agli incroci; sempre sugli incroci e sugli estremi
     const keep: number[] = [0];
     for (let i = 1; i < n - 1; i++) {
       const last = keep[keep.length - 1], turn = Math.abs(angle(p[last], p[Math.min(n - 1, last + 1)], p[i], p[i + 1]));
-      if (pinned[ri][i] || s[i] - s[last] >= 8 || turn > 0.07) keep.push(i);
+      if (pinned[ri][i] || joins.some((sj) => Math.abs(sj - s[i]) < 12) || s[i] - s[last] >= 8 || turn > 0.07) keep.push(i);
     }
     keep.push(n - 1);
-    const joins = pinned[ri].map((pn, k) => (pn && (uses.get(key(p[k])) ?? 0) > 1 ? s[k] : NaN)).filter((v) => v === v);
-    const nearJoin = (i: number) => joins.some((sj) => Math.abs(sj - s[i]) < 25);
-    type Side = { o: number[]; h: number[]; c: THREE.Color[] }; // offset, quota, colore dei punti: bordo, banchina, piede, raccordo
+    type Side = { o: number[]; h: number[]; c: THREE.Color[] }; // offset, quota, colore dei punti: bordo, banchina, ciglio, metà raccordo, fine
     const sections = keep.map((i) => {
       const a = p[Math.max(0, i - 1)], b = p[Math.min(n - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
       const nx = -(b[1] - a[1]) / l, nz = (b[0] - a[0]) / l, yc = y[i];
@@ -106,14 +133,19 @@ export function buildHillRoads(roads: Road[], Hn: (x: number, z: number) => numb
     for (const [si, key2] of [[0, 'L'], [1, 'Rt']] as const) {
       const o3s = sections.map((_, k) => { let s2 = 0, n2 = 0; for (let q = Math.max(0, k - 3); q <= Math.min(sections.length - 1, k + 3); q++) { s2 += sections[q].raw[si].o3; n2++; } return s2 / n2; });
       sections.forEach((S, k) => {
-        const r = S.raw[si], o3 = Math.max(r.o2 + 0.5, Math.min(o3s[k], r.lim * 0.85)), o4 = Math.min(o3 + FEATHER, Math.max(o3 + 1, r.lim));
-        const P3 = r.at(o3), P4 = r.at(o4), h3 = Hn(...P3), h4 = Hn(...P4);
-        colorAt(...P3, cA); colorAt(...P4, cB);
-        const c3 = cA.clone().lerp(r.cut ? C_CUT : C_FILL, 0.35);
-        S[key2] = { o: [r.o1, r.o2, o3, o4], h: [S.y, r.yS, h3, h4], c: [C_ROAD, C_SHOULDER, c3, cB.clone()] };
+        const r = S.raw[si], o3 = Math.max(r.o2 + 0.5, Math.min(o3s[k], r.lim * 0.85)), o4 = Math.min(o3 + FEATHER, Math.max(o3 + 1, r.lim)), om = (o3 + o4) / 2;
+        const o = [r.o1, r.o2, o3, om, o4], h = [S.y, r.yS, Hn(...r.at(o3)), Hn(...r.at(om)), Hn(...r.at(o4))];
+        // banchina, scarpata e raccordo sopra la carreggiata di un'altra strada: sotto di lei (gli incroci restano liberi)
+        for (let j = 1; j < 5; j++) { const q = r.at(o[j]), u = other(q[0], q[1], ri); if (u && h[j] > u[0] - 0.15) h[j] = u[0] - 0.15; }
+        const c = [C_ROAD, C_SHOULDER, ...[2, 3, 4].map((j) => colorAt(...r.at(o[j]), new THREE.Color()))];
+        c[2].lerp(r.cut ? C_CUT : C_FILL, 0.75); c[3].lerp(r.cut ? C_CUT : C_FILL, 0.3); // terra e calcare scoperti
+        S[key2] = { o, h, c };
       });
     }
+    // dentro la carreggiata di un'altra strada (incrocio) non si costruisce: c'è già la sua
+    const inside = sections.map((S) => { const u = other(S.x, S.z, ri); return !!u && u[1] < u[2]; });
     for (let k = 0; k + 1 < sections.length; k++) {
+      if (inside[k] && inside[k + 1]) continue;
       const A = sections[k], B = sections[k + 1];
       const v = (S: typeof A, sg: number, j: number, dy = 0) => { const sd = sg > 0 ? S.L : S.Rt; return [S.x + S.nx * sd.o[j] * sg, sd.h[j] + dy, S.z + S.nz * sd.o[j] * sg]; };
       // carreggiata
@@ -121,15 +153,23 @@ export function buildHillRoads(roads: Road[], Hn: (x: number, z: number) => numb
       for (const sg of [1, -1]) {
         const sa = sg > 0 ? A.L : A.Rt, sb = sg > 0 ? B.L : B.Rt;
         quad(v(A, sg, 0, 0.03), v(B, sg, 0, 0.03), v(B, sg, 1), v(A, sg, 1), C_SHOULDER, C_SHOULDER, C_SHOULDER, C_SHOULDER, true); // banchina
-        quad(v(A, sg, 1), v(B, sg, 1), v(B, sg, 2), v(A, sg, 2), C_SHOULDER, C_SHOULDER, sb.c[2], sa.c[2], true); // scarpata
-        quad(v(A, sg, 2), v(B, sg, 2), v(B, sg, 3), v(A, sg, 3), sa.c[2], sb.c[2], sb.c[3], sa.c[3], true); // raccordo (sotto, il terreno è più basso)
+        quad(v(A, sg, 1), v(B, sg, 1), v(B, sg, 2), v(A, sg, 2), sa.c[2], sb.c[2], sb.c[2], sa.c[2], true); // scarpata, tutta del suo colore
+        quad(v(A, sg, 2), v(B, sg, 2), v(B, sg, 3), v(A, sg, 3), sa.c[2], sb.c[2], sb.c[3], sa.c[3], false); // raccordo, in due fasce: segue
+        quad(v(A, sg, 3), v(B, sg, 3), v(B, sg, 4), v(A, sg, 4), sa.c[3], sb.c[3], sb.c[4], sa.c[4], false); // meglio il terreno
+        for (const t of [[v(A, sg, 2), v(B, sg, 2), v(B, sg, 4)], [v(A, sg, 2), v(B, sg, 4), v(A, sg, 4)]]) collide(t); // fisica: una fascia sola
       }
-      // segnaletica: linee di bordo continue e mezzeria tratteggiata (3 m su 9)
-      for (const [o0, o1, dash] of [[hw - 0.45, hw - 0.3, false], [-(hw - 0.3), -(hw - 0.45), false], [-0.07, 0.07, true]] as [number, number, boolean][]) {
-        if (dash && ((s[A.i] % 9) > 3 || s[B.i] - s[A.i] > 9)) continue;
+      // linee di bordo continue
+      for (const [o0, o1] of [[hw - 0.45, hw - 0.3], [-(hw - 0.3), -(hw - 0.45)]]) {
         const m = (S: typeof A, o: number) => [S.x + S.nx * o, S.y + 0.06, S.z + S.nz * o];
         quad(m(A, o0), m(B, o0), m(B, o1), m(A, o1), C_PAINT, C_PAINT, C_PAINT, C_PAINT, false);
       }
+    }
+    // mezzeria tratteggiata (3 m su 9) sulla linea fitta, fuori dagli incroci
+    for (let i = 0; i + 1 < n; i++) {
+      if (s[i] % 9 > 3 || joins.some((sj) => Math.abs(sj - s[i]) < hw + 3)) continue;
+      const a = p[Math.max(0, i - 1)], b = p[Math.min(n - 1, i + 2)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / l * 0.07, nz = (b[0] - a[0]) / l * 0.07;
+      const P = (k: number, sg: number) => [p[k][0] + nx * sg, y[k] + 0.07, p[k][1] + nz * sg];
+      quad(P(i, 1), P(i + 1, 1), P(i + 1, -1), P(i, -1), C_PAINT, C_PAINT, C_PAINT, C_PAINT, false);
     }
   });
 

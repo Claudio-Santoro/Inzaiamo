@@ -171,7 +171,8 @@ export function makeTerrain(m: Meta, raw: Int16Array) {
           seen[k] = 1;
           let inside = true;
           for (let b = -1; b <= 1 && inside; b++) for (let a = -1; a <= 1 && inside; a++) inside = inBand(i + a, j + b);
-          if (!inside) continue;
+          // al bordo (o dove la sezione è stretta, nelle curve) il nodo scende solo se è dentro la sezione
+          if (!inside && hr.bandY(x0 + i * step, z0 + j * step) === null) continue;
           let m = Infinity;
           for (let b = -2; b <= 2; b++) for (let a = -2; a <= 2; a++) { const y = hr.bandY(x0 + (i + a / 2) * step, z0 + (j + b / 2) * step); if (y !== null) m = Math.min(m, y); }
           cap[k] = m - 0.4;
