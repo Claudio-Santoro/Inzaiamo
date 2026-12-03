@@ -14,6 +14,7 @@ test('carica, disegna, l\'auto accelera e sterza a destra', async ({ page }) => 
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/');
   await page.waitForFunction('window.__game?.ready', null, { timeout: 90_000 });
+  await page.click('#events [data-ev="-1"]'); // menu: guida libera
   await sim(page, 1); // l'auto si posa sulle sospensioni
 
   expect(await page.evaluate('window.__game.triangles()')).toBeGreaterThan(1000);

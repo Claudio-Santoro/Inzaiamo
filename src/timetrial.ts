@@ -89,6 +89,8 @@ export function createTimeTrial(route: Route, id: string, scene: THREE.Scene, le
     /** Per la minimappa: il giro e la prossima porta (in guida libera la partenza). */
     target: (): [number, number] => route.gates[state === 'run' ? next : 0].p,
     running: () => state === 'run',
+    /** Dal menu: la prova in corso finisce senza tempo. */
+    stop() { state = 'free'; result = null; lost = false; },
   };
 }
 

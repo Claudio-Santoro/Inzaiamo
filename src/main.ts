@@ -9,7 +9,7 @@ import { createMinimap } from './minimap';
 import { createBackdrop } from './backdrop';
 import { loadTerrain } from './terrain';
 import { dentCar } from './carModel';
-import { buildRoute, ANELLO_FARDELLA, ANELLO_LUNGOMARE } from './route';
+import { buildRoute, ANELLO_FARDELLA, ANELLO_LUNGOMARE, ANELLO_CENTRO, pointAt } from './route';
 import { createTimeTrial } from './timetrial';
 import { createAudio } from './audio';
 import { createTraffic } from './traffic';
@@ -53,15 +53,24 @@ const anello = buildRoute(data, ANELLO_FARDELLA);
 const trial = createTimeTrial(anello, 'anello-fardella', scene, level);
 const lungomare = buildRoute(data, ANELLO_LUNGOMARE);
 const race = createRace(Jolt, world, scene, lungomare, level);
+const centro = buildRoute(data, ANELLO_CENTRO);
+const race2 = createRace(Jolt, world, scene, centro, level, t.raceHintCentro);
+// Eventi nell'ordine del menu; ognuno parte dal suo portale a scacchi (anche guidandoci dentro in guida libera).
+type Ev = typeof trial | typeof race;
+const EVENTS: { ev: Ev; route: typeof anello; title: string; where: string; info: string }[] = [
+  { ev: race, route: lungomare, title: t.race, where: t.lungomare, info: t.rivalsLaps },
+  { ev: race2, route: centro, title: t.race, where: t.centro, info: t.rivalsLaps },
+  { ev: trial, route: anello, title: t.timeTrial, where: t.fardella, info: t.ghostLaps },
+];
 const ttHud = { tt: document.getElementById('tt')!, banner: document.getElementById('result')! };
 const noHud = { tt: document.createElement('div'), banner: document.createElement('div') };
 // Evento mostrato in HUD e minimappa: quello in corso, altrimenti quello col portale di partenza più vicino.
-let shown: typeof trial | typeof race = trial;
-const pickEvent = () => {
-  if (trial.running()) return trial;
-  if (race.busy()) return race;
-  const p = car.mesh.position, d = (e: typeof trial | typeof race) => Math.hypot(e.target()[0] - p.x, e.target()[1] - p.z);
-  return d(race) < d(trial) ? race : trial;
+let shown: Ev = trial;
+const pickEvent = (): Ev => {
+  const on = EVENTS.find((e) => e.ev.running()) ?? EVENTS.find((e) => 'busy' in e.ev && e.ev.busy());
+  if (on) return on.ev;
+  const p = car.mesh.position, d = (e: Ev) => Math.hypot(e.target()[0] - p.x, e.target()[1] - p.z);
+  return EVENTS.reduce((a, b) => (d(b.ev) < d(a.ev) ? b : a)).ev;
 };
 minimap.setRoute(anello.pts);
 
@@ -84,7 +93,7 @@ function chase(dt: number) {
   cullCity(camera.position);
   terrain.update(camera.position);
   backdrop.update(camera.position);
-  minimap.update(car.mesh.position, fwd, car.speed(), shown.target(), race.rivals());
+  minimap.update(car.mesh.position, fwd, car.speed(), shown.target(), 'rivals' in shown ? shown.rivals() : []);
 }
 
 const saluteEl = document.getElementById('salute')!, hpEl = document.getElementById('hp')!, segs = [...saluteEl.querySelectorAll('i')], crashEl = document.getElementById('crash')!;
@@ -94,7 +103,8 @@ const audio = createAudio();
 const boostEl = document.getElementById('boost')!, bvEl = document.getElementById('bv')!, bfill = document.getElementById('bfill')!;
 const speedEl = document.getElementById('speed')!, fpsEl = document.getElementById('fps')!, arcEl = document.getElementById('arc')!, tipEl = document.getElementById('tip')!;
 const ARC_MAX = 240; // km/h a fondo scala (punta dell'auto ~223)
-let last = performance.now(), fps = 60, simTime = 0;
+let last = performance.now(), fps = 60, simTime = 0, alpha = 1, paused = true;
+const lastCarPos = new THREE.Vector3();
 // Per le misure sul telefono: grafica usata e secondi dall'apertura della pagina al primo fotogramma.
 const backend = (renderer.backend as any).isWebGPUBackend ? 'WebGPU' : 'WebGL2';
 let startup = '';
@@ -107,19 +117,22 @@ await renderer.compileAsync(scene, camera);
 renderer.setAnimationLoop((now) => {
   const dt = Math.min((now - last) / 1000, 0.25);
   last = now;
-  const alpha = world.step(dt * fx.timeScale(), (h: number) => {
+  if (!paused) alpha = world.step(dt * fx.timeScale(), (h: number) => {
     car.step(readInput(), h);
     if (traffic.step(car.pose(), car.speed())) car.addBoost(15); // quasi-incidente
-    if (!race.running()) trial.step(car.pose());
-    if (!trial.running()) { const b = race.step(car.pose(), car.speed(), car.impact()); if (b) { car.addBoost(b); car.forgive(0.7); } } // takedown
+    const run = EVENTS.find((e) => e.ev.running())?.ev; // un evento alla volta
+    for (const { ev } of EVENTS) {
+      if (run && ev !== run) continue;
+      if (ev === trial) trial.step(car.pose());
+      else { const b = (ev as typeof race).step(car.pose(), car.speed(), car.impact()); if (b) { car.addBoost(b); car.forgive(0.7); } } // takedown
+    }
     simTime += h;
   });
   car.sync(alpha);
   traffic.sync(alpha);
   const ev = pickEvent();
-  if (ev !== shown) { shown = ev; minimap.setRoute((ev === race ? lungomare : anello).pts); }
-  trial.frame(ev === trial ? ttHud : noHud, alpha);
-  race.frame(ev === race ? ttHud : noHud, alpha);
+  if (ev !== shown) { shown = ev; minimap.setRoute(EVENTS.find((e) => e.ev === ev)!.route.pts); }
+  for (const e of EVENTS) e.ev.frame(e.ev === ev ? ttHud : noHud, alpha);
   const dmg = car.damage();
   if (dmg.version !== dentVersion) {
     dentVersion = dmg.version; dentCar(car.mesh, dmg.zones);
@@ -145,7 +158,8 @@ renderer.setAnimationLoop((now) => {
     saluteEl.classList.toggle('low', on > 0 && on <= 2);
   }
   crashEl.classList.toggle('on', car.wrecked());
-  chase(dt);
+  chase(car.mesh.position.distanceTo(lastCarPos) > 30 ? 10 : dt); // salto (menu, ripartenza): camera subito dietro
+  lastCarPos.copy(car.mesh.position);
   fx.frame(dt, camera, car.mesh, car.wrecked());
   renderer.render(scene, camera);
   fps += (1 / Math.max(dt, 1e-3) - fps) * 0.05;
@@ -157,6 +171,30 @@ renderer.setAnimationLoop((now) => {
   startup ||= `${(performance.now() / 1000).toFixed(1)} s`;
   fpsEl.textContent = `${Math.round(fps)} fps · ${backend} · ${startup}`;
 });
+
+// Menu (ticket 25): all'avvio e dal pulsante MENU (o Esc) mette in pausa; un evento porta l'auto 40 m prima del suo
+// portale, ferma e nuova: la partenza è lanciata come in guida libera. GUIDA LIBERA riprende da dove si era.
+const menu = document.getElementById('menu')!, list = document.getElementById('events')!;
+list.innerHTML = EVENTS.map((e, i) => `<button type="button" class="ev" data-ev="${i}"><span>${e.title}</span><b>${e.where}</b><small>${(e.route.length / 1000).toLocaleString(document.documentElement.lang, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} km · ${e.info}</small></button>`).join('')
+  + `<button type="button" class="ev" data-ev="-1"><span>${t.freeRide}</span><b>Trapani</b><small>${t.freeHint}</small></button>`;
+function openMenu(on: boolean) {
+  paused = on; menu.hidden = !on;
+  if (on) list.querySelector<HTMLButtonElement>('button')!.focus();
+}
+list.addEventListener('click', (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-ev]');
+  if (!b) return;
+  const i = Number(b.dataset.ev);
+  if (i >= 0) {
+    for (const { ev } of EVENTS) ev.stop();
+    const [p, d] = pointAt(EVENTS[i].route, -40);
+    car.place(p[0], p[1], Math.atan2(d[0], d[1]));
+  }
+  openMenu(false);
+});
+document.getElementById('menu-btn')!.addEventListener('click', () => openMenu(true));
+addEventListener('keydown', (e) => { if (e.code === 'Escape') openMenu(!paused); });
+openMenu(true);
 
 document.getElementById('gyro')?.addEventListener('click', async (e) => {
   const btn = e.currentTarget as HTMLButtonElement;

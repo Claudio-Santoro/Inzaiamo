@@ -9,6 +9,20 @@ export const ANELLO_FARDELLA: [string, number][] = [['Fardella', -450], ['Fardel
 // Lungomare Dante Alighieri (mare a nord) e ritorno da Via Fardella: 2,2 km, 15 porte.
 export const ANELLO_LUNGOMARE: [string, number][] = [['Lungomare Dante', -640], ['Lungomare Dante', -90], ['Fardella', -90], ['Fardella', -600]];
 
+// Centro storico: porto (Viale Regina Elena), Via Roma, Via Libertà, Corso Vittorio Emanuele, Viale Duca d'Aosta: 1,7 km, 11 porte.
+export const ANELLO_CENTRO: [string, number][] = [['Regina Elena', -1850], ['Regina Elena', -1420], ['Libertà', -1360], ['Corso Vittorio', -1900], ['Duca', -1950]];
+
+/** Punto e direzione a `s` metri dal traguardo lungo il giro; `s` negativo = prima del traguardo (partenza lanciata). */
+export function pointAt(route: Route, s: number): [Pt, Pt] {
+  const P = route.pts, N = P.length;
+  s = ((s % route.length) + route.length) % route.length;
+  for (let i = 0; ; i = (i + 1) % N) {
+    const a = P[i], b = P[(i + 1) % N], l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (s <= l && l > 0) return [[a[0] + ((b[0] - a[0]) * s) / l, a[1] + ((b[1] - a[1]) * s) / l], [(b[0] - a[0]) / l, (b[1] - a[1]) / l]];
+    s -= l;
+  }
+}
+
 export function buildRoute(data: CityData, anchors: [string, number][], gateEvery = 150): Route {
   const key = (p: Pt) => p.join();
   const nodes = new Map<string, Pt>(), adj = new Map<string, [string, number][]>();

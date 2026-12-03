@@ -106,12 +106,38 @@
       #gyro.out { opacity: 0; translate: -50% -8px; transition: opacity 240ms var(--ease), translate 240ms var(--ease); }
       @media (prefers-reduced-motion: reduce) { .btn, #gyro.out { transition-duration: 1ms; } } /* 1ms: transitionend scatta comunque */
       .btn:focus-visible, #gyro:focus-visible, #osm a:focus-visible { outline: 3px solid var(--citta); outline-offset: 3px; }
+
+      /* Menu (ticket 25): sopra la città ferma, velo che scurisce a sinistra dove sta il testo. Eventi come schede da
+         toccare (stesso velo e bordo dei comandi); il colore città solo sulla tacca accanto a TRAPANI. */
+      #menu { position: fixed; inset: 0; display: grid; place-items: center; overflow-y: auto;
+        padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+        background: linear-gradient(90deg, rgb(13 15 20 / 0.85), rgb(13 15 20 / 0.4)); }
+      #menu[hidden] { display: none; }
+      body:has(#menu:not([hidden])) .hud { visibility: hidden; } /* in pausa l'HUD si toglie: resta solo la scelta */
+      #menu .panel { width: min(100%, 780px); display: grid; gap: 12px; justify-items: start; }
+      #menu h1 { font-size: clamp(40px, 8vw, 72px); font-weight: 800; line-height: 0.9; letter-spacing: 0.01em; }
+      #menu .city { display: inline-flex; align-items: center; gap: 10px; font-size: 14px; letter-spacing: 0.2em; }
+      #menu .city::before { content: ''; width: 28px; height: 6px; background: var(--citta); transform: skewX(-15deg); }
+      #menu .sub { font-size: 13px; font-weight: 500; font-style: normal; opacity: 0.85; }
+      #events { width: 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+      .ev { display: grid; gap: 4px; align-content: start; min-height: 96px; padding: 12px 14px; text-align: left; border-radius: 14px; cursor: pointer;
+        background: var(--pad); border: 2px solid var(--pad-edge); color: var(--ink); font: inherit; transition: transform 120ms var(--ease), background-color 120ms var(--ease); }
+      .ev span { font-size: 12px; letter-spacing: 0.12em; }
+      .ev b { font-size: 20px; font-weight: 800; line-height: 1.05; }
+      .ev small { font-size: 12px; font-weight: 500; font-style: normal; opacity: 0.85; }
+      .ev:hover { background-color: rgb(255 255 255 / 0.12); }
+      .ev:active { transform: scale(0.97); background-color: rgb(255 255 255 / 0.22); }
+      #menu-btn { pointer-events: auto; height: 36px; padding: 0 14px; border-radius: 999px; background: var(--pad); border: 2px solid var(--pad-edge);
+        color: var(--ink); font: inherit; font-size: 13px; letter-spacing: 0.1em; }
+      @media (pointer: coarse) { #menu-btn { height: 44px; } }
+      @media (prefers-reduced-motion: reduce) { .ev { transition-duration: 1ms; } }
+      .ev:focus-visible, #menu-btn:focus-visible { outline: 3px solid var(--citta); outline-offset: 3px; }
     </style>
   </head>
   <body>
     <div id="game"></div>
     <div class="hud shadow">
-      <div id="meta"><span id="fps">– fps</span><span id="help" data-i18n="help"></span></div>
+      <div id="meta"><button id="menu-btn" type="button" data-i18n="menu"></button><span id="fps">– fps</span><span id="help" data-i18n="help"></span></div>
       <div id="tt"></div>
       <div id="boost"><span>BOOST <span id="bv">0</span></span><div class="bar" aria-hidden="true"><div class="fill" id="bfill"></div></div></div>
       <div id="speedo">
@@ -134,6 +160,14 @@
         <button class="btn" type="button" data-ctl="handbrake"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" /><path d="M10 16V8h3a2.5 2.5 0 010 5h-3" /></svg><span data-i18n="handbrake"></span></button>
         <button class="btn pedal brake" type="button" data-ctl="brake"><svg viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6" /></svg><span data-i18n="brake"></span></button>
         <button class="btn pedal gas" type="button" data-ctl="gas"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6" /></svg><span data-i18n="gas"></span></button>
+      </div>
+    </div>
+    <div id="menu" class="shadow" hidden>
+      <div class="panel">
+        <h1>INZAIAMO</h1>
+        <p class="city">TRAPANI</p>
+        <p class="sub" data-i18n="play"></p>
+        <div id="events"></div>
       </div>
     </div>
     <script type="module" src="/src/main.ts"></script>

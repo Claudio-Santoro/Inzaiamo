@@ -4,7 +4,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { streetDetails, oneFace, CAT } from './streets';
 import { roadNet, embankments, triIndex, SIDE } from './roadnet';
 import { facadeMaterial, tagBuilding } from './facades';
-import { buildRoute, ANELLO_FARDELLA, ANELLO_LUNGOMARE } from './route';
+import { buildRoute, ANELLO_FARDELLA, ANELLO_LUNGOMARE, ANELLO_CENTRO } from './route';
 import { flatTerrain, hazeMaterial, type Terrain } from './terrain';
 import { bakeCar } from './carModel';
 import { encodeSalita, decodeSalita } from './salita';
@@ -139,7 +139,7 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
     }
   }
   // Percorsi di gara sgombri: niente auto in sosta entro 8 m dalla linea (i circuiti di Burnout sono chiusi).
-  const race = [buildRoute(data, ANELLO_FARDELLA).pts, buildRoute(data, ANELLO_LUNGOMARE).pts];
+  const race = [ANELLO_FARDELLA, ANELLO_LUNGOMARE, ANELLO_CENTRO].map((a) => buildRoute(data, a).pts);
   const parked = details.parked.filter(([x, z]) => terrain.H(x, z) === 0 && !race.some((pts) => pts.some((a, i) => segDist(x, z, a, pts[(i + 1) % pts.length]) < 8)));
   scene.add(split(details.geometry, detailMaterial(null, true), 600, false));
   world.createStaticMeshQueued({ key: 'marciapiedi', positions: details.solid, indices: Uint32Array.from({ length: details.solid.length / 3 }, (_, i) => i), x: 0, y: 0, z: 0 });

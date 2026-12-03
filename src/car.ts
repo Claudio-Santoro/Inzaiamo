@@ -45,7 +45,7 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
   // e riparte nuova dal punto sicuro. L'urto si misura come salto di velocità orizzontale in un passo, oltre quello che
   // possono dare motore, freni e aiuti (~0,8 m/s per passo in curva al limite). Tutto a passo fisso: deterministico.
   const HIT = 2, PER_MS = 3.5, WRECK = 150; // muro a 55 km/h: circa metà salute; a 100 km/h: distrutta
-  let health = 100, wreck = 0, lvx = 0, lvz = 0;
+  let health = 100, wreck = 0, lvx = 0, lvz = 0, placeAt: { x: number; z: number; yaw: number } | null = null;
   const zones = [0, 0, 0, 0]; // ammaccature 0-1: muso, coda, fianco destro (+x), fianco sinistro
   let dented = 0;
   // Boost alla Burnout: si carica derapando (scivolata laterale > 4 m/s sopra 36 km/h), si usa tenendo premuto:
@@ -93,6 +93,12 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
     speed: () => car.fwdSpeed as number,
     /** Un passo di fisica (dentro world.step). */
     step(input: Input, h: number) {
+      if (placeAt) { // dal menu: auto nuova, ferma, alla partenza scelta (nel passo fisso: deterministico)
+        car.reset({ x: placeAt.x, z: placeAt.z }, placeAt.yaw); placeAt = null;
+        wet = 0; driftSpeed = 0; safe.length = 0; env.waterLevelAt = undefined; env.heightAt = heightAt;
+        wreck = 0; health = 100; zones.fill(0); dented++; lvx = lvz = 0;
+        return;
+      }
       if (input.reset) { car.flip(); lvx = lvz = 0; } // raddrizzare non è un urto
       const p = car.body.GetPosition(), y = p.GetY();
       if (y < 0) wet ||= 1; // il centro dell'auto sotto il suolo: in acqua, e ci resta fino alla ripartenza
@@ -155,6 +161,8 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
     /** Salto di velocità dell'ultimo passo (m/s): c'è stato un urto. */
     impact: () => jolt,
     /** Takedown: chi sperona paga poco, restituisce la parte `f` del danno dell'ultimo urto (se non l'ha distrutta). */
+    /** Sposta l'auto (ferma, nuova) al prossimo passo fisso. `yaw` = atan2(dir x, dir z). */
+    place(x: number, z: number, yaw: number) { placeAt = { x, z, yaw }; },
     forgive(f: number) { if (!wreck) { health = Math.min(100, health + lastDmg * f); lastDmg = 0; } },
     /** Boost guadagnato (quasi-incidenti, e poi takedown e contromano). */
     addBoost(n: number) { boost = Math.min(100, boost + n); },

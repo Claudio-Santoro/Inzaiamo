@@ -5,12 +5,18 @@ const STRINGS = {
     timeTrial: 'PROVA A TEMPO', ttHint: 'Anello di Via Fardella: segui la linea arancione fino al portale a scacchi', lap: 'GIRO', record: 'RECORD', noRecord: 'nessun record',
     ttLost: 'PROVA ANNULLATA', finished: 'ARRIVO', newRecord: 'NUOVO RECORD!', medals: ['ORO', 'ARGENTO', 'BRONZO'],
     race: 'GARA TAKEDOWN', raceHint: 'Lungomare Dante Alighieri: segui la linea arancione fino al portale a scacchi, 5 rivali, 2 giri', takedowns: 'TAKEDOWN',
+    raceHintCentro: 'Centro storico: segui la linea arancione fino al portale a scacchi, 5 rivali, 2 giri',
+    menu: 'MENU', play: 'Scegli dove guidare', freeRide: 'GUIDA LIBERA', freeHint: 'Trapani aperta: i portali a scacchi fanno partire gare e prove',
+    lungomare: 'Lungomare Dante Alighieri', centro: 'Centro storico', fardella: 'Via Fardella', rivalsLaps: '5 rivali · 2 giri', ghostLaps: '2 giri · fantasma del record',
     takedown: 'TAKEDOWN!', raceLost: 'GARA ANNULLATA', places: ['1° POSTO', '2° POSTO', '3° POSTO', '4° POSTO', '5° POSTO', '6° POSTO'] },
   en: { help: 'WASD / arrows · Space handbrake · R reset · Shift boost · M sound', gyro: 'Enable tilt steering', gyroOn: 'Tilt steering on', gyroNo: 'Permission denied',
     left: 'LEFT', right: 'RIGHT', gas: 'GAS', brake: 'BRAKE', handbrake: 'HANDBRAKE', map: 'Map: the arrow is your car, up is ahead', health: 'HEALTH', crash: 'WRECKED!', crashSub: 'NEW CAR INCOMING',
     timeTrial: 'TIME TRIAL', ttHint: 'Via Fardella loop: follow the orange line to the checkered gate', lap: 'LAP', record: 'RECORD', noRecord: 'no record yet',
     ttLost: 'TRIAL CANCELLED', finished: 'FINISH', newRecord: 'NEW RECORD!', medals: ['GOLD', 'SILVER', 'BRONZE'],
     race: 'TAKEDOWN RACE', raceHint: 'Lungomare Dante Alighieri: follow the orange line to the checkered gate, 5 rivals, 2 laps', takedowns: 'TAKEDOWNS',
+    raceHintCentro: 'Old town: follow the orange line to the checkered gate, 5 rivals, 2 laps',
+    menu: 'MENU', play: 'Pick where to drive', freeRide: 'FREE RIDE', freeHint: 'Trapani wide open: checkered gates start races and trials',
+    lungomare: 'Lungomare Dante Alighieri', centro: 'Old town', fardella: 'Via Fardella', rivalsLaps: '5 rivals · 2 laps', ghostLaps: '2 laps · record ghost',
     takedown: 'TAKEDOWN!', raceLost: 'RACE CANCELLED', places: ['1ST PLACE', '2ND PLACE', '3RD PLACE', '4TH PLACE', '5TH PLACE', '6TH PLACE'] },
 };
 const lang = navigator.language.toLowerCase().startsWith('it') ? 'it' : 'en';

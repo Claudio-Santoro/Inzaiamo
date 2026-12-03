@@ -210,6 +210,11 @@ Il protagonista. Un semicerchio vero (arco A80 80 da sinistra a destra, viewBox 
 - **Premuto:** scala 0.92 e velo bianco al 22% (gas: colore città al 45%); i pedali invece si inclinano in avanti (`rotateX(16deg)` sul bordo basso), come un pedale che va giù; in 120ms con uscita morbida (`cubic-bezier(0.16, 1, 0.3, 1)`). Con `prefers-reduced-motion: reduce` la transizione dura 1ms.
 - **Focus da tastiera:** anello di 3px nel colore città, a 3px dal bordo (vale per tutti i controlli, link compreso).
 
+### Menu (costruito, ticket 25)
+- **Quando:** all'avvio e dal pulsante MENU (pillola in alto a sinistra, 36px, 44px sui telefoni) o con Esc; il gioco è in pausa e l'HUD sparisce.
+- **Forma:** velo notte che scurisce verso sinistra sopra la città ferma; INZAIAMO in corsivo 800 grande, TRAPANI con la tacca del colore città, una riga di invito.
+- **Eventi:** schede da toccare (raggio 14px, velo e bordo dei comandi), ciascuna con tipo (GARA TAKEDOWN, PROVA A TEMPO, GUIDA LIBERA), luogo in grande e una riga con km, rivali e giri. Il primo evento ha il fuoco all'apertura.
+
 ### Pulsante giroscopio (costruito)
 Pillola alta 44px in alto al centro, stesso velo e bordo dei comandi. Dopo il tocco mostra l'esito ("Giroscopio attivo" / "Permesso negato") per 1,5 s, poi sale di 8px e sfuma in 240ms e viene rimosso dal DOM a fine transizione: in gara lo schermo resta libero. Con movimento ridotto la transizione dura 1ms (non zero), così `transitionend` scatta comunque e la rimozione avviene.
 

@@ -13,7 +13,7 @@ const LAPS = 2, RIVALS = 5, PASS = 14, OFF_ROUTE = 70, RESPAWN = 240, TAKEDOWN_B
 const LIVERY = ['#1d6fe0', '#f2c200', '#19a35b', '#7a3fd1', '#ff7a1a'];
 const PACE = [37, 35.5, 34, 33, 31.5]; // m/s sui rettilinei (il giocatore arriva a ~62)
 
-export function createRace(Jolt: any, world: any, scene: THREE.Scene, route: Route, level: (x: number, z: number) => number = () => 0) {
+export function createRace(Jolt: any, world: any, scene: THREE.Scene, route: Route, level: (x: number, z: number) => number = () => 0, hint = t.raceHint) {
   const P = route.pts, N = P.length, L = route.length, cum = [0];
   for (let i = 0; i < N; i++) cum.push(cum[i] + Math.hypot(P[(i + 1) % N][0] - P[i][0], P[(i + 1) % N][1] - P[i][1]));
   // Punto e direzione alla distanza s lungo il giro.
@@ -149,16 +149,18 @@ export function createRace(Jolt: any, world: any, scene: THREE.Scene, route: Rou
       if (nextGate.visible) place(nextGate, next);
       hud.tt.innerHTML = state === 'run'
         ? `<span>${t.race} · ${t.lap} ${lap}/${LAPS}</span><b>${position()}<small>/${RIVALS + 1}</small></b><small>${t.takedowns} ${takedowns}</small>`
-        : `<span>${t.race}</span><small>${t.raceHint}</small>`;
+        : `<span>${t.race}</span><small>${hint}</small>`;
       const show = (state === 'cool' && cool < 270) || (state === 'run' && flash > 0);
       hud.banner.classList.toggle('on', show);
       if (show) hud.banner.innerHTML = state === 'run' ? `${t.takedown}<small>+${TAKEDOWN_BOOST} BOOST</small>`
-        : lost ? `${t.raceLost}<small>${t.raceHint}</small>`
+        : lost ? `${t.raceLost}<small>${hint}</small>`
         : `${t.places[result!.pos - 1]}<small>${t.takedowns} ${result!.takedowns}</small>`;
     },
     target: (): Pt => route.gates[state === 'run' ? next : 0].p,
     running: () => state === 'run',
     busy: () => state !== 'free',
+    /** Dal menu: la gara in corso finisce senza risultato, i rivali tornano al parcheggio. */
+    stop() { if (state === 'run') { im.visible = false; rivals.forEach(park); } state = 'free'; result = null; lost = false; },
     /** Per la minimappa: posizioni dei rivali in gara. */
     rivals: (): Pt[] => (state === 'run' ? rivals.filter((r) => !r.free).map((r) => [r.body.GetPosition().GetX(), r.body.GetPosition().GetZ()]) : []),
   };
