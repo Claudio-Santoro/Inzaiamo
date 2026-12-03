@@ -17,7 +17,7 @@ Ricerca: `docs/research/realismo-mondo.md`. Prova: inquadrature prima/dopo dai s
 ## Answer
 
 **Grana da una texture di dettaglio CC0 che modula i colori che ci sono già; niente KTX2 per ora.** (2026-12-03, branch
-`wayfinder/14-materiali`, commit 74a0417, non ancora unito al main perché la sessione sulla salita ha `city.ts` e `terrain.ts` aperti)
+`wayfinder/14-materiali`, commit 1baa2d5, già riportato sopra la rete stradale nuova (124638e); non ancora unito al main perché la sessione sulla salita ha `terrain.ts` aperto)
 
 - **Come funziona:** `src/ground.ts`.
   - **Texture:** `dettaglio.jpg` da 512² (R asfalto, G suolo secco, B roccia) più `lastre.jpg` da 512² per i
@@ -40,7 +40,7 @@ Ricerca: `docs/research/realismo-mondo.md`. Prova: inquadrature prima/dopo dai s
   | Peso | - | +205 KB di JPG (caricati dopo l'avvio, non lo bloccano), +2,3 KB di JS gzip |
   | VRAM | - | ~2,8 MB |
 
-  `npm test` è verde (3/3, sul server del worktree).
+  `npm test` è verde (4/4 dopo il riallineamento, test della rete compreso, sul server del worktree).
 - **Niente KTX2:** due 512² non lo giustificano, e il transcoder Basis peserebbe più delle texture all'avvio
   (ticket 09). Va adottato quando le texture crescono (landmark, ticket 18). Il punto è segnato con un commento
   `ponytail:` in `ground.ts`.
