@@ -67,13 +67,16 @@ minimap.setRoute(anello.pts);
 
 // Camera d'inseguimento: segue solo l'imbardata (niente mal di mare), FOV che si apre con la velocità.
 const back = new THREE.Vector3(), look = new THREE.Vector3(), fwd = new THREE.Vector3();
+// Sul telefono lo schermo è piccolo: camera più vicina e più bassa, l'auto si legge meglio.
+// ly: altezza del punto guardato; più bassa = l'auto sale nell'inquadratura e lascia libero il tachimetro.
+const CAM = matchMedia('(pointer: coarse)').matches ? { d: 5.8, h: 2.3, ly: 0.4 } : { d: 7.5, h: 2.8, ly: 1 };
 function chase(dt: number) {
   fwd.set(0, 0, 1).applyQuaternion(car.mesh.quaternion).setY(0).normalize();
-  back.copy(car.mesh.position).addScaledVector(fwd, -7.5).setY(car.mesh.position.y + 2.8);
+  back.copy(car.mesh.position).addScaledVector(fwd, -CAM.d).setY(car.mesh.position.y + CAM.h);
   camera.position.lerp(back, 1 - Math.exp(-dt * 6));
   // mai sotto il terreno: su un pendio che sale alle spalle la camera ci finiva dentro e sembrava di cadere sotto
   camera.position.y = Math.max(camera.position.y, level(camera.position.x, camera.position.z) + 1.2);
-  look.copy(car.mesh.position).addScaledVector(fwd, 4).setY(car.mesh.position.y + 1);
+  look.copy(car.mesh.position).addScaledVector(fwd, 4).setY(car.mesh.position.y + CAM.ly);
   camera.lookAt(look);
   camera.fov = THREE.MathUtils.lerp(camera.fov, 62 + Math.min(Math.abs(car.speed()), 60) * 0.35, 1 - Math.exp(-dt * 3));
   camera.updateProjectionMatrix();

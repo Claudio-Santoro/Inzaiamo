@@ -87,8 +87,8 @@ components:
     backgroundColor: "{colors.pad}"
     textColor: "{colors.ink}"
     typography: "{typography.label-pill}"
-    rounded: "{rounded.circle}"
-    size: "96px"
+    rounded: "14px 14px 18px 18px"
+    size: "70px × 128px (pedale)"
   button-gyro:
     backgroundColor: "{colors.pad}"
     textColor: "{colors.ink}"
@@ -117,7 +117,7 @@ Lo schermo di riferimento è un telefono medio in orizzontale (mobile-first); il
 - Testo bianco corsivo condensato (Saira, larghezza 75) con ombra morbida, mai su pannello.
 - Un solo colore d'accento, il colore della città (`--citta`), portato da forme: punta dell'arco, bordo del gas, anello di focus.
 - Tachimetro ad arco in basso al centro, cifre grandi dentro l'arco.
-- Comandi touch rotondi negli angoli bassi, sempre icona + testo.
+- Comandi touch negli angoli bassi, sempre icona + testo: tondi, tranne GAS e FRENO che hanno la forma dei pedali veri.
 - Nessuna informazione affidata solo al colore.
 
 ## Colors
@@ -193,7 +193,7 @@ Nessun pannello, nessuna card: la profondità è data solo dall'ombra che stacca
 
 ## Shapes
 
-Due famiglie di forma. I comandi da toccare sono tondi: cerchi pieni per i pulsanti (76px, 96px il gas) e pillola per il giroscopio, con bordo di 2px. L'informazione è dritta e corsiva: l'arco del tachimetro (semicerchio vero, raggio 80 nel viewBox 200×112, tratto di 8px, estremi piatti; la tacca città sopra ha tratto 12px) e, nella grammatica approvata, barre e segmenti inclinati di 15° come il corsivo del testo.
+Due famiglie di forma. I comandi da toccare sono tondi (cerchi da 76px, 92px lo sterzo) e pillola per il giroscopio, con bordo di 2px; GAS e FRENO sono pedali (decisione dell'utente): rettangoli smussati con righe di gomma. L'informazione è dritta e corsiva: l'arco del tachimetro (semicerchio vero, raggio 80 nel viewBox 200×112, tratto di 8px, estremi piatti; la tacca città sopra ha tratto 12px) e, nella grammatica approvata, barre e segmenti inclinati di 15° come il corsivo del testo.
 
 Le icone dei comandi sono SVG a tratto (24×24, tratto 2.4, estremi e giunti arrotondati), disegnate a 28px.
 
@@ -203,10 +203,11 @@ Le icone dei comandi sono SVG a tratto (24×24, tratto 2.4, estremi e giunti arr
 Il protagonista. Un semicerchio vero (arco A80 80 da sinistra a destra, viewBox 200×112, proporzioni 200/112; traccia al 25% di bianco, tratto 8px) che si riempie di bianco pieno in proporzione alla velocità: fondo scala 240 km/h. Sulla punta del riempimento corre una tacca nel colore città: un secondo tracciato sullo stesso arco, tratto 12px, di cui si disegnano solo gli ultimi 3 punti su 100 (dasharray `0 (pct-3) 3 200`, aggiornato a ogni frame). Dentro, i km/h in Display (26cqi) e sotto "KM/H" in bianco all'85% (almeno 13px, 6,5cqi). Largo `clamp(200px, 18vw, 280px)`; le dimensioni interne seguono la larghezza (container query), così cifre e arco restano in proporzione su ogni schermo.
 
 ### Comandi touch (costruiti)
-- **Forma:** cerchi da 76px con bordo bianco al 50% e velo notte al 14%.
+- **Forma:** cerchi da 76px con bordo bianco al 50% e velo notte al 14%. SINISTRA e DESTRA da 92px, icona da 34px: sono i più premuti, col pollice che non guarda (richiesta dell'utente dal telefono).
+- **Pedali** (richiesta dell'utente): FRENO largo e basso (88 × 96px), GAS alto e stretto (70 × 128px); angoli di 14px in alto e 18px in basso, righe di gomma (bianco al 13%, 2px ogni 12px) sopra il velo.
 - **Contenuto:** sempre icona a tratto + etichetta maiuscola (SINISTRA, DESTRA, FRENO A MANO, FRENO, GAS); mai solo icona, mai solo colore.
-- **GAS:** 96px, bordo nel colore città, etichetta a 13px.
-- **Premuto:** scala 0.92 e velo bianco al 22% (gas: colore città al 45%), in 120ms con uscita morbida (`cubic-bezier(0.16, 1, 0.3, 1)`). Con `prefers-reduced-motion: reduce` la transizione dura 1ms.
+- **GAS:** bordo nel colore città, etichetta a 13px.
+- **Premuto:** scala 0.92 e velo bianco al 22% (gas: colore città al 45%); i pedali invece si inclinano in avanti (`rotateX(16deg)` sul bordo basso), come un pedale che va giù; in 120ms con uscita morbida (`cubic-bezier(0.16, 1, 0.3, 1)`). Con `prefers-reduced-motion: reduce` la transizione dura 1ms.
 - **Focus da tastiera:** anello di 3px nel colore città, a 3px dal bordo (vale per tutti i controlli, link compreso).
 
 ### Pulsante giroscopio (costruito)

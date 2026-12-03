@@ -83,7 +83,7 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
   }
 
   // Aspetto: berlinetta procedurale (carModel.ts); le ruote le posa il kit nel mondo.
-  const mesh = buildCarMesh('#d4141c');
+  const mesh = buildCarMesh('#7cc8a8') /* verde acqua, come la Fuat dell'utente */;
   const wheels = [0, 1, 2, 3].map(() => buildWheel(TUNE.wheelRadius, TUNE.wheelWidth));
   scene.add(mesh, ...wheels);
   [mesh, ...wheels].forEach((o) => o.traverse((c) => (c.castShadow = true)));
