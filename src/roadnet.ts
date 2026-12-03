@@ -1,0 +1,358 @@
+// Rete stradale in 3D: un solo sistema per tutte le strade, in piano e in salita.
+// 1. Linea e profilo. Ogni strada ha la sua linea 3D [x, z, quota]. In piano la quota è 0 e la linea è quella OSM.
+//    Vicino al rilievo la linea è levigata in pianta (Taubin, incroci ed estremi fermi) e la quota segue il rilievo
+//    naturale levigato (±10 m).
+// 2. Incroci. Ogni incrocio (o gruppo di incroci vicini) ha una quota comune: la media delle strade che ci arrivano.
+//    Ogni strada ci arriva in piano su tutto il raggio dell'incrocio (più 1 m) e si raccorda al suo profilo in 30 m.
+//    Così bocche e incrocio stanno alla stessa quota, senza gradini.
+// 3. Scarpate (embankments): dal bordo esterno di marciapiedi e banchine, scavo 1:1 o riporto 1:1,5 fino al terreno
+//    naturale, poi 15 m di raccordo sul terreno. Le quote vengono da una sola funzione del punto, ground(): il terreno
+//    naturale stretto tra i coni di scavo e di riporto di tutte le strade vicine. Due scarpate che si sovrappongono
+//    coincidono, e una scarpata si ferma sul bordo di un'altra strada.
+import * as THREE from 'three/webgpu';
+
+type Pt = [number, number];
+export type P3 = [number, number, number]; // x, z, quota
+type Road = { name: string; w: number; pts: Pt[] };
+type Hfn = (x: number, z: number) => number;
+
+export const SIDE = 2; // marciapiede o banchina (m)
+export const junctionRadius = (hw: number) => hw + SIDE + 0.5;
+const STEP = 2.5, JOIN = 30, CUT = 1, FILL = 1.5, SLOPE_MAX = 30, FEATHER = 15, REACH = 48;
+const key = (x: number, z: number) => x + ',' + z;
+const sm = (t: number) => { const u = Math.max(0, Math.min(1, t)); return u * u * (3 - 2 * u); };
+
+/** Linee 3D di tutte le strade. hill[ri]: la strada tocca il rilievo o sale (ha scarpate e fisica propria). */
+// Strade affiancate (carreggiate separate, rampe accanto alla strada): dove corrono parallele e vicine prendono la
+// stessa quota (la media), piena dove le carreggiate si toccano, che svanisce a 2·SIDE + 3 m più in là.
+function sideBySide(roads: Road[], line: Pt[][], nat: number[][], on: boolean[], pin?: boolean[][]) {
+  const CELL = 25, grid = new Map<string, [number, number][]>();
+  roads.forEach((_, ri) => { if (on[ri]) line[ri].forEach((p, i) => { if (i) { const k = Math.floor(p[0] / CELL) + ',' + Math.floor(p[1] / CELL); if (!grid.has(k)) grid.set(k, []); grid.get(k)!.push([ri, i]); } }); });
+  for (let pass = 0; pass < 2; pass++) {
+    const next = nat.map((y) => y.slice());
+    roads.forEach((ra, ri) => {
+      if (!on[ri]) return;
+      const P = line[ri];
+      P.forEach((p, i) => {
+        const tx = P[Math.min(P.length - 1, i + 1)][0] - P[Math.max(0, i - 1)][0], tz = P[Math.min(P.length - 1, i + 1)][1] - P[Math.max(0, i - 1)][1], tl = Math.hypot(tx, tz) || 1;
+        let sw = 1, sy = nat[ri][i];
+        const cx = Math.floor(p[0] / CELL), cz = Math.floor(p[1] / CELL), best = new Map<number, [number, number]>(); // strada → [distanza, quota]
+        for (let gx = cx - 1; gx <= cx + 1; gx++) for (let gz = cz - 1; gz <= cz + 1; gz++) for (const [rj, j] of grid.get(gx + ',' + gz) ?? []) {
+          if (rj === ri) continue;
+          const a = line[rj][j - 1], b = line[rj][j], dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz || 1;
+          if (Math.abs(dx * tx + dz * tz) < 0.85 * Math.sqrt(l2) * tl) continue; // non parallela
+          const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / l2)), d = Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dz * t);
+          const o = best.get(rj);
+          if (!o || d < o[0]) best.set(rj, [d, nat[rj][j - 1] + (nat[rj][j] - nat[rj][j - 1]) * t]);
+        }
+        for (const [rj, [d, y]] of best) {
+          const touch = ra.w / 2 + roads[rj].w / 2 + 1, w = 1 - sm((d - touch) / (2 * SIDE + 3));
+          if (w > 0) { sw += w; sy += w * y; }
+        }
+        if (!pin?.[ri][i]) next[ri][i] = sy / sw;
+      });
+    });
+    nat.forEach((y, ri) => { if (on[ri]) next[ri].forEach((v, i) => (y[i] = v)); });
+  }
+}
+
+export function roadNet(roads: Road[], Hn: Hfn) {
+  const use = new Map<string, { n: number; hw: number }>();
+  for (const r of roads) for (const p of r.pts) {
+    const k = key(p[0], p[1]), u = use.get(k) ?? { n: 0, hw: 0 };
+    u.n++; u.hw = Math.max(u.hw, r.w / 2); use.set(k, u);
+  }
+  const node = (p: Pt) => use.get(key(p[0], p[1])) ?? { n: 0, hw: 0 };
+  const relief = roads.map((r) => touchesRelief(r, Hn));
+  // Linee fitte (2,5 m) e profilo naturale; in piano la linea OSM e quota 0.
+  const line: Pt[][] = [], nat: number[][] = [];
+  const densify = (ri: number, smooth: boolean) => {
+    const p = resample(roads[ri].pts, STEP), pin = p.map((q, i) => i === 0 || i === p.length - 1 || node(q).n > 1);
+    if (smooth) for (let it = 0; it < 12; it++) for (const lam of [0.5, -0.53]) { // Taubin: liscia senza restringere
+      const nx = p.map((q, i) => (pin[i] ? q[0] : q[0] + lam * ((p[i - 1][0] + p[i + 1][0]) / 2 - q[0])));
+      const nz = p.map((q, i) => (pin[i] ? q[1] : q[1] + lam * ((p[i - 1][1] + p[i + 1][1]) / 2 - q[1])));
+      p.forEach((q, i) => { q[0] = nx[i]; q[1] = nz[i]; });
+    }
+    let y = p.map(([x, z]) => Hn(x, z));
+    for (let pass = 0; pass < 3; pass++) y = y.map((_, i) => { let s = 0, n = 0; for (let k = Math.max(0, i - 4); k <= Math.min(y.length - 1, i + 4); k++) { s += y[k]; n++; } return s / n; });
+    line[ri] = p; nat[ri] = y;
+  };
+  roads.forEach((r, ri) => { if (relief[ri]) densify(ri, true); else { line[ri] = r.pts; nat[ri] = r.pts.map(() => 0); } });
+  sideBySide(roads, line, nat, relief);
+
+  // Incroci lungo ogni strada (ascissa, nodo) e gruppi di incroci vicini (union-find): stessa quota.
+  const occ = roads.map((_, ri) => { const s = arc(line[ri]); return line[ri].flatMap((p, i) => (node(p).n > 1 ? [{ s: s[i], k: key(p[0], p[1]), r: junctionRadius(node(p).hw), y: nat[ri][i] }] : [])); });
+  const parent = new Map<string, string>(), find = (k: string): string => { const p = parent.get(k) ?? k; if (p === k) return k; const q = find(p); parent.set(k, q); return q; };
+  for (const list of occ) for (let i = 1; i < list.length; i++) if (list[i].s - list[i - 1].s < list[i].r + list[i - 1].r + 3) {
+    const a = find(list[i].k), b = find(list[i - 1].k); if (a !== b) parent.set(a, b);
+  }
+  // e incroci vicini in pianta (carreggiate separate, rampe): stessa quota anche se su strade diverse
+  const jn = [...new Set(occ.flat().map((o) => o.k))].map((k) => { const [x, z] = k.split(',').map(Number); return { k, x, z, r: junctionRadius(use.get(k)!.hw) }; });
+  for (let i = 0; i < jn.length; i++) for (let j = i + 1; j < jn.length; j++) {
+    const a = jn[i], b = jn[j];
+    if (Math.hypot(a.x - b.x, a.z - b.z) < a.r + b.r + 2 * SIDE + 3) { const fa = find(a.k), fb = find(b.k); if (fa !== fb) parent.set(fa, fb); }
+  }
+  const sum = new Map<string, [number, number]>();
+  for (const list of occ) for (const o of list) { const c = find(o.k), v = sum.get(c) ?? [0, 0]; v[0] += o.y; v[1]++; sum.set(c, v); }
+  const height = (k: string) => { const [s, n] = sum.get(find(k))!; return s / n; };
+  // In piano ma con un incrocio sopra lo zero (attacco della salita): linea fitta, senza levigarla.
+  const hill = roads.map((_, ri) => relief[ri] || occ[ri].some((o) => height(o.k) !== 0));
+  roads.forEach((_, ri) => { if (hill[ri] && !relief[ri]) densify(ri, false); });
+
+  // Profili: in piano sugli incroci (raggio + 1 m), raccordo di JOIN metri col profilo naturale.
+  const prof = roads.map((r, ri) => {
+    if (!hill[ri]) return null;
+    let p = line[ri], y = nat[ri], s = arc(p);
+    const L = s[s.length - 1], plat: [number, number, number][] = [];
+    for (const o of occ[ri]) {
+      const a = Math.max(0, o.s - o.r - 1), b = Math.min(L, o.s + o.r + 1), h = height(o.k), last = plat[plat.length - 1];
+      if (last && a <= last[1]) last[1] = Math.max(last[1], b); else plat.push([a, b, h]);
+    }
+    // punti esatti sui bordi degli altipiani: lì la quota è esattamente quella dell'incrocio
+    const cuts = plat.flatMap(([a, b]) => [a, b]).filter((c) => c > 1e-6 && c < L - 1e-6);
+    if (cuts.length) {
+      const np: Pt[] = [], ny: number[] = [];
+      let c = 0;
+      for (let i = 0; i < p.length; i++) {
+        while (c < cuts.length && i > 0 && cuts[c] < s[i] - 1e-6) {
+          if (cuts[c] > s[i - 1] + 1e-6) { const t = (cuts[c] - s[i - 1]) / (s[i] - s[i - 1]); np.push([p[i - 1][0] + (p[i][0] - p[i - 1][0]) * t, p[i - 1][1] + (p[i][1] - p[i - 1][1]) * t]); ny.push(y[i - 1] + (y[i] - y[i - 1]) * t); }
+          c++;
+        }
+        np.push(p[i]); ny.push(y[i]);
+      }
+      p = np; y = ny; s = arc(p);
+    }
+    const natAt = (sv: number) => { let i = 1; while (i < s.length - 1 && s[i] < sv) i++; const t = (sv - s[i - 1]) / (s[i] - s[i - 1] || 1); return y[i - 1] + (y[i] - y[i - 1]) * Math.max(0, Math.min(1, t)); };
+    const yy = s.map((sv, i) => {
+      let L0: [number, number, number] | null = null, R0: [number, number, number] | null = null;
+      for (const q of plat) { if (sv >= q[0] - 1e-9 && sv <= q[1] + 1e-9) return q[2]; if (q[1] < sv) L0 = q; else if (!R0 && q[0] > sv) R0 = q; }
+      const cL = L0 ? L0[2] - natAt(L0[1]) : 0, cR = R0 ? R0[2] - natAt(R0[0]) : 0;
+      let c: number;
+      if (L0 && R0 && R0[0] - L0[1] < 2 * JOIN) c = cL + (cR - cL) * sm((sv - L0[1]) / (R0[0] - L0[1]));
+      else c = (L0 ? cL * (1 - sm((sv - L0[1]) / JOIN)) : 0) + (R0 ? cR * (1 - sm((R0[0] - sv) / JOIN)) : 0);
+      return Math.max(0, y[i] + c);
+    });
+    const flat = s.map((sv) => plat.some((q) => sv >= q[0] - 1e-9 && sv <= q[1] + 1e-9));
+    return { p, s, yy, cuts, flat };
+  });
+  // di nuovo le strade affiancate, con i profili finiti (gli altipiani degli incroci restano fermi)
+  sideBySide(roads, prof.map((q, ri) => q?.p ?? line[ri]), prof.map((q, ri) => q?.yy ?? nat[ri]), hill, prof.map((q) => q?.flat ?? []));
+  const lines: P3[][] = roads.map((r, ri) => {
+    const q = prof[ri];
+    if (!q) return r.pts.map(([x, z]): P3 => [x, z, 0]);
+    const { p, s, yy, cuts } = q;
+    // Stazioni: incroci, estremi e bordi degli altipiani sempre; in mezzo la corda più lunga (≤ 20 m) che resta entro
+    // 10 cm dalla linea in pianta e 2 cm in quota.
+    const must = p.map((q, i) => i === 0 || i === p.length - 1 || node(q).n > 1 || cuts.some((c) => Math.abs(c - s[i]) < 1e-6));
+    const keep = [0];
+    for (let a = 0; a < p.length - 1;) {
+      let b = a + 1;
+      while (b + 1 < p.length && !must[b] && s[b + 1] - s[a] <= 20 && chordOk(p, yy, s, a, b + 1)) b++;
+      keep.push(b); a = b;
+    }
+    return keep.map((i): P3 => [p[i][0], p[i][1], yy[i]]);
+  });
+  return { lines, hill };
+}
+
+function chordOk(p: Pt[], y: number[], s: number[], a: number, b: number) {
+  const dx = p[b][0] - p[a][0], dz = p[b][1] - p[a][1], l = Math.hypot(dx, dz) || 1;
+  for (let k = a + 1; k < b; k++) {
+    if (Math.abs((p[k][0] - p[a][0]) * dz - (p[k][1] - p[a][1]) * dx) / l > 0.1) return false;
+    if (Math.abs(y[k] - (y[a] + (y[b] - y[a]) * (s[k] - s[a]) / (s[b] - s[a]))) > 0.02) return false;
+  }
+  return true;
+}
+
+// La strada o la sua fascia (carreggiata + marciapiede + 6 m) passa sul rilievo?
+function touchesRelief(r: Road, Hn: Hfn) {
+  const o = r.w / 2 + SIDE + 6;
+  for (let i = 0; i < r.pts.length; i++) {
+    const a = r.pts[Math.max(0, i - 1)], b = r.pts[i], l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const nx = l ? -(b[1] - a[1]) / l : 0, nz = l ? (b[0] - a[0]) / l : 0;
+    for (let s = 0; s <= l; s += 5) {
+      const x = a[0] + (l ? (b[0] - a[0]) * s / l : 0), z = a[1] + (l ? (b[1] - a[1]) * s / l : 0);
+      if (Hn(x, z) > 0 || Hn(x + nx * o, z + nz * o) > 0 || Hn(x - nx * o, z - nz * o) > 0) return true;
+    }
+  }
+  return false;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Scarpate. Una sezione parte da un punto del bordo esterno di una strada (o di un angolo d'incrocio) e va verso
+// l'esterno lungo n: [bordo, piede della scarpata, metà raccordo, fine raccordo], fermandosi se entra in un'altra
+// strada. Le sezioni vicine formano una striscia.
+
+/** Bordo esterno: punto (con la quota della superficie dura lì), direzione verso l'esterno, chi lo possiede. */
+export type Edge = { o: P3; n: Pt };
+export type Chain = { pts: Edge[]; own: number[] }; // own: proprietari della superficie dura da non considerare ostacolo
+
+const C_CUT = new THREE.Color('#6e624f'), C_FILL = new THREE.Color('#77784c');
+
+/** hard: superficie dura più alta in (x, z) escludendo i proprietari dati (null se fuori). seg: segmenti 3D delle
+ *  strade in salita con mezza larghezza dura, per i coni di scavo e riporto. */
+export function embankments(chains: Chain[], hard: (x: number, z: number, skip: number[], eps?: number) => number | null,
+  segs: [number, number, number, number, number, number, number][], Hn: Hfn, colorAt: (x: number, z: number, c: THREE.Color) => THREE.Color) {
+  const SG = 25, grid = new Map<number, number[]>(), gk = (x: number, z: number) => (x + 4096) * 8192 + z + 4096;
+  segs.forEach((g, i) => {
+    for (let x = Math.floor((Math.min(g[0], g[3]) - REACH) / SG); x <= Math.floor((Math.max(g[0], g[3]) + REACH) / SG); x++)
+      for (let z = Math.floor((Math.min(g[1], g[4]) - REACH) / SG); z <= Math.floor((Math.max(g[1], g[4]) + REACH) / SG); z++) {
+        const k = gk(x, z); (grid.get(k) ?? grid.set(k, []).get(k)!).push(i);
+      }
+  });
+  /** Il terreno modellato dalle strade: il naturale stretto tra i coni di riporto (sotto) e di scavo (sopra) di tutti
+   *  i tratti di strada entro REACH. Se due strade si contraddicono, a metà. */
+  const ground = (x: number, z: number) => {
+    let lo = -Infinity, hi = Infinity;
+    for (const i of grid.get(gk(Math.floor(x / SG), Math.floor(z / SG))) ?? []) {
+      const [ax, az, ay, bx, bz, by, e] = segs[i], dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1;
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2)), d = Math.hypot(x - ax - dx * t, z - az - dz * t);
+      if (d > REACH) continue;
+      const y = ay + (by - ay) * t, dd = Math.max(0, d - e);
+      lo = Math.max(lo, y - dd / FILL); hi = Math.min(hi, y + dd / CUT);
+    }
+    const h = Hn(x, z);
+    return lo <= hi ? Math.min(hi, Math.max(lo, h)) : (lo + hi) / 2;
+  };
+
+  const pos: number[] = [], col: number[] = [], outer: number[] = [];
+  type V = [number, number, number, number, number, number, number, number]; // x, z, quota, colore, in piano, bordo esterno
+  type Sec = { t: number[]; p: V[] };
+  // Una sezione: fino a dove arriva (ostacolo o fine raccordo) e i suoi punti.
+  const section = (E: Edge, own: number[], lim: number): Sec | null => {
+    const [ox, oz, oy] = E.o, [nx, nz] = E.n;
+    const at = (t: number): Pt => [ox + nx * t, oz + nz * t];
+    // piede: dove il cono dal bordo incontra il terreno naturale
+    const cut = Hn(...at(1)) > oy;
+    let toe = SLOPE_MAX;
+    for (let t = 1; t <= SLOPE_MAX; t++) { const g = Hn(...at(t)), ys = oy + (cut ? t / CUT : -t / FILL); if (cut ? ys >= g : ys <= g) { toe = t; break; } }
+    let end = Math.min(lim, toe + FEATHER), stop = false;
+    // primo punto dentro un'altra superficie dura: lì la scarpata finisce, sul suo bordo
+    // (dentro di 5 cm almeno: una sezione che sfiora il bordo di un'altra strada passa; poi il bordo esatto)
+    for (let t = 0.5; t <= end; t += 0.5) if (hard(...at(t), own, 0.05) !== null) {
+      let a = t - 0.5, b = t;
+      for (let k = 0; k < 7; k++) { const m = (a + b) / 2; if (hard(...at(m), own, 0.05) !== null) b = m; else a = m; }
+      a = Math.max(0, b - 0.1);
+      for (let k = 0; k < 5; k++) { const m = (a + b) / 2; if (hard(...at(m), own) !== null) b = m; else a = m; }
+      end = b; stop = true; break;
+    }
+    if (end < 0.05) return null;
+    const ts = [0, toe > 8 ? toe / 2 : 0, toe, toe + FEATHER].filter((t) => t > 0.3 && t < end - 0.3);
+    const t = [0, ...ts, end], p = t.map((tt, i): V => {
+      const [x, z] = at(tt);
+      const y = i === 0 ? oy : i === t.length - 1 && stop ? hard(x, z, own) ?? ground(x, z) : ground(x, z);
+      // colore del terreno, virato a terra o calcare dove la scarpata scava o riporta; piano: c'è già il suolo
+      const h = Hn(x, z), d = y - h;
+      colorAt(x, z, c).lerp(d < 0 ? C_CUT : C_FILL, THREE.MathUtils.smoothstep(Math.abs(d), 0.3, 2) * 0.75);
+      return [x, z, y, c.r, c.g, c.b, y <= 0.02 && h <= 0 ? 1 : 0, i === t.length - 1 && !stop ? 1 : 0];
+    });
+    return { t, p };
+  };
+  const c = new THREE.Color();
+  const tri = (a: V, b: V, d: V) => {
+    if (a[6] && b[6] && d[6]) return; // piano: c'è il suolo
+    const up = (b[1] - a[1]) * (d[0] - a[0]) - (b[0] - a[0]) * (d[1] - a[1]) > 0; // girato verso l'alto
+    for (const v of up ? [a, b, d] : [a, d, b]) { if (v[7]) outer.push(pos.length); pos.push(v[0], v[2], v[1]); col.push(v[3], v[4], v[5]); }
+  };
+  // Striscia tra due sezioni: si avanza sul lato con il prossimo punto più vicino al bordo.
+  const strip = (A: Sec, B: Sec) => {
+    const out: V[][] = [];
+    let i = 0, j = 0;
+    while (i < A.p.length - 1 || j < B.p.length - 1) {
+      if (j >= B.p.length - 1 || (i < A.p.length - 1 && A.t[i + 1] <= B.t[j + 1])) { out.push([A.p[i], A.p[i + 1], B.p[j]]); i++; }
+      else { out.push([A.p[i], B.p[j + 1], B.p[j]]); j++; }
+    }
+    return out;
+  };
+  // Fin dove può arrivare ogni sezione: prima di incrociare quella accanto (lato interno delle curve). Una sezione
+  // condivisa da due catene (bocca di un incrocio: tratto e angolo) è una sola, con il limite più stretto.
+  const limOf = new Map<Edge, number>(), secOf = new Map<Edge, Sec | null>();
+  for (const ch of chains) {
+    const E = ch.pts;
+    for (const e of E) if (!limOf.has(e)) limOf.set(e, REACH);
+    for (let k = 0; k + 1 < E.length; k++) {
+      const a = E[k], b = E[k + 1], den = a.n[0] * b.n[1] - a.n[1] * b.n[0];
+      if (Math.abs(den) < 1e-6) continue;
+      const wx = b.o[0] - a.o[0], wz = b.o[1] - a.o[1], ta = (wx * b.n[1] - wz * b.n[0]) / den, tb = (wx * a.n[1] - wz * a.n[0]) / den;
+      if (ta > 0 && tb > 0) { limOf.set(a, Math.min(limOf.get(a)!, ta * 0.9)); limOf.set(b, Math.min(limOf.get(b)!, tb * 0.9)); }
+    }
+  }
+  for (const ch of chains) {
+    let prev: Sec | null = null, prevE: Edge | null = null;
+    for (const e of ch.pts) {
+      if (!secOf.has(e)) secOf.set(e, section(e, ch.own, limOf.get(e)!));
+      const S = secOf.get(e)!;
+      if (S && prev && prevE) refine(prevE, prev, limOf.get(prevE)!, e, S, limOf.get(e)!, ch.own, 0);
+      prev = S; prevE = S ? e : null;
+    }
+  }
+  // Dove due sezioni accanto finiscono a distanze molto diverse (un'altra strada di traverso), se ne aggiungono in mezzo.
+  function refine(EA: Edge, A: Sec, la: number, EB: Edge, B: Sec, lb: number, own: number[], depth: number) {
+    const ea = A.t[A.t.length - 1], eb = B.t[B.t.length - 1];
+    const gap = Math.hypot(EA.o[0] - EB.o[0], EA.o[1] - EB.o[1]);
+    if (depth < 5 && Math.abs(ea - eb) > 2 && gap > 0.4) {
+      const n0 = EA.n[0] + EB.n[0], n1 = EA.n[1] + EB.n[1], l = Math.hypot(n0, n1);
+      if (l > 1e-6) {
+        const EM: Edge = { o: [(EA.o[0] + EB.o[0]) / 2, (EA.o[1] + EB.o[1]) / 2, (EA.o[2] + EB.o[2]) / 2], n: [n0 / l, n1 / l] };
+        const lm = Math.min(la, lb), M = section(EM, own, lm);
+        if (M) { refine(EA, A, la, EM, M, lm, own, depth + 1); refine(EM, M, lm, EB, B, lb, own, depth + 1); return; }
+      }
+    }
+    for (const t of strip(A, B)) tri(t[0], t[1], t[2]);
+  }
+  return { outer, pos: Float32Array.from(pos), col: Float32Array.from(col), ground };
+}
+
+const arc = (p: Pt[]) => p.reduce<number[]>((s, q, i) => (s.push(i ? s[i - 1] + Math.hypot(q[0] - p[i - 1][0], q[1] - p[i - 1][1]) : 0), s), []);
+function resample(pts: Pt[], step: number): Pt[] {
+  const out: Pt[] = [[pts[0][0], pts[0][1]]];
+  for (let i = 1; i < pts.length; i++) {
+    const [ax, az] = pts[i - 1], [bx, bz] = pts[i], n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / step));
+    for (let k = 1; k < n; k++) out.push([ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n]);
+    out.push([bx, bz]); // il vertice originale esatto: gli incroci si riconoscono dalle coordinate
+  }
+  return out;
+}
+
+/** Quota nel triangolo t (coordinate baricentriche sul piano x-z), null se il punto è fuori. */
+export function baryY(v: ArrayLike<number>, t: number, x: number, z: number, eps = -1e-6): number | null {
+  const ax = v[t], az = v[t + 2], bx = v[t + 3], bz = v[t + 5], cx = v[t + 6], cz = v[t + 8];
+  const d = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
+  if (Math.abs(d) < 1e-9) return null;
+  const l1 = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / d, l2 = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / d, l3 = 1 - l1 - l2;
+  // eps > 0: dentro di almeno eps metri da ogni lato (distanza = l × doppia area / lato)
+  const ok = eps > 0
+    ? l1 * Math.abs(d) >= eps * Math.hypot(bx - cx, bz - cz) && l2 * Math.abs(d) >= eps * Math.hypot(cx - ax, cz - az) && l3 * Math.abs(d) >= eps * Math.hypot(ax - bx, az - bz)
+    : l1 >= eps && l2 >= eps && l3 >= eps;
+  return ok ? l1 * v[t + 1] + l2 * v[t + 4] + l3 * v[t + 7] : null;
+}
+
+/** Ricerca della superficie più alta tra molti triangoli (x,y,z ×3), con celle da 10 m. owner[t/9]: proprietario. */
+export function triIndex(tris: ArrayLike<number>, owner?: ArrayLike<number>) {
+  const CELL = 10, grid = new Map<number, number[]>(), gk = (x: number, z: number) => (Math.floor(x / CELL) + 4096) * 8192 + Math.floor(z / CELL) + 4096;
+  for (let t = 0; t < tris.length; t += 9) {
+    const x0 = Math.min(tris[t], tris[t + 3], tris[t + 6]), x1 = Math.max(tris[t], tris[t + 3], tris[t + 6]);
+    const z0 = Math.min(tris[t + 2], tris[t + 5], tris[t + 8]), z1 = Math.max(tris[t + 2], tris[t + 5], tris[t + 8]);
+    for (let x = Math.floor(x0 / CELL); x <= Math.floor(x1 / CELL); x++) for (let z = Math.floor(z0 / CELL); z <= Math.floor(z1 / CELL); z++) {
+      const k = (x + 4096) * 8192 + z + 4096; (grid.get(k) ?? grid.set(k, []).get(k)!).push(t);
+    }
+  }
+  return {
+    /** quota più alta in (x, z), null se nessun triangolo; skip: proprietari da ignorare */
+    top(x: number, z: number, skip?: number[], eps?: number) {
+      let best: number | null = null;
+      for (const t of grid.get(gk(x, z)) ?? []) {
+        if (skip?.length && owner && skip.includes(owner[t / 9])) continue;
+        const y = baryY(tris, t, x, z, eps);
+        if (y !== null && (best === null || y > best)) best = y;
+      }
+      return best;
+    },
+    /** tutti i triangoli che coprono (x, z): [quota, indice] */
+    all(x: number, z: number) {
+      const out: [number, number][] = [];
+      for (const t of grid.get(gk(x, z)) ?? []) { const y = baryY(tris, t, x, z); if (y !== null) out.push([y, t]); }
+      return out;
+    },
+  };
+}

@@ -3,15 +3,13 @@
 // Erice sta così a ~725 m invece di 750: non si nota.
 // - H(x, z): quota del terreno, con la stessa triangolazione dei campi di altezza di Jolt (diagonale dal nodo (i, j) a
 //   (i+1, j+1)) e della mesh visiva: grafica e fisica coincidono.
-// - roads(): strade in salita (hillroads.ts) e terreno adattato a loro; quota della superficie level(x, z).
+// - fit(): il terreno si adatta alle strade (roadnet.ts): mai sopra una strada, mai un vuoto sotto.
 // - Mesh a celle di 320 m: fitta (10 m) vicino alla camera, rada (40 m) lontano, con bandelle sui bordi contro le fessure.
 // - Collisioni: campi di altezza Jolt statici dove c'è rilievo; sul mare -30 m, così chi esce dalla banchina cade in acqua.
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { buildHillRoads, baryY } from './hillroads';
 import { vertexColor, mix, smoothstep, positionLocal, cameraPosition, distance, color } from 'three/tsl';
 
-type Pt = [number, number];
 type Meta = { x0: number; z0: number; step: number; nx: number; nz: number; unit: number; sea: number; attribution: string };
 // Foschia del monte sulla distanza vera (anche nel fondale scalato: positionLocal è la posizione non scalata), al posto
 // della nebbia della città, che a 1,8 km lo cancellerebbe: Erice da Trapani si vede bene.
@@ -21,7 +19,7 @@ export function hazeMaterial() {
   return m;
 }
 
-const LIFT = 25, CELL = 32, FINE_NEAR = 900, SKIRT = 15, SEA_FLOOR = -30, SIDE = 2;
+const LIFT = 25, CELL = 32, FINE_NEAR = 900, SKIRT = 15, SEA_FLOOR = -30;
 
 export type Terrain = ReturnType<typeof makeTerrain>;
 
@@ -146,104 +144,52 @@ export function makeTerrain(m: Meta, raw: Int16Array) {
         world.createHeightfieldChunk({ x: x0 + i0 * step, z: z0 + j0 * step, size: C * step, cells: C, heights });
       }
     },
-    /** Strade in salita, da chiamare prima di build() e colliders(). Cambia la pianta delle strade in salita (le
-     *  leviga: aggiorna r.pts) e adatta il terreno: sotto le sezioni complete (fuori dall'abitato) lo abbassa 30 cm
-     *  sotto la loro superficie; sotto le strade dell'abitato fa un ripiano 15 cm sotto la carreggiata, raccordato in
-     *  15 m. Ritorna il tipo di ogni strada, i profili (abitato), la geometria delle sezioni e level(x, z). */
-    roads(roads: { name: string; w: number; pts: Pt[] }[], builtUp: (p: Pt) => boolean = () => false) {
-      const hr = buildHillRoads(roads, Hn, builtUp, colorAt);
-      roads.forEach((r, ri) => { if (hr.kind[ri] !== 'flat') r.pts = hr.sparse[ri]; });
-      const profiles = roads.map((_, ri) => (hr.kind[ri] === 'bench' ? hr.pts[ri].map((p, i): [number, number, number] => [p[0], p[1], hr.ys[ri][i]]) : null));
-      const near = new Uint8Array(nx * nz); // nodi vicini a strade in salita: level() guarda lì, altrove una lettura
-      // Sotto le sezioni. La sezione in scavo è concava (carreggiata piana, poi scarpata che sale) e la griglia tra due nodi
-      // è una retta: abbassare i nodi sotto la sezione nel loro punto non basta. Un nodo scende solo se le 4 celle attorno
-      // stanno tutte sotto la sezione, e allora sotto il minimo della sezione in quelle celle: nessun punto di quelle celle
-      // può superarla. I nodi al bordo esterno restano naturali, dove il raccordo coincide col terreno.
-      const T = hr.band.tris, cap = new Float32Array(nx * nz).fill(Infinity), seen = new Uint8Array(nx * nz);
-      const inBand = (i: number, j: number) => hr.bandY(x0 + i * step, z0 + j * step) !== null;
-      for (let t = 0; t < T.length; t += 9) {
-        const i0 = Math.max(1, Math.floor((Math.min(T[t], T[t + 3], T[t + 6]) - x0) / step)), i1 = Math.min(nx - 2, Math.ceil((Math.max(T[t], T[t + 3], T[t + 6]) - x0) / step));
-        const j0 = Math.max(1, Math.floor((Math.min(T[t + 2], T[t + 5], T[t + 8]) - z0) / step)), j1 = Math.min(nz - 2, Math.ceil((Math.max(T[t + 2], T[t + 5], T[t + 8]) - z0) / step));
-        for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
-          const k = j * nx + i;
-          near[k] = 1;
-          if (seen[k] || sea[k]) continue;
-          seen[k] = 1;
-          let inside = true;
-          for (let b = -1; b <= 1 && inside; b++) for (let a = -1; a <= 1 && inside; a++) inside = inBand(i + a, j + b);
-          // al bordo (o dove la sezione è stretta, nelle curve) il nodo scende solo se è dentro la sezione
-          if (!inside && hr.bandY(x0 + i * step, z0 + j * step) === null) continue;
-          let m = Infinity;
-          for (let b = -2; b <= 2; b++) for (let a = -2; a <= 2; a++) { const y = hr.bandY(x0 + (i + a / 2) * step, z0 + (j + b / 2) * step); if (y !== null) m = Math.min(m, y); }
-          cap[k] = m - 0.4;
-          g[k] = Math.max(0, Math.min(g[k], cap[k]));
-        }
-      }
-      // Strade dell'abitato: ripiano. I nodi entro carreggiata + marciapiede + una diagonale di cella sono 15 cm sotto la
-      // strada (così ogni cella toccata dalla strada ha i 4 angoli lì); se due strade si contendono un nodo, la più bassa.
-      const bestT = new Float32Array(nx * nz).fill(Infinity), bestY = new Float32Array(nx * nz), forced = new Uint8Array(nx * nz);
-      profiles.forEach((pr, ri) => {
-        if (!pr) return;
-        const c = roads[ri].w / 2 + SIDE + step * Math.SQRT2;
-        for (const [x, z, y] of pr) {
-          for (let b = Math.max(0, Math.ceil((z - c - z0) / step)); b <= Math.min(nz - 1, Math.floor((z + c - z0) / step)); b++)
-            for (let a = Math.max(0, Math.ceil((x - c - x0) / step)); a <= Math.min(nx - 1, Math.floor((x + c - x0) / step)); a++) {
-              if (Math.hypot(x0 + a * step - x, z0 + b * step - z) > c) continue;
-              const k = b * nx + a;
-              if (!forced[k] || y - 0.15 < bestY[k]) { forced[k] = 1; bestT[k] = -1; bestY[k] = y - 0.15; }
+    /** Rilievo naturale (prima che le strade adattino il terreno) e suo colore, per le scarpate. */
+    Hn,
+    colorAt,
+    /** Una regola sola, da chiamare prima di build() e colliders(): il terreno resta 40 cm sotto le superfici dure
+     *  delle strade (carreggiate, incroci, marciapiedi, banchine) e mai sopra scarpate e raccordi. Vincoli su campioni
+     *  ogni 2,5 m; dove il terreno li supera, i tre nodi del suo triangolo (diagonale di Jolt) scendono quanto basta,
+     *  in proporzione al peso, finché nessun vincolo è violato. Lontano dalle strade il terreno resta naturale e al
+     *  bordo del raccordo coincide con lui. */
+    fit(hard: ArrayLike<number>, soft: ArrayLike<number>) {
+      const ds = step / 4, cap = new Map<number, number>(); // campione (u, v) sulla griglia di 2,5 m → quota massima del terreno
+      const raster = (T: ArrayLike<number>, margin: number) => {
+        for (let t = 0; t < T.length; t += 9) {
+          const ax = T[t], ay = T[t + 1], az = T[t + 2], bx = T[t + 3], by = T[t + 4], bz = T[t + 5], cx = T[t + 6], cy = T[t + 7], cz = T[t + 8];
+          const d = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
+          if (Math.abs(d) < 1e-9) continue;
+          for (let v = Math.ceil((Math.min(az, bz, cz) - z0) / ds); v <= Math.floor((Math.max(az, bz, cz) - z0) / ds); v++)
+            for (let u = Math.ceil((Math.min(ax, bx, cx) - x0) / ds); u <= Math.floor((Math.max(ax, bx, cx) - x0) / ds); u++) {
+              const x = x0 + u * ds, z = z0 + v * ds;
+              const l1 = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / d, l2 = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / d, l3 = 1 - l1 - l2;
+              if (l1 < -1e-6 || l2 < -1e-6 || l3 < -1e-6) continue;
+              const y = l1 * ay + l2 * by + l3 * cy - margin, k = v * 65536 + u, o = cap.get(k);
+              if (o === undefined || y < o) cap.set(k, y);
             }
         }
-      });
-      profiles.forEach((pr, ri) => {
-        if (!pr) return;
-        const r1 = roads[ri].w / 2 + SIDE + step * Math.SQRT2, r2 = r1 + 15;
-        for (const [x, z, y] of pr) {
-          const i0 = Math.max(0, Math.floor((x - r2 - x0) / step)), i1 = Math.min(nx - 1, Math.ceil((x + r2 - x0) / step));
-          const j0 = Math.max(0, Math.floor((z - r2 - z0) / step)), j1 = Math.min(nz - 1, Math.ceil((z + r2 - z0) / step));
-          for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
-            const k = j * nx + i, t = (Math.hypot(x0 + i * step - x, z0 + j * step - z) - r1) / 15;
-            if (!forced[k] && t < 1 && t < bestT[k]) { bestT[k] = Math.max(0, t); bestY[k] = y - 0.15; }
-          }
-        }
-      });
-      for (let k = 0; k < g.length; k++) if (bestT[k] < 1 && !sea[k]) {
-        const w = 1 - THREE.MathUtils.smoothstep(bestT[k], 0, 1);
-        g[k] = Math.max(0, Math.min(cap[k], g[k] + (bestY[k] - g[k]) * w)); // mai sopra una sezione completa
-      }
-      // Quota stradale: il campione di profilo più vicino, se entro carreggiata + marciapiede + 1 m; se no il terreno
-      // (così chi esce di strada verso valle non viene riportato su dalla rete del kit).
-      const GRID = 12, grid = new Map<number, [number, number, number, number][]>(), key = (gx: number, gz: number) => (gx + 4096) * 8192 + gz + 4096;
-      profiles.forEach((pr, ri) => {
-        if (pr) for (const [x, z, y] of pr) { const k = key(Math.floor(x / GRID), Math.floor(z / GRID)); (grid.get(k) ?? grid.set(k, []).get(k)!).push([x, z, y, (roads[ri].w / 2 + SIDE + 1) ** 2]); }
-      });
-      // Bandierine sulla griglia del rilievo: c'è una strada in salita entro una cella? In città no: una sola lettura.
-      for (const k of grid.keys()) {
-        const gx = Math.floor(k / 8192) - 4096, gz = (k % 8192) - 4096, i = Math.floor((gx * GRID - x0) / step), j = Math.floor((gz * GRID - z0) / step);
-        for (let b = j - 1; b <= j + 2; b++) for (let a = i - 1; a <= i + 2; a++) if (a >= 0 && b >= 0 && a < nx && b < nz) near[b * nx + a] = 1;
-      }
-      const level = (x: number, z: number) => {
-        const ci = Math.floor((x - x0) / step), cj = Math.floor((z - z0) / step);
-        if (ci < 0 || cj < 0 || ci >= nx || cj >= nz || !near[cj * nx + ci]) return H(x, z);
-        const b = hr.bandY(x, z);
-        if (b !== null) return b; // sulla sezione (carreggiata, banchina, scarpata, raccordo): la sua superficie
-        let best = -1, bd = Infinity;
-        const gx = Math.floor(x / GRID), gz = Math.floor(z / GRID);
-        for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) for (const s of grid.get(key(gx + dx, gz + dz)) ?? []) {
-          const d = (s[0] - x) ** 2 + (s[1] - z) ** 2;
-          if (d < s[3] && d < bd) { bd = d; best = s[2]; }
-        }
-        return best >= 0 ? best : H(x, z);
       };
-      return { kind: hr.kind, profiles, band: hr.band, level };
+      raster(hard, 0.4);
+      raster(soft, 0);
+      // abbassare un nodo non crea violazioni nuove: si ripassano solo i vincoli ancora violati
+      let act = [...cap].filter(([k]) => { const u = k % 65536, v = (k - u) / 65536; return u >= 0 && v >= 0 && u < (nx - 1) * 4 && v < (nz - 1) * 4; });
+      for (let pass = 0; pass < 40 && act.length; pass++) {
+        const next: [number, number][] = [];
+        for (const kc of act) {
+          const k = kc[0], u = k % 65536, v = (k - u) / 65536, i = u >> 2, j = v >> 2, tx = (u & 3) / 4, tz = (v & 3) / 4, n = j * nx + i;
+          // triangolo della griglia: (i, j)-(i+1, j)-(i+1, j+1) se tx > tz, altrimenti (i, j)-(i, j+1)-(i+1, j+1)
+          const up = tx > tz, k2 = up ? n + 1 : n + nx, k3 = n + nx + 1, w1 = up ? 1 - tx : 1 - tz, w2 = up ? tx - tz : tz - tx, w3 = up ? tz : tx;
+          const e = w1 * g[n] + w2 * g[k2] + w3 * g[k3] - kc[1];
+          if (e <= 0.005) continue;
+          next.push(kc);
+          const f = e / (w1 * w1 + w2 * w2 + w3 * w3);
+          if (!sea[n]) g[n] = Math.max(0, g[n] - f * w1);
+          if (!sea[k2]) g[k2] = Math.max(0, g[k2] - f * w2);
+          if (!sea[k3]) g[k3] = Math.max(0, g[k3] - f * w3);
+        }
+        act = next;
+      }
     },
   };
 }
 
-function resample(pts: Pt[], stepM: number): Pt[] {
-  const out: Pt[] = pts.slice(0, 1);
-  for (let i = 1; i < pts.length; i++) {
-    const [ax, az] = pts[i - 1], [bx, bz] = pts[i], n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / stepM));
-    for (let k = 1; k <= n; k++) out.push([ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n]);
-  }
-  return out;
-}
