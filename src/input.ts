@@ -22,15 +22,19 @@ let tilt = 0;
 let gyro = false;
 export const GYRO_MAX_DEG = 30; // inclinazione per sterzo pieno
 export const GYRO_INVERT = 1; // ponytail: segno da tarare su telefono vero; -1 se sterza al contrario
-export async function enableGyro() {
+let listening = false;
+/** Dalle opzioni: acceso chiede il permesso (iOS, su gesto) la prima volta; spento ignora l'inclinazione. */
+export async function setGyro(on: boolean) {
+  if (!on) { gyro = false; tilt = 0; return true; }
   const DOE = DeviceOrientationEvent as unknown as { requestPermission?: () => Promise<string> };
   if (DOE.requestPermission && (await DOE.requestPermission()) !== 'granted') return false;
-  addEventListener('deviceorientation', (e) => {
+  if (!listening) addEventListener('deviceorientation', (e) => {
     const angle = screen.orientation?.angle ?? 0;
     const landscape = angle === 90 || angle === 270 || angle === -90;
     const deg = landscape ? (e.beta ?? 0) * (angle === 90 ? 1 : -1) : (e.gamma ?? 0);
     tilt = Math.max(-1, Math.min(1, deg / GYRO_MAX_DEG)) * GYRO_INVERT;
   });
+  listening = true;
   gyro = true;
   return true;
 }

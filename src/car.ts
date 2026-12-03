@@ -44,13 +44,13 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
   // Danni (ticket 05): salute 0-100 che cala con la forza degli urti; a zero l'auto è distrutta, scivola per WRECK passi
   // e riparte nuova dal punto sicuro. L'urto si misura come salto di velocità orizzontale in un passo, oltre quello che
   // possono dare motore, freni e aiuti (~0,8 m/s per passo in curva al limite). Tutto a passo fisso: deterministico.
-  const HIT = 2, PER_MS = 3.5, WRECK = 150; // muro a 55 km/h: circa metà salute; a 100 km/h: distrutta
+  const HIT = 2, PER_MS = 2.8, WRECK = 150; // salute in 10 tacche, più resistente: muro a 55 km/h ≈ 4 tacche; a 120 km/h: distrutta
   let health = 100, wreck = 0, lvx = 0, lvz = 0, placeAt: { x: number; z: number; yaw: number } | null = null;
   const zones = [0, 0, 0, 0]; // ammaccature 0-1: muso, coda, fianco destro (+x), fianco sinistro
   let dented = 0;
   // Boost alla Burnout: si carica derapando (scivolata laterale > 4 m/s sopra 36 km/h), si usa tenendo premuto:
   // spinta di 10 m/s² in avanti fino al 118% della velocità massima, consuma 30 punti al secondo.
-  let boost = 0, boosting = false, jolt = 0, lastDmg = 0; // jolt: salto di velocità dell'ultimo passo (m/s) // contatore: cambia quando le ammaccature cambiano (la grafica rideforma solo allora)
+  let boost = 0, boosting = false, full = false, jolt = 0, lastDmg = 0; // jolt: salto di velocità dell'ultimo passo (m/s) // contatore: cambia quando le ammaccature cambiano (la grafica rideforma solo allora)
   const safe: { x: number; z: number; yaw: number }[] = [];
   const bi = world.bodyInterface, id = car.bodyId, sv = new Jolt.Vec3(0, 0, 0);
   let driftSpeed = 0; // velocità da mantenere durante la derapata (0 = non in derapata)
@@ -133,13 +133,17 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
       assist(input, h);
       const fv = car.fwdSpeed as number;
       if (!wreck && !wet && Math.abs(fv) > 10 && api.slip() > 4) boost = Math.min(100, boost + 25 * h);
+      const was = boosting;
       boosting = !!input.boost && boost > 0 && !wreck && !wet && !car.airborne && fv > -1;
+      // Carica piena: il boost partito da 100 spinge più forte e più in alto, finché non si lascia o si svuota.
+      full = boosting && (full || (!was && boost >= 100));
       if (boosting) {
         boost = Math.max(0, boost - 30 * h);
-        if (fv < TUNE.topSpeed * 1.18) {
+        if (fv < TUNE.topSpeed * (full ? 1.3 : 1.18)) {
           const q = car.body.GetRotation(), qx = q.GetX(), qy = q.GetY(), qz = q.GetZ(), qw = q.GetW(), lv = bi.GetLinearVelocity(id);
           const fx = 2 * (qx * qz + qw * qy), fz = 1 - 2 * (qx * qx + qy * qy), fl = Math.hypot(fx, fz) || 1;
-          sv.Set(lv.GetX() + (fx / fl) * 10 * h, lv.GetY(), lv.GetZ() + (fz / fl) * 10 * h);
+          const a = full ? 16 : 10; // m/s²
+          sv.Set(lv.GetX() + (fx / fl) * a * h, lv.GetY(), lv.GetZ() + (fz / fl) * a * h);
           bi.SetLinearVelocity(id, sv);
         }
       }
@@ -167,6 +171,8 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
     /** Boost guadagnato (quasi-incidenti, e poi takedown e contromano). */
     addBoost(n: number) { boost = Math.min(100, boost + n); },
     boosting: () => boosting,
+    /** Boost a carica piena in corso (spinta più forte). */
+    fullBoost: () => full,
     wrecked: () => wreck > 0,
     /** Ammaccature per zona (muso, coda, destra, sinistra) e un contatore che cambia a ogni nuovo danno. */
     damage: () => ({ zones, version: dented }),

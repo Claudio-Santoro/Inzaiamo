@@ -166,9 +166,9 @@ Notte quasi nera, bianco puro e un accento caldo per città: una palette da gara
 Schermo intero, telefono in orizzontale. L'HUD è uno strato fisso sopra la scena, non intercetta i tocchi tranne che sui comandi, e rispetta le safe area del notch: margine di almeno 12px sopra e sotto, 16px ai lati.
 
 Mappa dello schermo:
-- **In alto a sinistra:** fps e aiuto tastiera (l'aiuto sparisce sugli schermi touch); in futuro posizione grande con sotto giro e tempo.
-- **In alto al centro:** pulsante giroscopio, che dopo la scelta mostra l'esito per 1,5 s e poi esce di scena; in futuro la barra boost.
-- **In alto a destra:** in futuro salute e takedown.
+- **In alto a sinistra:** pulsante MENU, poi fps e la via in cui si trova l'auto ("60 fps · Via Fardella"), poi l'aiuto tastiera (sparisce sugli schermi touch).
+- **In alto al centro:** l'evento: tipo e giro, posizione grande ("6/6") o tempo, takedown (richiesta dell'utente: al posto del giroscopio, che ora sta nelle opzioni del menu).
+- **In alto a destra:** salute in 10 tacche.
 - **In basso al centro:** il tachimetro, largo tra 200 e 280px (18% della larghezza), appoggiato a 6px dal bordo.
 - **Angoli bassi:** i comandi touch, a 44px dal bordo, distanziati di 14px: sterzo a sinistra, freno a mano, freno e gas a destra.
 - **In basso a sinistra, sotto i comandi:** attribuzione OpenStreetMap, sempre visibile.
@@ -215,8 +215,15 @@ Il protagonista. Un semicerchio vero (arco A80 80 da sinistra a destra, viewBox 
 - **Forma:** velo notte che scurisce verso sinistra sopra la città ferma; INZAIAMO in corsivo 800 grande, TRAPANI con la tacca del colore città, una riga di invito.
 - **Eventi:** schede da toccare (raggio 14px, velo e bordo dei comandi), ciascuna con tipo (GARA TAKEDOWN, PROVA A TEMPO, GUIDA LIBERA), luogo in grande e una riga con km, rivali e giri. Il primo evento ha il fuoco all'apertura.
 
-### Pulsante giroscopio (costruito)
-Pillola alta 44px in alto al centro, stesso velo e bordo dei comandi. Dopo il tocco mostra l'esito ("Giroscopio attivo" / "Permesso negato") per 1,5 s, poi sale di 8px e sfuma in 240ms e viene rimosso dal DOM a fine transizione: in gara lo schermo resta libero. Con movimento ridotto la transizione dura 1ms (non zero), così `transitionend` scatta comunque e la rimozione avviene.
+### Opzioni (costruite)
+Nel menu, pillole alte 44px con velo e bordo dei comandi. A partita in corso RIPRENDI (bordo nel colore città), RICOMINCIA ed ESCI DALLA GARA (solo dentro un evento). Sotto gli eventi, solo sui telefoni, GIROSCOPIO: SÌ / NO (o "Permesso negato"): non sta più a schermo.
+
+### Boost e freno a mano (costruiti)
+- **Boost:** pulsante tondo in basso a destra (sopra il GAS sui telefoni, da solo su desktop) con la carica come anello di 6px attorno, colore città su traccia, che parte dall'alto. A carica piena il pulsante si riempie del colore città, prende il bordo bianco e dice BOOST MAX: partito da lì spinge più forte (16 invece di 10 m/s², fino al 130% della velocità massima invece del 118%). In uso: contorno bianco staccato di 10px.
+- **Freno a mano:** rettangolo smussato (raggio 16px) con la leva di un'utilitaria anni '80 disegnata di lato (asta metallica, impugnatura nera, pulsante in punta, fulcro a sinistra); premuto la leva si alza di 30° sul fulcro in 140ms, il pulsante non si rimpicciolisce.
+
+### Salute (costruita)
+In alto a destra, allineata a destra: "SALUTE 7/10" e sotto 10 tacche da 15px inclinate di 15°; accese in bianco, spente al 25% (traccia). Sotto 3/10 le tacche accese lampeggiano.
 
 ### Riga info e attribuzione (costruite)
 In alto a sinistra fps (cifre tabellari, opacità 0.8) e aiuto tastiera. In basso a sinistra "© OpenStreetMap contributors" in Caption, con il link sottolineato e cliccabile: obbligo di licenza ODbL, mai nascosto.
@@ -225,9 +232,7 @@ In alto a sinistra fps (cifre tabellari, opacità 0.8) e aiuto tastiera. In bass
 Grammatica approvata nell'anteprima di decisione (`.impeccable/mocks/decision/standard.html`); arrivano con le loro meccaniche e vanno costruiti con i token sopra, poi ridocumentati dal codice.
 - **Posizione** (in alto a sinistra): "2" grande in Display, "/6" più piccolo e attenuato.
 - **Giro e tempo** (sotto la posizione): "GIRO 2/3" in bianco, tempo "1:12.48" nel colore città nel mock (da verificare per contrasto, altrimenti bianco), cifre tabellari.
-- **Salute** (in alto a destra, allineata a destra): etichetta "SALUTE 6/8" e sotto 8 segmenti inclinati di 15°; accesi in bianco, spenti al 25% (traccia). Numero e segmenti insieme, mai il solo colore.
 - **Takedown** (in alto a destra, sotto la salute): "TAKEDOWN ×2" nel colore città nel mock (stessa verifica di contrasto).
-- **Boost** (in alto al centro): barra sottile inclinata di 15° riempita nel colore città su fondo traccia, con sopra l'etichetta "BOOST 70".
 
 ## Do's and Don'ts
 

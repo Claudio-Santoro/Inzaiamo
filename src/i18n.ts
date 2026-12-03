@@ -1,6 +1,6 @@
 // Italiano + inglese fin da subito (PRODUCT.md). Lingua dal browser; ogni elemento con data-i18n viene riempito.
 const STRINGS = {
-  it: { help: 'WASD / frecce · Spazio freno a mano · R raddrizza · Shift boost · M audio', gyro: 'Attiva giroscopio', gyroOn: 'Giroscopio attivo', gyroNo: 'Permesso negato',
+  it: { help: 'WASD / frecce · Spazio freno a mano · R raddrizza · Shift boost · M audio', gyro: 'GIROSCOPIO', on: 'SÌ', off: 'NO', gyroNo: 'Permesso negato', resume: 'RIPRENDI', restart: 'RICOMINCIA', exit: 'ESCI DALLA GARA', options: 'Opzioni', boostMax: 'MAX',
     left: 'SINISTRA', right: 'DESTRA', gas: 'GAS', brake: 'FRENO', handbrake: 'FRENO A\u00a0MANO', map: 'Mappa: la freccia è la tua auto, in alto è avanti', health: 'SALUTE', crash: 'SCHIANTO!', crashSub: 'AUTO NUOVA IN ARRIVO',
     timeTrial: 'PROVA A TEMPO', ttHint: 'Anello di Via Fardella: segui la linea arancione fino al portale a scacchi', lap: 'GIRO', record: 'RECORD', noRecord: 'nessun record',
     ttLost: 'PROVA ANNULLATA', finished: 'ARRIVO', newRecord: 'NUOVO RECORD!', medals: ['ORO', 'ARGENTO', 'BRONZO'],
@@ -9,7 +9,7 @@ const STRINGS = {
     menu: 'MENU', play: 'Scegli dove guidare', freeRide: 'GUIDA LIBERA', freeHint: 'Trapani aperta: i portali a scacchi fanno partire gare e prove',
     lungomare: 'Lungomare Dante Alighieri', centro: 'Centro storico', fardella: 'Via Fardella', rivalsLaps: '5 rivali · 2 giri', ghostLaps: '2 giri · fantasma del record',
     takedown: 'TAKEDOWN!', raceLost: 'GARA ANNULLATA', places: ['1° POSTO', '2° POSTO', '3° POSTO', '4° POSTO', '5° POSTO', '6° POSTO'] },
-  en: { help: 'WASD / arrows · Space handbrake · R reset · Shift boost · M sound', gyro: 'Enable tilt steering', gyroOn: 'Tilt steering on', gyroNo: 'Permission denied',
+  en: { help: 'WASD / arrows · Space handbrake · R reset · Shift boost · M sound', gyro: 'TILT STEERING', on: 'ON', off: 'OFF', gyroNo: 'Permission denied', resume: 'RESUME', restart: 'RESTART', exit: 'QUIT RACE', options: 'Options', boostMax: 'MAX',
     left: 'LEFT', right: 'RIGHT', gas: 'GAS', brake: 'BRAKE', handbrake: 'HANDBRAKE', map: 'Map: the arrow is your car, up is ahead', health: 'HEALTH', crash: 'WRECKED!', crashSub: 'NEW CAR INCOMING',
     timeTrial: 'TIME TRIAL', ttHint: 'Via Fardella loop: follow the orange line to the checkered gate', lap: 'LAP', record: 'RECORD', noRecord: 'no record yet',
     ttLost: 'TRIAL CANCELLED', finished: 'FINISH', newRecord: 'NEW RECORD!', medals: ['GOLD', 'SILVER', 'BRONZE'],

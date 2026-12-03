@@ -3,7 +3,7 @@ import initJolt from 'jolt-physics/wasm-compat';
 import { createJoltWorld } from './physics/jolt-world.js';
 import { buildCity, cullCity, type CityData } from './city';
 import { createCar } from './car';
-import { readInput, enableGyro } from './input';
+import { readInput, setGyro } from './input';
 import { t } from './i18n';
 import { createMinimap } from './minimap';
 import { createBackdrop } from './backdrop';
@@ -100,14 +100,24 @@ const saluteEl = document.getElementById('salute')!, hpEl = document.getElementB
 let dentVersion = 0, shownSegs = -1, lastHealth = 100, wasWrecked = false;
 const lastZones = [0, 0, 0, 0], fx = createCrashFx(scene);
 const audio = createAudio();
-const boostEl = document.getElementById('boost')!, bvEl = document.getElementById('bv')!, bfill = document.getElementById('bfill')!;
+const boostEl = document.getElementById('boost-btn')!, bvEl = document.getElementById('bv')!, bring = document.getElementById('bring')!;
 const speedEl = document.getElementById('speed')!, fpsEl = document.getElementById('fps')!, arcEl = document.getElementById('arc')!, tipEl = document.getElementById('tip')!;
 const ARC_MAX = 240; // km/h a fondo scala (punta dell'auto ~223)
-let last = performance.now(), fps = 60, simTime = 0, alpha = 1, paused = true;
+let last = performance.now(), fps = 60, simTime = 0, alpha = 1, paused = true, frames = 0, street = '';
 const lastCarPos = new THREE.Vector3();
-// Per le misure sul telefono: grafica usata e secondi dall'apertura della pagina al primo fotogramma.
-const backend = (renderer.backend as any).isWebGPUBackend ? 'WebGPU' : 'WebGL2';
-let startup = '';
+// Via in cui si trova l'auto (accanto agli fps): il segmento con nome più vicino entro 30 m, due volte al secondo.
+// ponytail: scansione di tutti i segmenti (pochi millesimi di ms); una griglia se le città crescono.
+const named = data.roads.filter((r) => r.name);
+function streetAt(x: number, z: number) {
+  let best = '', bd = 30 * 30;
+  for (const r of named) for (let i = 1; i < r.pts.length; i++) {
+    const [ax, az] = r.pts[i - 1], [bx, bz] = r.pts[i], dx = bx - ax, dz = bz - az;
+    const k = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+    const d = (ax + dx * k - x) ** 2 + (az + dz * k - z) ** 2;
+    if (d < bd) { bd = d; best = r.name; }
+  }
+  return best;
+}
 // Prima del primo fotogramma: camera già dietro l'auto e programmi grafici compilati, così la città non compare a pezzi
 // (il WebGL compila in parallelo e intanto salta gli oggetti non pronti).
 car.sync(1);
@@ -148,12 +158,14 @@ renderer.setAnimationLoop((now) => {
   wasWrecked = car.wrecked();
   lastHealth = car.health();
   const b = Math.round(car.boost());
-  bvEl.textContent = String(b); bfill.style.width = `${b}%`; boostEl.classList.toggle('on', car.boosting());
+  bring.style.strokeDashoffset = String(100 - b);
+  boostEl.classList.toggle('full', b >= 100 || car.fullBoost()); boostEl.classList.toggle('on', car.boosting());
+  bvEl.textContent = b >= 100 || car.fullBoost() ? `BOOST ${t.boostMax}` : 'BOOST';
   audio.update(car.speed(), readInput().gas, car.slip());
-  const on = Math.ceil(car.health() / 12.5);
+  const on = Math.ceil(car.health() / 10);
   if (on !== shownSegs) {
     shownSegs = on;
-    hpEl.textContent = `${on}/8`;
+    hpEl.textContent = `${on}/10`;
     segs.forEach((s, i) => s.classList.toggle('off', i >= on));
     saluteEl.classList.toggle('low', on > 0 && on <= 2);
   }
@@ -168,8 +180,8 @@ renderer.setAnimationLoop((now) => {
   const pct = Math.min(100, (kmh / ARC_MAX) * 100);
   arcEl.style.strokeDashoffset = String(100 - pct);
   tipEl.style.strokeDasharray = `0 ${Math.max(0, pct - 3)} 3 200`; // ultimi 3 punti dell'arco
-  startup ||= `${(performance.now() / 1000).toFixed(1)} s`;
-  fpsEl.textContent = `${Math.round(fps)} fps · ${backend} · ${startup}`;
+  if (frames++ % 30 === 0) street = streetAt(car.mesh.position.x, car.mesh.position.z);
+  fpsEl.textContent = street ? `${Math.round(fps)} fps · ${street}` : `${Math.round(fps)} fps`;
 });
 
 // Menu (ticket 25): all'avvio e dal pulsante MENU (o Esc) mette in pausa; un evento porta l'auto 40 m prima del suo
@@ -177,32 +189,43 @@ renderer.setAnimationLoop((now) => {
 const menu = document.getElementById('menu')!, list = document.getElementById('events')!;
 list.innerHTML = EVENTS.map((e, i) => `<button type="button" class="ev" data-ev="${i}"><span>${e.title}</span><b>${e.where}</b><small>${(e.route.length / 1000).toLocaleString(document.documentElement.lang, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} km · ${e.info}</small></button>`).join('')
   + `<button type="button" class="ev" data-ev="-1"><span>${t.freeRide}</span><b>Trapani</b><small>${t.freeHint}</small></button>`;
+// Opzioni a partita in corso: RIPRENDI; in un evento anche RICOMINCIA (di nuovo alla partenza) ed ESCI (evento chiuso,
+// si torna alla scelta). Il giroscopio sta qui e non a schermo, così in alto al centro c'è posto per la classifica.
+let current = -1, started = false; // evento scelto (-1 = guida libera); partita iniziata
 function openMenu(on: boolean) {
   paused = on; menu.hidden = !on;
-  if (on) list.querySelector<HTMLButtonElement>('button')!.focus();
+  menu.classList.toggle('ingame', started); menu.classList.toggle('racing', started && current >= 0);
+  if (on) menu.querySelector<HTMLButtonElement>(started ? '#opt-resume' : '#events button')!.focus();
 }
-list.addEventListener('click', (e) => {
-  const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-ev]');
-  if (!b) return;
-  const i = Number(b.dataset.ev);
+function play(i: number) {
+  current = i; started = true;
   if (i >= 0) {
     for (const { ev } of EVENTS) ev.stop();
     const [p, d] = pointAt(EVENTS[i].route, -40);
     car.place(p[0], p[1], Math.atan2(d[0], d[1]));
   }
   openMenu(false);
+}
+list.addEventListener('click', (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-ev]');
+  if (b) play(Number(b.dataset.ev));
+});
+document.getElementById('opt-resume')!.addEventListener('click', () => openMenu(false));
+document.getElementById('opt-restart')!.addEventListener('click', () => play(current));
+document.getElementById('opt-exit')!.addEventListener('click', () => { for (const { ev } of EVENTS) ev.stop(); current = -1; started = false; openMenu(true); });
+const gyroBtn = document.getElementById('opt-gyro') as HTMLButtonElement;
+let gyroOn = false;
+const showGyro = (msg?: string) => (gyroBtn.textContent = `${t.gyro}: ${msg ?? (gyroOn ? t.on : t.off)}`);
+showGyro();
+gyroBtn.addEventListener('click', async () => {
+  const ok = await setGyro(!gyroOn);
+  if (ok) gyroOn = !gyroOn;
+  showGyro(ok ? undefined : t.gyroNo);
 });
 document.getElementById('menu-btn')!.addEventListener('click', () => openMenu(true));
 addEventListener('keydown', (e) => { if (e.code === 'Escape') openMenu(!paused); });
 openMenu(true);
 
-document.getElementById('gyro')?.addEventListener('click', async (e) => {
-  const btn = e.currentTarget as HTMLButtonElement;
-  btn.textContent = (await enableGyro()) ? t.gyroOn : t.gyroNo;
-  btn.disabled = true;
-  // L'esito resta 1,5 s, poi il pulsante esce di scena: in gara lo schermo resta libero.
-  setTimeout(() => { btn.classList.add('out'); btn.addEventListener('transitionend', () => btn.remove(), { once: true }); }, 1500);
-});
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');
 

@@ -50,23 +50,17 @@
       #salute { position: absolute; top: max(12px, env(safe-area-inset-top)); right: max(16px, env(safe-area-inset-right)); text-align: right; font-size: 13px; letter-spacing: 0.12em; }
       #hp { font-variant-numeric: tabular-nums; }
       #salute .bar { display: flex; justify-content: flex-end; gap: 3px; margin-top: 5px; transform: skewX(-15deg); filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.6)); }
-      #salute .bar i { width: 18px; height: 9px; background: var(--ink); transition: background-color 200ms var(--ease); }
+      #salute .bar i { width: 15px; height: 9px; background: var(--ink); transition: background-color 200ms var(--ease); }
       #salute .bar i.off { background: var(--track); }
       #salute.low .bar i:not(.off) { animation: low 0.7s steps(2, jump-none) infinite; }
       @keyframes low { 50% { opacity: 0.35; } }
       /* Schianto: l'unico momento in cui il centro alto parla, mentre non si guida. */
-      /* Boost: in alto al centro, etichetta col numero e barra sottile inclinata nel colore città su traccia. */
-      #boost { position: absolute; top: max(12px, env(safe-area-inset-top)); left: 50%; translate: -50% 0; width: clamp(160px, 18vw, 240px); text-align: center; font-size: 13px; letter-spacing: 0.12em; }
-      #boost .bar { height: 8px; margin-top: 4px; background: var(--track); transform: skewX(-15deg); overflow: hidden; filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.6)); }
-      #boost .fill { height: 100%; width: 0; background: var(--citta); }
-      #boost.on .bar { outline: 2px solid var(--ink); outline-offset: 1px; } /* in uso: bordo bianco, non solo colore */
-      #bv { font-variant-numeric: tabular-nums; }
-      /* Prova a tempo: in alto a sinistra sotto fps, giro e tempo grandi a cifre ferme. */
-      #tt { margin-top: 10px; display: grid; gap: 2px; justify-items: start; }
+      /* Gara e prova a tempo: in alto al centro (posizione, giro, tempo grandi a cifre ferme). */
+      #tt { position: absolute; top: max(12px, env(safe-area-inset-top)); left: 50%; translate: -50% 0; display: grid; gap: 2px; justify-items: center; text-align: center; }
       #tt span { font-size: 13px; letter-spacing: 0.12em; }
       #tt b { font-size: 34px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
-      #tt small { font-size: 12px; font-weight: 500; font-style: normal; opacity: 0.85; max-width: 34ch; font-variant-numeric: tabular-nums; }
-      .banner { position: absolute; top: 18%; left: 50%; translate: -50% 0; font-size: clamp(34px, 6vw, 64px); font-weight: 800; letter-spacing: 0.02em; opacity: 0; scale: 1.15;
+      #tt small { font-size: 12px; font-weight: 500; font-style: normal; opacity: 0.85; max-width: 40ch; font-variant-numeric: tabular-nums; }
+      .banner { position: absolute; top: 30%; left: 50%; translate: -50% 0; font-size: clamp(34px, 6vw, 64px); font-weight: 800; letter-spacing: 0.02em; opacity: 0; scale: 1.15;
         transition: opacity 200ms var(--ease), scale 400ms var(--ease); white-space: nowrap; }
       .banner.on { opacity: 1; scale: 1; }
       .banner small { display: block; text-align: center; font-size: 0.3em; letter-spacing: 0.14em; font-weight: 600; opacity: 0.9; }
@@ -78,8 +72,7 @@
         .touch { display: flex; position: absolute; bottom: 44px; gap: 14px; pointer-events: auto; }
         #help { display: none; }
         #minimap { bottom: calc(44px + 92px + 14px); width: clamp(96px, 24vh, 150px); }
-        #boost { top: calc(max(12px, env(safe-area-inset-top)) + 52px); }
-        .hud #boost-btn { display: grid; position: absolute; right: max(16px, env(safe-area-inset-right)); bottom: calc(44px + 128px + 14px); pointer-events: auto; }
+        .hud #boost-btn { right: max(16px, env(safe-area-inset-right)); bottom: calc(44px + 128px + 22px); }
       }
       #pad-l { left: max(16px, env(safe-area-inset-left)); }
       #pad-r { right: max(16px, env(safe-area-inset-right)); align-items: flex-end; }
@@ -98,14 +91,23 @@
       .btn.pedal:active { transform: perspective(300px) rotateX(16deg); background-color: var(--pad-pressed); }
       .btn.brake { width: 88px; height: 96px; }
       .btn.gas { width: 70px; height: 128px; border-color: var(--citta); font-size: 13px; }
-      #boost-btn { display: none; }
+      /* Boost: pulsante tondo con la carica come anello attorno (forma, non solo colore); a carica piena il pulsante
+         si riempie del colore città e dice MAX: partito da lì spinge più forte. Su desktop è solo indicatore (Shift). */
+      #boost-btn { position: absolute; right: max(16px, env(safe-area-inset-right)); bottom: calc(max(8px, env(safe-area-inset-bottom)) + 24px); pointer-events: auto; }
+      #boost-btn .ring { position: absolute; inset: -8px; width: calc(100% + 16px); height: calc(100% + 16px); rotate: -90deg; fill: none; stroke-width: 6; overflow: visible; }
+      #boost-btn .ring circle { stroke: var(--track); }
+      #boost-btn .ring #bring { stroke: var(--citta); stroke-dasharray: 100; stroke-dashoffset: 100; }
+      #boost-btn.full { background: var(--citta); border-color: var(--ink); }
+      #boost-btn.on { outline: 2px solid var(--ink); outline-offset: 10px; }
+      /* Freno a mano: la leva tra i sedili di un'utilitaria anni '80, impugnatura nera e pulsante in punta; premuta si alza. */
+      .btn.hand { border-radius: 16px; width: 84px; }
+      .btn.hand svg { width: 52px; height: 40px; stroke: none; overflow: visible; }
+      .lever { transform-box: view-box; transform-origin: 8px 34px; rotate: -8deg; transition: rotate 140ms var(--ease); }
+      .btn.hand:active { transform: none; }
+      .btn.hand:active .lever { rotate: -38deg; }
       .btn.gas:active { background-color: color-mix(in srgb, var(--citta) 45%, transparent); }
-      #gyro { position: absolute; top: max(12px, env(safe-area-inset-top)); bottom: auto; height: 44px; align-items: center; left: 50%; translate: -50% 0; padding: 0 18px;
-        border-radius: 999px; background: var(--pad); border: 2px solid var(--pad-edge); color: var(--ink); font: inherit; font-size: 13px; letter-spacing: 0.06em; pointer-events: auto; }
-      #gyro:disabled { opacity: 0.8; }
-      #gyro.out { opacity: 0; translate: -50% -8px; transition: opacity 240ms var(--ease), translate 240ms var(--ease); }
-      @media (prefers-reduced-motion: reduce) { .btn, #gyro.out { transition-duration: 1ms; } } /* 1ms: transitionend scatta comunque */
-      .btn:focus-visible, #gyro:focus-visible, #osm a:focus-visible { outline: 3px solid var(--citta); outline-offset: 3px; }
+      @media (prefers-reduced-motion: reduce) { .btn, .lever { transition-duration: 1ms; } }
+      .btn:focus-visible, #osm a:focus-visible { outline: 3px solid var(--citta); outline-offset: 3px; }
 
       /* Menu (ticket 25): sopra la città ferma, velo che scurisce a sinistra dove sta il testo. Eventi come schede da
          toccare (stesso velo e bordo dei comandi); il colore città solo sulla tacca accanto a TRAPANI. */
@@ -127,6 +129,15 @@
       .ev small { font-size: 12px; font-weight: 500; font-style: normal; opacity: 0.85; }
       .ev:hover { background-color: rgb(255 255 255 / 0.12); }
       .ev:active { transform: scale(0.97); background-color: rgb(255 255 255 / 0.22); }
+      /* Opzioni del menu: pillole come il pulsante MENU; RIPRENDI/RICOMINCIA/ESCI solo a partita in corso. */
+      #ingame, #options { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+      #menu:not(.ingame) #ingame, #menu:not(.racing) #opt-restart, #menu:not(.racing) #opt-exit { display: none; }
+      #options span { font-size: 12px; letter-spacing: 0.12em; opacity: 0.85; }
+      @media (pointer: fine) { #options { display: none; } } /* il giroscopio c'è solo sui telefoni */
+      .opt { height: 44px; padding: 0 18px; border-radius: 999px; background: var(--pad); border: 2px solid var(--pad-edge); color: var(--ink); font: inherit; font-size: 13px; letter-spacing: 0.08em; cursor: pointer; }
+      #opt-resume { border-color: var(--citta); }
+      .opt:active { background-color: rgb(255 255 255 / 0.22); }
+      .opt:focus-visible { outline: 3px solid var(--citta); outline-offset: 3px; }
       #menu-btn { pointer-events: auto; height: 36px; padding: 0 14px; border-radius: 999px; background: var(--pad); border: 2px solid var(--pad-edge);
         color: var(--ink); font: inherit; font-size: 13px; letter-spacing: 0.1em; }
       @media (pointer: coarse) { #menu-btn { height: 44px; } }
@@ -139,25 +150,23 @@
     <div class="hud shadow">
       <div id="meta"><button id="menu-btn" type="button" data-i18n="menu"></button><span id="fps">– fps</span><span id="help" data-i18n="help"></span></div>
       <div id="tt"></div>
-      <div id="boost"><span>BOOST <span id="bv">0</span></span><div class="bar" aria-hidden="true"><div class="fill" id="bfill"></div></div></div>
       <div id="speedo">
         <svg viewBox="0 0 200 112" aria-hidden="true"><path class="track" d="M20 104 A80 80 0 0 1 180 104" /><path id="arc" pathLength="100" d="M20 104 A80 80 0 0 1 180 104" /><path id="tip" pathLength="100" d="M20 104 A80 80 0 0 1 180 104" /></svg>
         <span id="speed">0</span><small>KM/H</small>
       </div>
-      <div id="salute"><span data-i18n="health"></span> <span id="hp">8/8</span><div class="bar" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
+      <div id="salute"><span data-i18n="health"></span> <span id="hp">10/10</span><div class="bar" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
       <p id="result" class="banner" role="status" aria-live="polite"></p>
       <p id="crash" class="banner" role="status" aria-live="assertive"><span data-i18n="crash"></span><small data-i18n="crashSub"></small></p>
       <canvas id="minimap" role="img" data-i18n-label="map"></canvas>
       <p id="osm">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors · <a href="https://doi.org/10.13127/tinitaly/1.1" target="_blank" rel="noopener">TINITALY/1.1 INGV</a> CC BY 4.0</p>
 
-      <button id="gyro" class="touch" type="button" data-i18n="gyro"></button>
       <div id="pad-l" class="touch">
         <button class="btn" type="button" data-ctl="left"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" /></svg><span data-i18n="left"></span></button>
         <button class="btn" type="button" data-ctl="right"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" /></svg><span data-i18n="right"></span></button>
       </div>
-      <button id="boost-btn" class="btn" type="button" data-ctl="boost"><svg viewBox="0 0 24 24"><path d="M5 17l7-6 7 6M5 11l7-6 7 6" /></svg><span>BOOST</span></button>
+      <button id="boost-btn" class="btn" type="button" data-ctl="boost"><svg class="ring" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="47" /><circle id="bring" cx="50" cy="50" r="47" pathLength="100" /></svg><svg viewBox="0 0 24 24"><path d="M5 17l7-6 7 6M5 11l7-6 7 6" /></svg><span id="bv">BOOST</span></button>
       <div id="pad-r" class="touch">
-        <button class="btn" type="button" data-ctl="handbrake"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" /><path d="M10 16V8h3a2.5 2.5 0 010 5h-3" /></svg><span data-i18n="handbrake"></span></button>
+        <button class="btn hand" type="button" data-ctl="handbrake"><svg viewBox="0 0 52 40" aria-hidden="true"><rect x="2" y="31" width="14" height="7" rx="2" fill="rgb(255 255 255 / 0.35)" /><g class="lever"><rect x="6" y="31" width="38" height="5" rx="2.5" fill="#c9ccd1" /><rect x="24" y="29.5" width="22" height="8" rx="4" fill="#16171a" stroke="#ffffff" stroke-width="1.2" /><circle cx="47.5" cy="33.5" r="2.6" fill="#ffffff" /><circle cx="8" cy="33.5" r="2.4" fill="#16171a" /></g></svg><span data-i18n="handbrake"></span></button>
         <button class="btn pedal brake" type="button" data-ctl="brake"><svg viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6" /></svg><span data-i18n="brake"></span></button>
         <button class="btn pedal gas" type="button" data-ctl="gas"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6" /></svg><span data-i18n="gas"></span></button>
       </div>
@@ -167,7 +176,9 @@
         <h1>INZAIAMO</h1>
         <p class="city">TRAPANI</p>
         <p class="sub" data-i18n="play"></p>
+        <div id="ingame"><button type="button" class="opt" id="opt-resume" data-i18n="resume"></button><button type="button" class="opt" id="opt-restart" data-i18n="restart"></button><button type="button" class="opt" id="opt-exit" data-i18n="exit"></button></div>
         <div id="events"></div>
+        <div id="options"><span data-i18n="options"></span><button type="button" class="opt" id="opt-gyro"></button></div>
       </div>
     </div>
     <script type="module" src="/src/main.ts"></script>
