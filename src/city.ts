@@ -9,6 +9,7 @@ import { flatTerrain, hazeMaterial, type Terrain } from './terrain';
 import { bakeCar } from './carModel';
 import { encodeSalita, decodeSalita } from './salita';
 import { detailMaterial } from './ground';
+import { addLandmarks } from './landmarks';
 import { positionWorld, time, mx_noise_vec3, vec3, normalize, transformNormalToView } from 'three/tsl';
 
 type Pt = [number, number];
@@ -167,12 +168,12 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
   // Edifici: ExtrudeGeometry triangola anche il tetto; il colore per-edificio sta nei vertici.
   const parts: THREE.BufferGeometry[] = [];
   const c = new THREE.Color();
-  const tanks: [number, number, number, number][] = [], merlons: THREE.BufferGeometry[] = [];
+  const tanks: [number, number, number, number][] = [], hidden = new Set<THREE.BufferGeometry>();
   data.buildings.forEach((b, i) => {
     if (b.pts.length < 3) return;
     const cx = b.pts.reduce((s, p) => s + p[0], 0) / b.pts.length, cz = b.pts.reduce((s, p) => s + p[1], 0) / b.pts.length;
     const ligny = Math.hypot(cx - LIGNY[0], cz - LIGNY[1]) < 30;
-    if (ligny) { b = { ...b, h: 15 }; merlons.push(battlements(b.pts, b.h)); }
+    if (ligny) b = { ...b, h: 15 }; // si disegna il modello di landmarks.ts; resta la collisione
     // Sul pendio: base sotto il punto più basso del lotto, e il palazzo si allunga verso valle (piano in più a valle).
     const hs = b.pts.map(([x, z]) => terrain.H(x, z)), lo = Math.min(...hs), hi = Math.max(...hs);
     const y0 = hi > 0 ? lo - 0.5 : 0, depth = b.h + (hi > 0 ? hi - lo + 0.5 : 0);
@@ -189,15 +190,18 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
     // Erice: seme ≥ 2 = borgo medievale nello shader (conci di pietra, porte al piano terra, niente balconi).
     tagBuilding(g, c.set(ligny ? '#cdb084' : pal[Math.floor(r * 7919) % pal.length]), depth, ligny ? -1 : pal === FACADES_ERICE ? 2 + r * 0.99 : r);
     parts.push(g);
+    if (ligny) hidden.add(g);
   });
-  const bGeo = mergeGeometries(parts)!;
+  const bGeo = mergeGeometries(parts)!; // collisioni: tutti gli edifici, nello stesso ordine di sempre (determinismo)
+  const shown = hidden.size ? mergeGeometries(parts.filter((g) => !hidden.has(g)))! : bGeo;
   const tankGeo = new THREE.CylinderGeometry(0.62, 0.62, 1.3, 10).translate(0, 0.95, 0).toNonIndexed();
   const legs = new THREE.BoxGeometry(1.1, 0.3, 1.1).translate(0, 0.15, 0).toNonIndexed();
   const TANKS = ['#e8e4da', '#cfd6dc', '#d9cdb3', '#9aa4ad'];
   scene.add(instances(mergeGeometries([tankGeo, legs])!, new THREE.MeshStandardMaterial({ roughness: 0.5 }), tanks, (i) => TANKS[tanks[i][2] % TANKS.length]));
-  scene.add(landmarks(merlons));
+  scene.add(landmarks());
   parts.forEach((g) => g.dispose());
-  scene.add(split(bGeo, facadeMaterial(), Infinity, true)); // la sagoma della città resta visibile fino alla foschia
+  scene.add(split(shown, facadeMaterial(), Infinity, true));
+  addLandmarks(scene); // la sagoma della città resta visibile fino alla foschia
 
   // Collisioni edifici: una sola mesh statica con la stessa geometria che si vede.
   const v = bGeo.getAttribute('position').array as Float32Array;
@@ -327,7 +331,7 @@ export function cullCity(p: THREE.Vector3) {
   for (const k of cells) k.o.visible = k.c.distanceTo(p) < k.near + CELL * 0.71;
 }
 
-// Monumenti del porto: Torre di Ligny (edificio OSM rialzato e merlato) e il Castello della Colombaia sul suo isolotto
+// Monumenti del porto: la Torre di Ligny è un modello (landmarks.ts); qui il Castello della Colombaia sul suo isolotto
 // (in OSM è una relazione, non un edificio: torre ottagonale sopra il bastione, forme semplici dalle foto).
 const LIGNY: Pt = [-2461, -36], COLOMBAIA: Pt = [-2551, 862];
 
@@ -341,13 +345,13 @@ function battlements(pts: Pt[], h: number) {
   return mergeGeometries(out)!;
 }
 
-function landmarks(extra: THREE.BufferGeometry[]) {
+function landmarks() {
   const [x, z] = COLOMBAIA;
   const fort = new THREE.CylinderGeometry(24, 26, 8, 8).translate(x, 4, z).toNonIndexed();
   const tower = new THREE.CylinderGeometry(6.5, 7.2, 24, 8).rotateY(Math.PI / 8).translate(x + 4, 8 + 12, z - 2).toNonIndexed();
   const ring: Pt[] = Array.from({ length: 8 }, (_, i) => [x + 4 + Math.cos(i * Math.PI / 4) * 6.3, z - 2 + Math.sin(i * Math.PI / 4) * 6.3]);
   const ringFort: Pt[] = Array.from({ length: 8 }, (_, i) => [x + Math.cos(i * Math.PI / 4 + Math.PI / 8) * 23.5, z + Math.sin(i * Math.PI / 4 + Math.PI / 8) * 23.5]);
-  const geo = mergeGeometries([fort, tower, battlements(ring, 32), battlements(ringFort, 8), ...extra])!;
+  const geo = mergeGeometries([fort, tower, battlements(ring, 32), battlements(ringFort, 8)])!;
   const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: '#cdb084', roughness: 0.95, flatShading: true }));
   m.castShadow = m.receiveShadow = true;
   return m;
