@@ -1,4 +1,5 @@
-// Dettagli stradali da OSM: superficie degli incroci, marciapiedi con cordolo, mezzeria tratteggiata, strisce pedonali.
+// Dettagli stradali da OSM: superficie degli incroci, marciapiedi con cordolo, mezzeria tratteggiata, strisce pedonali,
+// e dove mettere l'arredo (lampioni sui marciapiedi, auto parcheggiate lungo le strade di quartiere).
 // Ogni strada viene spezzata agli incroci e accorciata di un raggio libero: lì finiscono marciapiedi e mezzeria,
 // e l'incrocio diventa un poligono a sé (guscio convesso delle bocche), con il cordolo sugli angoli.
 import * as THREE from 'three/webgpu';
@@ -36,6 +37,8 @@ export function streetDetails(roads: Road[]) {
 
   const onRoad = ribbonTest(roads);
   const B = builder();
+  // Arredo: [x, z, rotazione attorno a y]. Lampione: braccio (+x locale) verso la strada. Auto: muso (+z locale) lungo la strada.
+  const lamps: [number, number, number][] = [], parked: [number, number, number][] = [];
   const ends = new Map<string, { p: Pt; d: Pt; src: number }[]>(); // per incrocio: gli angoli delle bocche, con la direzione verso il centro
   let src = 0;
 
@@ -75,6 +78,15 @@ export function streetDetails(roads: Road[]) {
         const m: Pt = [(t[i][0] + t[i + 1][0]) / 2, (t[i][1] + t[i + 1][1]) / 2];
         const nm: Pt = [(ns[i][0] + ns[i + 1][0]) / 2, (ns[i][1] + ns[i + 1][1]) / 2];
         if (onRoad(off(m, nm, s * (hw + SIDE / 2)), e.id)) { flush(); continue; }
+        if ((i + (s > 0 ? 0 : 2)) % 4 === 0) { // un lampione ogni 40 m per lato, sfalsati
+          const [x, z] = off(m, nm, s * (hw + SIDE - 0.45));
+          lamps.push([x, z, Math.atan2(s * nm[1], -s * nm[0])]);
+        }
+        // Auto in sosta sulle strade di quartiere, circa una piazzola su due (pseudo-casuale fisso).
+        if (e.w === 7 && ((e.id * 7919 + i * 104729 + (s > 0 ? 1 : 0) * 15485863) >>> 0) % 100 < 45) {
+          const [x, z] = off(m, nm, s * (hw - 1.15)), dx = t[i + 1][0] - t[i][0], dz = t[i + 1][1] - t[i][1];
+          parked.push([x, z, Math.atan2(dx, dz) + (s > 0 ? 0 : Math.PI)]);
+        }
         if (!run.length) run.push(t[i]);
         run.push(t[i + 1]);
       }
@@ -121,7 +133,7 @@ export function streetDetails(roads: Road[]) {
   solid.set(B.solid);
   for (let i = 0; i < B.solid.length; i += 9)
     solid.set([...B.solid.slice(i, i + 3), ...B.solid.slice(i + 6, i + 9), ...B.solid.slice(i + 3, i + 6)], B.solid.length + i);
-  return { geometry: geo, solid };
+  return { geometry: geo, solid, lamps, parked };
 }
 
 // Curva quadratica da a a b con controllo nell'incrocio delle due linee dei cordoli; dritta se non si incontrano davanti.

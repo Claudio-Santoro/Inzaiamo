@@ -86,6 +86,28 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any) {
   scene.add(streets);
   world.createStaticMeshQueued({ key: 'marciapiedi', positions: details.solid, indices: Uint32Array.from({ length: details.solid.length / 3 }, (_, i) => i), x: 0, y: 0, z: 0 });
 
+  // Arredo: lampioni e auto in sosta, una InstancedMesh ciascuno; contro entrambi ci si schianta.
+  // ponytail: auto in sosta statiche (sono muri), dinamiche quando ci saranno i danni (ticket 05).
+  const yq = (a: number) => ({ x: 0, y: Math.sin(a / 2), z: 0, w: Math.cos(a / 2) });
+  const lampGeo = mergeGeometries([
+    new THREE.CylinderGeometry(0.07, 0.1, 7, 5).translate(0, 3.5, 0).toNonIndexed(),
+    new THREE.BoxGeometry(1.6, 0.08, 0.08).translate(0.75, 6.9, 0).toNonIndexed(),
+    new THREE.BoxGeometry(0.5, 0.12, 0.25).translate(1.4, 6.85, 0).toNonIndexed(),
+  ])!;
+  scene.add(instances(lampGeo, new THREE.MeshStandardMaterial({ color: '#3d4245', roughness: 0.6, metalness: 0.5 }), details.lamps));
+  const carGeo = mergeGeometries([
+    new THREE.BoxGeometry(1.75, 0.7, 4.1).translate(0, 0.55, 0).toNonIndexed(),
+    new THREE.BoxGeometry(1.55, 0.55, 2.1).translate(0, 1.17, -0.25).toNonIndexed(),
+  ])!;
+  const PARKED = ['#d9d6cf', '#8c9196', '#2c3036', '#6d2a2a', '#2f4a63', '#b9b4a6', '#54606b', '#f0eee8'];
+  const cars = instances(carGeo, new THREE.MeshStandardMaterial({ roughness: 0.4, metalness: 0.3 }), details.parked, (i) => PARKED[(i * 37) % PARKED.length]);
+  cars.traverse((o) => (o.castShadow = true));
+  scene.add(cars);
+  world.createStaticCompound([
+    ...details.lamps.map(([x, z]) => ({ x, y: 3.5, z, hx: 0.12, hy: 3.5, hz: 0.12 })),
+    ...details.parked.map(([x, z, a]) => ({ x, y: 0.75, z, hx: 0.88, hy: 0.7, hz: 2.05, rotation: yq(a) })),
+  ]);
+
   // Edifici: ExtrudeGeometry triangola anche il tetto; il colore per-edificio sta nei vertici.
   const parts: THREE.BufferGeometry[] = [];
   const c = new THREE.Color();
@@ -166,4 +188,31 @@ function inPoly([x, z]: Pt, poly: Pt[]) {
     if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) c = !c;
   }
   return c;
+}
+
+// Arredo a celle di CELL metri, una InstancedMesh per cella: si disegnano solo le celle vicine (near) e nel campo
+// visivo (frustum culling di three, anche per le ombre). Su tutta Trapani sono migliaia di oggetti.
+const CELL = 250, NEAR = 350;
+const cells: THREE.InstancedMesh[] = [];
+function instances(geo: THREE.BufferGeometry, mat: THREE.Material, at: [number, number, number][], color?: (i: number) => string) {
+  const group = new THREE.Group(), byCell = new Map<string, number[]>();
+  at.forEach(([x, z], i) => { const k = `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`; byCell.set(k, [...(byCell.get(k) ?? []), i]); });
+  const m = new THREE.Matrix4(), c = new THREE.Color();
+  for (const list of byCell.values()) {
+    const mesh = new THREE.InstancedMesh(geo, mat, list.length);
+    list.forEach((i, j) => {
+      const [x, z, a] = at[i];
+      mesh.setMatrixAt(j, m.makeRotationY(a).setPosition(x, 0, z));
+      if (color) mesh.setColorAt(j, c.set(color(i)));
+    });
+    mesh.computeBoundingSphere();
+    mesh.receiveShadow = true;
+    group.add(mesh); cells.push(mesh);
+  }
+  return group;
+}
+
+/** Ogni frame: accende solo le celle d'arredo entro NEAR metri dalla camera. */
+export function cullCity(p: THREE.Vector3) {
+  for (const m of cells) m.visible = m.boundingSphere!.center.distanceTo(p) < NEAR + CELL * 0.71;
 }

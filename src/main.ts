@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import initJolt from 'jolt-physics/wasm-compat';
 import { createJoltWorld } from './physics/jolt-world.js';
-import { buildCity, type CityData } from './city';
+import { buildCity, cullCity, type CityData } from './city';
 import { createCar } from './car';
 import { readInput, enableGyro } from './input';
 import { t } from './i18n';
@@ -46,6 +46,7 @@ function chase(dt: number) {
   camera.fov = THREE.MathUtils.lerp(camera.fov, 62 + Math.min(Math.abs(car.speed()), 60) * 0.35, 1 - Math.exp(-dt * 3));
   camera.updateProjectionMatrix();
   sky.follow(car.mesh.position);
+  cullCity(camera.position);
 }
 
 const speedEl = document.getElementById('speed')!, fpsEl = document.getElementById('fps')!, arcEl = document.getElementById('arc')!, tipEl = document.getElementById('tip')!;
