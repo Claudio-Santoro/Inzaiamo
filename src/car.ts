@@ -47,7 +47,10 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
   const HIT = 2, PER_MS = 3.5, WRECK = 150; // muro a 55 km/h: circa metà salute; a 100 km/h: distrutta
   let health = 100, wreck = 0, lvx = 0, lvz = 0;
   const zones = [0, 0, 0, 0]; // ammaccature 0-1: muso, coda, fianco destro (+x), fianco sinistro
-  let dented = 0; // contatore: cambia quando le ammaccature cambiano (la grafica rideforma solo allora)
+  let dented = 0;
+  // Boost alla Burnout: si carica derapando (scivolata laterale > 4 m/s sopra 36 km/h), si usa tenendo premuto:
+  // spinta di 10 m/s² in avanti fino al 118% della velocità massima, consuma 30 punti al secondo.
+  let boost = 0, boosting = false; // contatore: cambia quando le ammaccature cambiano (la grafica rideforma solo allora)
   const safe: { x: number; z: number; yaw: number }[] = [];
   const bi = world.bodyInterface, id = car.bodyId, sv = new Jolt.Vec3(0, 0, 0);
   let driftSpeed = 0; // velocità da mantenere durante la derapata (0 = non in derapata)
@@ -85,7 +88,7 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
   scene.add(mesh, ...wheels);
   [mesh, ...wheels].forEach((o) => o.traverse((c) => (c.castShadow = true)));
 
-  return {
+  const api = {
     mesh,
     speed: () => car.fwdSpeed as number,
     /** Un passo di fisica (dentro world.step). */
@@ -121,6 +124,18 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
       }
       car.update(h, { throttle: input.gas, brake: input.brake, steer: input.steer, handbrake: input.handbrake }, env);
       assist(input, h);
+      const fv = car.fwdSpeed as number;
+      if (!wreck && !wet && Math.abs(fv) > 10 && api.slip() > 4) boost = Math.min(100, boost + 25 * h);
+      boosting = !!input.boost && boost > 0 && !wreck && !wet && !car.airborne && fv > -1;
+      if (boosting) {
+        boost = Math.max(0, boost - 30 * h);
+        if (fv < TUNE.topSpeed * 1.18) {
+          const q = car.body.GetRotation(), qx = q.GetX(), qy = q.GetY(), qz = q.GetZ(), qw = q.GetW(), lv = bi.GetLinearVelocity(id);
+          const fx = 2 * (qx * qz + qw * qy), fz = 1 - 2 * (qx * qx + qy * qy), fl = Math.hypot(fx, fz) || 1;
+          sv.Set(lv.GetX() + (fx / fl) * 10 * h, lv.GetY(), lv.GetZ() + (fz / fl) * 10 * h);
+          bi.SetLinearVelocity(id, sv);
+        }
+      }
       const after = car.body.GetLinearVelocity(); lvx = after.GetX(); lvz = after.GetZ();
     },
     /** Posa fisica (non interpolata), da leggere dentro il passo fisso. */
@@ -135,10 +150,13 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
       return Math.abs((v.GetX() * fz - v.GetZ() * fx) / fl);
     },
     health: () => health,
+    boost: () => boost,
+    boosting: () => boosting,
     wrecked: () => wreck > 0,
     /** Ammaccature per zona (muso, coda, destra, sinistra) e un contatore che cambia a ogni nuovo danno. */
     damage: () => ({ zones, version: dented }),
     /** Ogni frame: posa interpolata tra gli ultimi due passi (alpha da world.step). */
     sync(alpha: number) { car.applyPoseTo(mesh, wheels, alpha); },
   };
+  return api;
 }

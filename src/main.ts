@@ -66,6 +66,7 @@ function chase(dt: number) {
 const saluteEl = document.getElementById('salute')!, hpEl = document.getElementById('hp')!, segs = [...saluteEl.querySelectorAll('i')], crashEl = document.getElementById('crash')!;
 let dentVersion = 0, shownSegs = -1, lastHealth = 100;
 const audio = createAudio();
+const boostEl = document.getElementById('boost')!, bvEl = document.getElementById('bv')!, bfill = document.getElementById('bfill')!;
 const speedEl = document.getElementById('speed')!, fpsEl = document.getElementById('fps')!, arcEl = document.getElementById('arc')!, tipEl = document.getElementById('tip')!;
 const ARC_MAX = 240; // km/h a fondo scala (punta dell'auto ~223)
 let last = performance.now(), fps = 60, simTime = 0;
@@ -94,6 +95,8 @@ renderer.setAnimationLoop((now) => {
     if (car.health() < lastHealth) audio.crash(Math.min(1, (lastHealth - car.health()) / 50));
   }
   lastHealth = car.health();
+  const b = Math.round(car.boost());
+  bvEl.textContent = String(b); bfill.style.width = `${b}%`; boostEl.classList.toggle('on', car.boosting());
   audio.update(car.speed(), readInput().gas, car.slip());
   const on = Math.ceil(car.health() / 12.5);
   if (on !== shownSegs) {

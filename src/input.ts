@@ -1,12 +1,12 @@
 // Tutti i comandi (tastiera, gamepad, touch, giroscopio) diventano un unico Input, letto a ogni tick di fisica.
-export type Input = { gas: number; brake: number; steer: number; handbrake: boolean; reset: boolean };
+export type Input = { gas: number; brake: number; steer: number; handbrake: boolean; reset: boolean; boost?: boolean };
 
 const keys = new Set<string>();
 addEventListener('keydown', (e) => keys.add(e.code));
 addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
 
-// Touch: ogni pulsante con data-ctl="gas|brake|left|right|handbrake" è premuto finché il dito resta giù.
+// Touch: ogni pulsante con data-ctl="gas|brake|left|right|handbrake|boost" è premuto finché il dito resta giù.
 const touch = new Set<string>();
 for (const el of document.querySelectorAll<HTMLElement>('[data-ctl]')) {
   const ctl = el.dataset.ctl!;
@@ -50,5 +50,6 @@ export function readInput(): Input {
     steer: Math.max(-1, Math.min(1, steer)),
     handbrake: !!(key('Space') || touch.has('handbrake') || pad?.buttons[0]?.pressed),
     reset: !!(key('KeyR') || pad?.buttons[3]?.pressed),
+    boost: !!(key('ShiftLeft', 'ShiftRight') || touch.has('boost') || pad?.buttons[5]?.pressed), // RB
   };
 }
