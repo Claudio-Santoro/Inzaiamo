@@ -31,6 +31,7 @@ La spec della **v1 giocabile** di Inzaiamo (takedown stile Burnout in città ita
 - [Generatori di città](issues/10-confronto-generatori-citta.md): resta `city.ts` (15k triangoli, 3 draw call, 29 KB); OSM2World pesa 80 volte tanto e non fa né tetti (mancano i dati) né incroci; Blosm free non aggiunge niente. Da OSM2World si prendono gli alberi (filare di Via Fardella) come InstancedMesh. Prototipo sul branch `wayfinder/10-generatori-citta`.
 - [Marciapiedi fisici](issues/12-marciapiedi-fisici.md): il rollio di 61° sul cordolo veniva dalla sfera di contatto delle ruote del kit; con il tester a raggio (impostato in `car.ts`, kit invariato) 4-6°, guida sul piano identica. Marciapiedi ora solidi, determinismo confermato.
 - [Dati e licenze per il realismo](issues/13-dati-e-licenze.md): LiDAR MASE 2 m (DTM e DSM, **CC BY 4.0**) copre Trapani e Casa Santa, non Erice né la SP31 → altezze degli edifici dall'nDSM in città, TINITALY sul monte; ESA WorldCover (CC BY 4.0) e Sentinel-2 per il territorio; scartati il mosaico EOX (NC) e le ortofoto SITR (©AGEA). 33 GeoTIFF (11 tessere × DTM, DSM First, DSM Last) scaricati via API in `~/dati/lidar-trapani/`; crediti pronti nel ticket.
+- [Materiali CC0](issues/14-materiali-cc0-ktx2.md): grana di asfalto, suolo, roccia e lastre da una texture di dettaglio CC0 (ambientCG) che modula i colori ai vertici; draw call e triangoli invariati, +205 KB, ~2,8 MB di VRAM; niente KTX2 finché le texture sono due. Branch `wayfinder/14-materiali`, da unire dopo il commit della salita.
 
 ## Not yet specified
 
