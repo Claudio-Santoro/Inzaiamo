@@ -4,15 +4,19 @@
 // --salita (npm run salita): riscrive anche public/data/salita.bin, il precalcolo che il gioco legge all'avvio.
 import { register } from 'node:module';
 import { readFileSync, writeFileSync } from 'node:fs';
-// gli import di src/ sono senza estensione (Vite): qui si risolvono verso .ts; le immagini diventano il loro URL
+// gli import di src/ sono senza estensione (Vite): qui si risolvono verso .ts; immagini e modelli diventano il loro URL
 register('data:text/javascript,' + encodeURIComponent(`
 import { existsSync } from 'node:fs'; import { fileURLToPath } from 'node:url';
 export async function resolve(s, c, next) {
-  if (/\\.(jpe?g|png|webp)(\\?url)?$/.test(s)) return { url: 'data:text/javascript,export default ' + encodeURIComponent(JSON.stringify(s)), shortCircuit: true }; // immagini (Vite: il loro URL)
+  if (/\\.(jpe?g|png|webp|glb)(\\?url)?$/.test(s)) return { url: 'data:text/javascript,export default ' + encodeURIComponent(JSON.stringify(new URL(s.replace('?url', ''), c.parentURL).href)), shortCircuit: true }; // immagini e modelli (Vite: il loro URL)
   if ((s.startsWith('./') || s.startsWith('../')) && !/\\.[cm]?[jt]s$/.test(s)) { const u = new URL(s + '.ts', c.parentURL); if (existsSync(fileURLToPath(u))) return next(u.href, c); }
   return next(s, c);
 }
 `));
+// i modelli GLB (carModel.ts, landmarks.ts) si scaricano con fetch: in node, dal disco
+const webFetch = globalThis.fetch;
+globalThis.fetch = async (u, o) => { const h = typeof u === 'string' ? u : u.url ?? String(u); if (!h.startsWith('file:')) return webFetch(u, o); const { readFileSync } = await import('node:fs'); return new Response(readFileSync(new URL(h))); };
+globalThis.ProgressEvent ??= class extends Event { constructor(t, o) { super(t); Object.assign(this, o); } };
 // le texture (ground.ts) si caricano con un <img>: in node basta un elemento finto, la verifica non disegna
 globalThis.document ??= { createElementNS: () => ({ addEventListener() {}, removeEventListener() {}, style: {} }) };
 const root = new URL('../', import.meta.url);

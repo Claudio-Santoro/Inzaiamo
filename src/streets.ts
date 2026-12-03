@@ -206,7 +206,10 @@ export function streetDetails(roads: Road[], hill: boolean[] = [], builtUp: (p: 
       // agli estremi la normale è quella del lato della strada che arriva, così l'angolo combacia con il suo lato
       const endN = (e: End, me?: { e: Edge }): Pt => (me ? [me.e.n[0], me.e.n[1]] : e.sn);
       cn[0] = endN(a, ma); cn[cn.length - 1] = endN(b, mb);
-      const walk = !up || (!!ma?.walk && !!mb?.walk);
+      // tra due strade che si separano ad angolo acuto l'angolo è una cuspide in mezzo alla carreggiata: lì niente
+      // cordolo, una banchina a raso (ci si passa sopra senza urti)
+      const gore = a.d[0] * b.d[0] + a.d[1] * b.d[1] > Math.cos((40 * Math.PI) / 180);
+      const walk = !gore && (!up || (!!ma?.walk && !!mb?.walk));
       // bordo esterno: la curva spostata di SIDE; dove si ripiega (angoli stretti) la corda tra i due capi
       const q = curve.map((p, i) => off(p, cn[i], SIDE)), N = q.length - 1;
       const qx = q[N][0] - q[0][0], qz = q[N][1] - q[0][1], pr = (p: P3) => (p[0] - q[0][0]) * qx + (p[1] - q[0][1]) * qz;

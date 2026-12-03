@@ -18,6 +18,7 @@ type Hfn = (x: number, z: number) => number;
 
 export const SIDE = 2; // marciapiede o banchina (m)
 export const junctionRadius = (hw: number) => hw + SIDE + 0.5;
+const FADE = 0.12; // pendenza che il raccordo con un incrocio aggiunge al più a quella naturale
 const STEP = 2.5, JOIN = 30, CUT = 1, FILL = 1.5, SLOPE_MAX = 30, FEATHER = 15, REACH = 48;
 const key = (x: number, z: number) => x + ',' + z;
 const sm = (t: number) => { const u = Math.max(0, Math.min(1, t)); return u * u * (3 - 2 * u); };
@@ -119,7 +120,32 @@ export function roadNet(roads: Road[], Hn: Hfn) {
   }
   const sum = new Map<string, [number, number]>();
   for (const list of occ) for (const o of list) { const c = find(o.k), v = sum.get(c) ?? [0, 0]; v[0] += o.y; v[1]++; sum.set(c, v); }
-  const height = (k: string) => { const [s, n] = sum.get(find(k))!; return s / n; };
+  const hc = new Map<string, number>();
+  for (const [c, [s, n]] of sum) hc.set(c, s / n);
+  // Pendenza massima tra incroci vicini sulla stessa strada: tra i due altipiani la strada sale con un raccordo
+  // (pendenza di punta 1,5 volte la media), quindi la media resta entro GRADE e le quote degli incroci si
+  // avvicinano quanto serve (metà ciascuno; un incrocio in piano resta a terra). Il rilievo a 10 m ha salti che
+  // nessuna strada vera fa (Via Pola: 7 m in 17 m). Un incrocio si sposta al più di SHIFT metri.
+  const GRADE = 0.15, SHIFT = 5, links: [string, string, number][] = [];
+  for (const list of occ) for (let i = 1; i < list.length; i++) {
+    const a = list[i - 1], b = list[i], ca = find(a.k), cb = find(b.k);
+    if (ca !== cb) links.push([ca, cb, Math.max(1, b.s - a.s - a.r - b.r - 2)]);
+  }
+  for (let it = 0; it < 200; it++) {
+    let worst = 0;
+    for (const [ca, cb, gap] of links) {
+      const ha = hc.get(ca)!, hb = hc.get(cb)!, e = Math.abs(ha - hb) - GRADE * gap;
+      if (e <= 0.001) continue;
+      worst = Math.max(worst, e);
+      const fa = ha > 0 ? (hb > 0 ? 0.5 : 1) : 0, fb = hb > 0 ? 1 - fa : 0, sg = Math.sign(hb - ha);
+      if (!fa && !fb) continue;
+      // al più SHIFT dalla quota naturale: spostare un incrocio sposta i vicini, e a catena scaverebbe la collina
+      const lim = (c: string, v: number) => { const [t, m] = sum.get(c)!; return Math.max(0, Math.min(t / m + SHIFT, Math.max(t / m - SHIFT, v))); };
+      hc.set(ca, lim(ca, ha + sg * e * fa)); hc.set(cb, lim(cb, hb - sg * e * fb));
+    }
+    if (worst < 0.01) break;
+  }
+  const height = (k: string) => hc.get(find(k))!;
   // In piano ma con un incrocio sopra lo zero (attacco della salita): linea fitta, senza levigarla.
   const hill = roads.map((_, ri) => relief[ri] || occ[ri].some((o) => height(o.k) !== 0));
   roads.forEach((_, ri) => { if (hill[ri] && !relief[ri]) densify(ri, false); });
@@ -162,6 +188,31 @@ export function roadNet(roads: Road[], Hn: Hfn) {
       return Math.max(0, near && u < JOIN ? near[2] + (base - near[2]) * sm(u / JOIN) : base);
     });
     const flat = s.map((sv) => plat.some((q) => sv >= q[0] - 1e-9 && sv <= q[1] + 1e-9));
+    // Raccordo con l'altipiano: lo scarto dal profilo naturale (c) cambia al più di FADE per metro, così il raccordo
+    // aggiunge al più FADE alla pendenza naturale. Gli altipiani restano fermi; uno scarto grande si richiude in più
+    // metri invece che in JOIN (es. Via Sant'Anna: 14 m in 20 m davano l'83%).
+    const c = yy.map((v, i) => v - y[i]), lo = s.map(() => -Infinity), hi = s.map(() => Infinity);
+    for (const dir of [1, -1]) {
+      let pin = -1;
+      for (let k = 0; k < s.length; k++) {
+        const i = dir > 0 ? k : s.length - 1 - k;
+        if (flat[i]) pin = i;
+        if (pin < 0) continue;
+        const d = Math.abs(s[i] - s[pin]) * FADE;
+        lo[i] = Math.max(lo[i], c[pin] - d); hi[i] = Math.min(hi[i], c[pin] + d);
+      }
+    }
+    // dove i coni di due altipiani non si toccano (scarti troppo diversi per la distanza) si sta a metà
+    const clampC = (i: number, v: number) => (lo[i] > hi[i] ? (lo[i] + hi[i]) / 2 : Math.min(hi[i], Math.max(lo[i], v)));
+    let c2 = c.map((v, i) => (flat[i] ? v : clampC(i, v)));
+    for (const dir of [1, -1]) for (let k = 1; k < s.length; k++) {
+      const i = dir > 0 ? k : s.length - 1 - k, j = i - dir;
+      if (flat[i]) continue;
+      const d = Math.abs(s[i] - s[j]) * FADE;
+      c2[i] = clampC(i, Math.min(c2[j] + d, Math.max(c2[j] - d, c2[i])));
+    }
+    for (let pass = 0; pass < 2; pass++) c2 = c2.map((v, i) => { if (flat[i]) return v; const h = Math.min(2, i, s.length - 1 - i); let t = 0; for (let k = i - h; k <= i + h; k++) t += c2[k]; return t / (2 * h + 1); });
+    yy.splice(0, yy.length, ...c2.map((v, i) => (flat[i] ? yy[i] : Math.max(0, y[i] + v))));
     return { p, s, yy, cuts, flat };
   });
   // di nuovo le strade affiancate, con i profili finiti (gli altipiani degli incroci restano fermi)
