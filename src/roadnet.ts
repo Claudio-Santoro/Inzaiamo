@@ -40,26 +40,33 @@ function sideBySide(roads: Road[], line: Pt[][], nat: number[][], on: boolean[],
     for (let i = P.length - 1; i >= 0; i--) { if (pin[ri][i]) last = s[i]; f[i] = Math.min(f[i], sm((last - s[i]) / JOIN)); }
     return f;
   });
+  // vicine di ogni punto (non cambiano tra un passo e l'altro): [strada, tratto, peso, t]
+  const nb = roads.map((ra, ri) => !on[ri] ? [] : line[ri].map((p, i, P) => {
+    const tx = P[Math.min(P.length - 1, i + 1)][0] - P[Math.max(0, i - 1)][0], tz = P[Math.min(P.length - 1, i + 1)][1] - P[Math.max(0, i - 1)][1], tl = Math.hypot(tx, tz) || 1;
+    const cx = Math.floor(p[0] / CELL), cz = Math.floor(p[1] / CELL), out: [number, number, number, number][] = [];
+    for (let gx = cx - 1; gx <= cx + 1; gx++) for (let gz = cz - 1; gz <= cz + 1; gz++) for (const [rj, j] of grid.get(gx + ',' + gz) ?? []) {
+      if (rj === ri) continue;
+      const a = line[rj][j - 1], b = line[rj][j], dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz || 1;
+      const par = sm((Math.abs(dx * tx + dz * tz) / (Math.sqrt(l2) * tl) - 0.8) / 0.1); // parallele, senza soglie nette
+      if (par <= 0) continue;
+      const tr = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / l2, t = Math.max(0, Math.min(1, tr)), d = Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dz * t);
+      // di fianco, non oltre il capo (una strada che continua l'altra in un nodo non le sta accanto)
+      const beyond = Math.abs(tr - t) * Math.sqrt(l2), touch = ra.w / 2 + roads[rj].w / 2;
+      const w = (1 - sm((d - touch) / 3)) * par * (1 - sm(beyond / 2)); // carreggiate che si toccano; i tornanti no
+      if (w > 0) out.push([rj, j, w, t]);
+    }
+    return out;
+  }));
   for (let pass = 0; pass < 2; pass++) {
     const next = nat.map((y) => y.slice());
-    roads.forEach((ra, ri) => {
+    roads.forEach((_, ri) => {
       if (!on[ri]) return;
-      const P = line[ri];
-      P.forEach((p, i) => {
-        const tx = P[Math.min(P.length - 1, i + 1)][0] - P[Math.max(0, i - 1)][0], tz = P[Math.min(P.length - 1, i + 1)][1] - P[Math.max(0, i - 1)][1], tl = Math.hypot(tx, tz) || 1;
-        let sw = 1, sy = nat[ri][i];
+      nb[ri].forEach((list, i) => {
+        if (!list.length) return;
         // per ogni altra strada: peso = il più alto dei suoi tratti, quota = media dei tratti pesata (tutto continuo)
-        const cx = Math.floor(p[0] / CELL), cz = Math.floor(p[1] / CELL), best = new Map<number, [number, number, number]>(); // strada → [peso max, Σ peso·quota, Σ peso]
-        for (let gx = cx - 1; gx <= cx + 1; gx++) for (let gz = cz - 1; gz <= cz + 1; gz++) for (const [rj, j] of grid.get(gx + ',' + gz) ?? []) {
-          if (rj === ri) continue;
-          const a = line[rj][j - 1], b = line[rj][j], dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz || 1;
-          const par = sm((Math.abs(dx * tx + dz * tz) / (Math.sqrt(l2) * tl) - 0.8) / 0.1); // parallele, senza soglie nette
-          if (par <= 0) continue;
-          const tr = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / l2, t = Math.max(0, Math.min(1, tr)), d = Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dz * t);
-          // di fianco, non oltre il capo (una strada che continua l'altra in un nodo non le sta accanto)
-          const beyond = Math.abs(tr - t) * Math.sqrt(l2), touch = ra.w / 2 + roads[rj].w / 2;
-          const w = (1 - sm((d - touch) / 3)) * par * (1 - sm(beyond / 2)); // carreggiate che si toccano; i tornanti no
-          if (w <= 0) continue;
+        let sw = 1, sy = nat[ri][i];
+        const best = new Map<number, [number, number, number]>(); // strada → [peso max, Σ peso·quota, Σ peso]
+        for (const [rj, j, w, t] of list) {
           const o = best.get(rj) ?? [0, 0, 0];
           o[0] = Math.max(o[0], w); o[1] += w * (nat[rj][j - 1] + (nat[rj][j] - nat[rj][j - 1]) * t); o[2] += w;
           best.set(rj, o);
@@ -339,6 +346,7 @@ function resample(pts: Pt[], step: number): Pt[] {
 /** Quota nel triangolo t (coordinate baricentriche sul piano x-z), null se il punto è fuori. */
 export function baryY(v: ArrayLike<number>, t: number, x: number, z: number, eps = -1e-6): number | null {
   const ax = v[t], az = v[t + 2], bx = v[t + 3], bz = v[t + 5], cx = v[t + 6], cz = v[t + 8];
+  if ((x < ax && x < bx && x < cx) || (x > ax && x > bx && x > cx) || (z < az && z < bz && z < cz) || (z > az && z > bz && z > cz)) return null; // fuori dal riquadro
   const d = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
   if (Math.abs(d) < 1e-9) return null;
   const l1 = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / d, l2 = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / d, l3 = 1 - l1 - l2;

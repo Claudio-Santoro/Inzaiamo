@@ -160,6 +160,12 @@ export function makeTerrain(m: Meta, raw: Int16Array) {
           const ax = T[t], ay = T[t + 1], az = T[t + 2], bx = T[t + 3], by = T[t + 4], bz = T[t + 5], cx = T[t + 6], cy = T[t + 7], cz = T[t + 8];
           const d = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
           if (Math.abs(d) < 1e-9) continue;
+          // il terreno è sotto il più alto dei suoi nodi: se anche quello sta sotto il triangolo, niente vincoli
+          const i0 = Math.max(0, Math.floor((Math.min(ax, bx, cx) - x0) / step)), i1 = Math.min(nx - 1, Math.ceil((Math.max(ax, bx, cx) - x0) / step));
+          const j0 = Math.max(0, Math.floor((Math.min(az, bz, cz) - z0) / step)), j1 = Math.min(nz - 1, Math.ceil((Math.max(az, bz, cz) - z0) / step));
+          let top = -Infinity;
+          for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) top = Math.max(top, g[j * nx + i]);
+          if (top <= Math.min(ay, by, cy) - margin) continue;
           const v0 = Math.max(0, Math.ceil((Math.min(az, bz, cz) - z0) / ds)), v1 = Math.min(V - 1, Math.floor((Math.max(az, bz, cz) - z0) / ds));
           const u0 = Math.max(0, Math.ceil((Math.min(ax, bx, cx) - x0) / ds)), u1 = Math.min(U - 1, Math.floor((Math.max(ax, bx, cx) - x0) / ds));
           for (let v = v0; v <= v1; v++) for (let u = u0; u <= u1; u++) {
@@ -176,27 +182,28 @@ export function makeTerrain(m: Meta, raw: Int16Array) {
       };
       raster(hard, 0.4);
       raster(soft, 0.1); // 10 cm anche sotto le scarpate: tra un campione e l'altro il terreno piega diverso
-      let cu: number[] = [], cv: number[] = [], cc: number[] = [];
+      // abbassare un nodo non crea violazioni nuove: si ripassano solo i vincoli ancora violati (e che si possono
+      // ancora soddisfare: un nodo fermo a 0 o sul mare non scende)
+      let cu: number[] = [], cv: number[] = [], cc: number[] = [], nu: number[] = [], nv: number[] = [], nc: number[] = [];
+      const relax = (u: number, v: number, c: number) => {
+        const i = Math.floor(u / S), j = Math.floor(v / S), tx = (u % S) / S, tz = (v % S) / S, n = j * nx + i;
+        // triangolo della griglia: (i, j)-(i+1, j)-(i+1, j+1) se tx > tz, altrimenti (i, j)-(i, j+1)-(i+1, j+1)
+        const up = tx > tz, k2 = up ? n + 1 : n + nx, k3 = n + nx + 1, w1 = up ? 1 - tx : 1 - tz, w2 = up ? tx - tz : tz - tx, w3 = up ? tz : tx;
+        const e = w1 * g[n] + w2 * g[k2] + w3 * g[k3] - c;
+        if (e <= 0.005) return;
+        const f = e / (w1 * w1 + w2 * w2 + w3 * w3), s0 = g[n] + g[k2] + g[k3];
+        if (!sea[n]) g[n] = Math.max(0, g[n] - f * w1);
+        if (!sea[k2]) g[k2] = Math.max(0, g[k2] - f * w2);
+        if (!sea[k3]) g[k3] = Math.max(0, g[k3] - f * w3);
+        if (g[n] + g[k2] + g[k3] < s0) { nu.push(u); nv.push(v); nc.push(c); }
+      };
       for (const [tk, tile] of tiles) {
         const tu = (tk % 65536) * TS, tv = Math.floor(tk / 65536) * TS;
-        for (let o = 0; o < TS * TS; o++) if (tile[o] !== Infinity) { cu.push(tu + (o % TS)); cv.push(tv + Math.floor(o / TS)); cc.push(tile[o]); }
+        for (let o = 0; o < TS * TS; o++) if (tile[o] !== Infinity) relax(tu + (o % TS), tv + Math.floor(o / TS), tile[o]);
       }
-      // abbassare un nodo non crea violazioni nuove: si ripassano solo i vincoli ancora violati
-      for (let pass = 0; pass < 40 && cu.length; pass++) {
-        const nu: number[] = [], nv: number[] = [], nc: number[] = [];
-        for (let q = 0; q < cu.length; q++) {
-          const u = cu[q], v = cv[q], i = Math.floor(u / S), j = Math.floor(v / S), tx = (u % S) / S, tz = (v % S) / S, n = j * nx + i;
-          // triangolo della griglia: (i, j)-(i+1, j)-(i+1, j+1) se tx > tz, altrimenti (i, j)-(i, j+1)-(i+1, j+1)
-          const up = tx > tz, k2 = up ? n + 1 : n + nx, k3 = n + nx + 1, w1 = up ? 1 - tx : 1 - tz, w2 = up ? tx - tz : tz - tx, w3 = up ? tz : tx;
-          const e = w1 * g[n] + w2 * g[k2] + w3 * g[k3] - cc[q];
-          if (e <= 0.005) continue;
-          nu.push(u); nv.push(v); nc.push(cc[q]);
-          const f = e / (w1 * w1 + w2 * w2 + w3 * w3);
-          if (!sea[n]) g[n] = Math.max(0, g[n] - f * w1);
-          if (!sea[k2]) g[k2] = Math.max(0, g[k2] - f * w2);
-          if (!sea[k3]) g[k3] = Math.max(0, g[k3] - f * w3);
-        }
-        cu = nu; cv = nv; cc = nc;
+      for (let pass = 1; pass < 40 && nu.length; pass++) {
+        [cu, cv, cc, nu, nv, nc] = [nu, nv, nc, [], [], []];
+        for (let q = 0; q < cu.length; q++) relax(cu[q], cv[q], cc[q]);
       }
     },
   };

@@ -93,10 +93,13 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
   // Il terreno a maglie di 10 m scende sotto le scarpate; il loro bordo esterno si posa poi sul terreno, e si ripete.
   // L'ultima volta il bordo entra 15 cm nel terreno: tra un vertice e l'altro il terreno piega, così non resta luce.
   const H = details.hill;
-  for (let k = 0; k < 2; k++) {
-    terrain.fit(H.pos, soft.pos);
-    for (const i of soft.outer) soft.pos[i + 1] = terrain.H(soft.pos[i], soft.pos[i + 2]) - (k ? 0.15 : 0);
-  }
+  terrain.fit(H.pos, soft.pos);
+  for (const i of soft.outer) soft.pos[i + 1] = terrain.H(soft.pos[i], soft.pos[i + 2]);
+  // il terreno solo scende: la seconda volta bastano i triangoli col bordo esterno, gli unici cambiati
+  const moved: number[] = [];
+  for (const t of new Set(soft.outer.map((i) => i - (i % 9)))) for (let k = 0; k < 9; k++) moved.push(soft.pos[t + k]);
+  terrain.fit([], moved);
+  for (const i of soft.outer) soft.pos[i + 1] = terrain.H(soft.pos[i], soft.pos[i + 2]) - 0.15;
   const hillSolid = concat(H.road, soft.pos), surface = triIndex(concat(hillSolid, details.solid));
   terrain.build(scene);
   terrain.colliders(world);
