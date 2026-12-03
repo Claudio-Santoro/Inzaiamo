@@ -5,6 +5,7 @@ import { buildCity, cullCity, type CityData } from './city';
 import { createCar } from './car';
 import { readInput, enableGyro } from './input';
 import { t } from './i18n';
+import { createMinimap } from './minimap';
 import { setupSky } from './sky';
 
 // WebGPU dove c'è, altrimenti three passa da solo a WebGL2.
@@ -34,6 +35,7 @@ addEventListener('resize', () => {
 
 const world: any = createJoltWorld(Jolt); // kit JS senza tipi (src/physics/)
 const car = createCar(Jolt, world, scene, buildCity(data, scene, world));
+const minimap = createMinimap(data, document.getElementById('minimap') as HTMLCanvasElement);
 
 // Camera d'inseguimento: segue solo l'imbardata (niente mal di mare), FOV che si apre con la velocità.
 const back = new THREE.Vector3(), look = new THREE.Vector3(), fwd = new THREE.Vector3();
@@ -47,6 +49,7 @@ function chase(dt: number) {
   camera.updateProjectionMatrix();
   sky.follow(car.mesh.position);
   cullCity(camera.position);
+  minimap.update(car.mesh.position, fwd, car.speed());
 }
 
 const speedEl = document.getElementById('speed')!, fpsEl = document.getElementById('fps')!, arcEl = document.getElementById('arc')!, tipEl = document.getElementById('tip')!;

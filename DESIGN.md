@@ -176,7 +176,7 @@ Mappa dello schermo:
 I comandi touch compaiono solo con puntatore grossolano (`pointer: coarse`), non per larghezza dello schermo.
 
 ### Named Rules
-**The Angoli dei Pollici Rule.** Gli angoli bassi appartengono ai pollici: nessuna informazione di gara va lì, nemmeno su desktop.
+**The Angoli dei Pollici Rule.** Gli angoli bassi appartengono ai pollici: nessuna informazione di gara va lì, nemmeno su desktop. Unica eccezione, chiesta dall'utente e standard del genere: la **minimappa** in basso a sinistra (`#minimap`, `src/minimap.ts`), su desktop sopra l'attribuzione OSM e sui telefoni sopra i pulsanti dello sterzo, mai sotto i pollici. Cerchio con velo scuro e bordo come i comandi, strade bianche, auto come freccia del colore città con bordo bianco (la forma dice "sei qui"), N sul bordo; muso in alto, zoom che si allarga con la velocità.
 
 **The Centro Libero Rule.** Il centro dello schermo è la strada: niente vi si posa.
 
