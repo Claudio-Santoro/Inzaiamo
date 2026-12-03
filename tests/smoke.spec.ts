@@ -57,7 +57,8 @@ const RETE_MAX = 2500;
 test('la rete stradale è senza difetti', async ({ page }) => {
   test.setTimeout(180_000);
   await page.goto('/prova.html');
-  const r = (await page.evaluate("import('/tests/rete.page.ts').then((m) => m.net())")) as { total: number; counts: Record<string, number>; worst: unknown[] };
+  const r = (await page.evaluate("import('/tests/rete.page.ts').then((m) => m.net())")) as { stale: boolean; total: number; counts: Record<string, number>; worst: unknown[] };
   console.log('difetti della rete:', r.total, JSON.stringify(r.counts));
   expect(r.total, JSON.stringify(r.worst)).toBeLessThanOrEqual(RETE_MAX);
+  expect(r.stale, 'public/data/salita.bin non è aggiornato: npm run salita').toBe(false);
 });

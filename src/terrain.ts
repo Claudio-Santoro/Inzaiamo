@@ -154,6 +154,17 @@ export function makeTerrain(m: Meta, raw: Int16Array) {
      *  ogni 1,25 m; dove il terreno li supera, i tre nodi del suo triangolo (diagonale di Jolt) scendono quanto basta,
      *  in proporzione al peso, finché nessun vincolo è violato. Lontano dalle strade il terreno resta naturale e al
      *  bordo del raccordo coincide con lui. */
+    /** Quanto è sceso ogni nodo rispetto al naturale, in cm per eccesso: [nodo, cm] (salita.ts). */
+    drops() {
+      const out: [number, number][] = [];
+      for (let i = 0; i < g.length; i++) if (g0[i] - g[i] > 1e-6) out.push([i, Math.ceil((g0[i] - g[i]) * 100 - 1e-6)]);
+      return out;
+    },
+    /** Il terreno adattato da drops(): naturale meno lo scarto (precalcolato o appena calcolato, è lo stesso). */
+    lower(drops: [number, number][]) {
+      g.set(g0);
+      for (const [i, d] of drops) g[i] = Math.max(0, g0[i] - d / 100);
+    },
     fit(hard: ArrayLike<number>, soft: ArrayLike<number>) {
       // campioni (u, v) sulla griglia di 1,25 m → quota massima del terreno, a tessere di 64 × 64 (solo dove ci sono strade)
       const S = 8, ds = step / S, TS = 64, tiles = new Map<number, Float32Array>(), U = (nx - 1) * S, V = (nz - 1) * S;

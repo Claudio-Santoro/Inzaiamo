@@ -13,7 +13,8 @@ export async function drive() {
   const world: any = createJoltWorld(Jolt), scene = new THREE.Scene();
   const data = await (await fetch('/data/fardella.json')).json();
   const t0 = performance.now();
-  const city = buildCity(data, scene, world, await loadTerrain()); // come in main.ts: rilievo, città, traffico
+  const salita = new Uint8Array(await (await fetch('/data/salita.bin')).arrayBuffer());
+  const city = buildCity(data, scene, world, await loadTerrain(), salita); // come in main.ts: rilievo, precalcolo, città, traffico
   const car = createCar(Jolt, world, scene, city);
   const traffic = createTraffic(Jolt, world, scene, data, city.level); // come in main.ts: il traffico entra nella fisica
   const t1 = performance.now();

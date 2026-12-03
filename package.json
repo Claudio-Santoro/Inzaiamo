@@ -10,7 +10,8 @@
     "test": "playwright test",
     "osm": "node scripts/fetch-osm.mjs",
     "deploy": "npm run build && wrangler deploy",
-    "determinismo": "node scripts/determinismo.mjs"
+    "determinismo": "node scripts/determinismo.mjs",
+    "salita": "node scripts/verifica-rete.mjs --salita"
   },
   "dependencies": {
     "jolt-physics": "^1.1.2",

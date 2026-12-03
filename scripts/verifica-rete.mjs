@@ -1,6 +1,7 @@
 // Verifica della rete stradale su tutta la città (tests/rete.ts), in node: costruisce la città come nel gioco e
 // segnala ogni difetto con le sue coordinate. Deve dare zero.
-// Uso: node scripts/verifica-rete.mjs [x0 z0 x1 z1] [--json file]
+// Uso: node scripts/verifica-rete.mjs [x0 z0 x1 z1] [--json file] [--salita]
+// --salita (npm run salita): riscrive anche public/data/salita.bin, il precalcolo che il gioco legge all'avvio.
 import { register } from 'node:module';
 import { readFileSync, writeFileSync } from 'node:fs';
 // gli import di src/ sono senza estensione (Vite): qui si risolvono verso .ts; le immagini diventano il loro URL
@@ -19,7 +20,7 @@ const THREE = await import('three/webgpu');
 const { makeTerrain } = await import('../src/terrain.ts');
 const { buildCity } = await import('../src/city.ts');
 const { verifyNet } = await import('../tests/rete.ts');
-const args = process.argv.slice(2), ji = args.indexOf('--json'), json = ji >= 0 ? args.splice(ji, 2)[1] : null;
+const args = process.argv.slice(2).filter((a) => a !== '--salita'), save = process.argv.includes('--salita'), ji = args.indexOf('--json'), json = ji >= 0 ? args.splice(ji, 2)[1] : null;
 const area = args.length === 4 ? args.map(Number) : undefined;
 const meta = JSON.parse(readFileSync(new URL('public/data/dem.json', root), 'utf8')), b = readFileSync(new URL('public/data/dem.bin', root));
 const terrain = makeTerrain(meta, new Int16Array(b.buffer, b.byteOffset, b.byteLength / 2));
@@ -28,6 +29,7 @@ const stub = { createStaticBox() {}, createStaticMeshQueued() {}, pumpMeshQueue(
 let t0 = performance.now();
 const city = buildCity(data, new THREE.Scene(), stub, terrain);
 const tb = performance.now() - t0; t0 = performance.now();
+if (save) { writeFileSync(new URL('public/data/salita.bin', root), city.salita); console.log(`public/data/salita.bin: ${(city.salita.length / 1024).toFixed(0)} KB`); }
 const r = verifyNet(city.debug, area);
 console.log(`città ${(tb / 1000).toFixed(1)} s, verifica ${((performance.now() - t0) / 1000).toFixed(1)} s`);
 console.log('difetti:', r.defects.length, JSON.stringify(r.counts), `(${r.raw} punti)`);

@@ -7,6 +7,7 @@ import { facadeMaterial, tagBuilding } from './facades';
 import { buildRoute, ANELLO_FARDELLA, ANELLO_LUNGOMARE } from './route';
 import { flatTerrain, hazeMaterial, type Terrain } from './terrain';
 import { bakeCar } from './carModel';
+import { encodeSalita, decodeSalita } from './salita';
 import { detailMaterial } from './ground';
 import { positionWorld, time, mx_noise_vec3, vec3, normalize, transformNormalToView } from 'three/tsl';
 
@@ -28,7 +29,8 @@ const FACADES_ERICE = ['#a8997d', '#9c8e74', '#b3a487', '#928670', '#ad9f84', '#
 const ERICE_X = 4200;
 const FACADES_NEW = ['#eadfc8', '#e3d0ae', '#f0e6d2', '#e6cfa6', '#e8c9b4', '#ddd3bf', '#efdcb4', '#d8c7aa', '#f2ece0'];
 
-export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrain: Terrain = flatTerrain()) {
+/** pre: public/data/salita.bin (salita.ts); senza, linee della rete e terreno si calcolano da capo, con lo stesso risultato. */
+export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrain: Terrain = flatTerrain(), pre?: Uint8Array) {
   // Terreno: Trapani è piatta. La terraferma viene dalla costa OSM, con una banchina di pietra lungo la riva; sotto c'è
   // il mare, senza fondo: chi esce dalla banchina cade in acqua (car.ts lo fa galleggiare e poi lo riporta in strada).
   const polys = data.land ?? [[[-3000, -3000], [3000, -3000], [3000, 3000], [-3000, 3000]]];
@@ -75,7 +77,8 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
   // Rete stradale, un solo sistema in piano e in salita (roadnet.ts, streets.ts): prima le linee 3D di tutte le strade
   // (in salita levigate, incroci a quota comune), poi carreggiate, incroci, marciapiedi, banchine e arredo dalla loro
   // linea, poi le scarpate; il terreno si adatta a tutto questo con una regola sola, e solo dopo mesh e collisioni.
-  const net = roadNet(data.roads, terrain.Hn);
+  const saved = pre && decodeSalita(pre);
+  const net = saved ?? decodeSalita(encodeSalita({ ...roadNet(data.roads, terrain.Hn), drops: [] })); // al cm, come il precalcolo
   const roads3 = data.roads.map((r, i) => ({ ...r, pts: net.lines[i] }));
   data.roads.forEach((r, i) => { if (net.hill[i]) r.pts = net.lines[i].map(([x, z]): Pt => [x, z]); }); // pianta per traffico, percorsi, minimappa
   // Le strade che salgono a Erice (provinciali e regionali): niente marciapiedi né sosta.
@@ -94,13 +97,18 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
   // Il terreno a maglie di 10 m scende sotto le scarpate; il loro bordo esterno si posa poi sul terreno, e si ripete.
   // L'ultima volta il bordo entra 15 cm nel terreno: tra un vertice e l'altro il terreno piega, così non resta luce.
   const H = details.hill;
-  terrain.fit(H.pos, soft.pos);
-  for (const i of soft.outer) soft.pos[i + 1] = terrain.H(soft.pos[i], soft.pos[i + 2]);
-  // il terreno solo scende: la seconda volta bastano i triangoli col bordo esterno, gli unici cambiati
-  const moved: number[] = [];
-  for (const t of new Set(soft.outer.map((i) => i - (i % 9)))) for (let k = 0; k < 9; k++) moved.push(soft.pos[t + k]);
-  terrain.fit([], moved);
+  if (!saved) {
+    terrain.fit(H.pos, soft.pos);
+    for (const i of soft.outer) soft.pos[i + 1] = terrain.H(soft.pos[i], soft.pos[i + 2]);
+    // il terreno solo scende: la seconda volta bastano i triangoli col bordo esterno, gli unici cambiati
+    const moved: number[] = [];
+    for (const t of new Set(soft.outer.map((i) => i - (i % 9)))) for (let k = 0; k < 9; k++) moved.push(soft.pos[t + k]);
+    terrain.fit([], moved);
+  }
+  const drops = saved?.drops ?? terrain.drops();
+  terrain.lower(drops); // al cm, come il precalcolo
   for (const i of soft.outer) soft.pos[i + 1] = terrain.H(soft.pos[i], soft.pos[i + 2]) - 0.15;
+  const salita = saved ? pre : encodeSalita({ ...net, drops }); // per npm run salita e per il test che lo confronta
   const hillSolid = concat(H.road, soft.pos), surface = triIndex(concat(hillSolid, details.solid));
   terrain.build(scene);
   terrain.colliders(world);
@@ -233,7 +241,7 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
   const [x0, z0] = fardella.pts[m], [x1, z1] = fardella.pts[m + 1];
   const treeY = trees.map(([x, z]): [number, number, number] => [x, z, level(x, z)]);
   // debug: tutto quello che serve alla verifica della rete (tests/rete.ts)
-  return { x: x0, z: z0, heading: Math.atan2(-(z1 - z0), x1 - x0), level, debug: { net, parts: details.parts, soft, chains: details.chains, lamps: lamps as [number, number, number, number][], trees: treeY, hillSolid, H: terrain.H, land: polys, data } };
+  return { x: x0, z: z0, heading: Math.atan2(-(z1 - z0), x1 - x0), level, salita, debug: { net, parts: details.parts, soft, chains: details.chains, lamps: lamps as [number, number, number, number][], trees: treeY, hillSolid, H: terrain.H, land: polys, data } };
 }
 
 const concat = (...a: ArrayLike<number>[]) => { const out = new Float32Array(a.reduce((s, x) => s + x.length, 0)); let o = 0; for (const x of a) { out.set(x, o); o += x.length; } return out; };

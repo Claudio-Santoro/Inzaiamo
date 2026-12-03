@@ -21,11 +21,12 @@ import { setupSky } from './sky';
 const renderer = new THREE.WebGPURenderer({ antialias: true });
 // Avvio in parallelo (ticket 09): fisica, GPU e dati della città non dipendono l'uno dall'altro.
 // Fisica a passo fisso 60 Hz (dentro world.step): stessa simulazione su ogni dispositivo, base per il multiplayer.
-const [Jolt, data, , terrain] = await Promise.all([
+const [Jolt, data, , terrain, salita] = await Promise.all([
   initJolt(),
   fetch('/data/fardella.json').then((r) => r.json() as Promise<CityData>),
   renderer.init(),
   loadTerrain(), // rilievo di Erice (TINITALY)
+  fetch('/data/salita.bin').then(async (r) => (r.ok ? new Uint8Array(await r.arrayBuffer()) : undefined)), // precalcolo (salita.ts)
 ]);
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5)); // mobile-first: oltre 1.5 il costo cresce più della resa
 renderer.setSize(innerWidth, innerHeight);
@@ -44,7 +45,7 @@ addEventListener('resize', () => {
 });
 
 const world: any = createJoltWorld(Jolt); // kit JS senza tipi (src/physics/)
-const city = buildCity(data, scene, world, terrain), level = city.level;
+const city = buildCity(data, scene, world, terrain, salita), level = city.level;
 const car = createCar(Jolt, world, scene, city);
 const minimap = createMinimap(data, document.getElementById('minimap') as HTMLCanvasElement);
 const traffic = createTraffic(Jolt, world, scene, data, level);
