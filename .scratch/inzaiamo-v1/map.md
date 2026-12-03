@@ -39,6 +39,7 @@ La spec della **v1 giocabile** di Inzaiamo (takedown stile Burnout in città ita
 - Terreno con dislivello: heightfield dal DEM, strade sul profilo, guida rimisurata in salita e discesa (salita di Erice).
 - Menu, onboarding, salvataggi e progressione lato UI.
 - Rimappatura dei comandi: dove vive e come si presenta.
+- [Marciapiedi fisici](issues/12-marciapiedi-fisici.md): con il collider l'auto rolla fino a 61° anche su 6 cm; oggi i marciapiedi sono solo grafica.
 
 ## Out of scope
 

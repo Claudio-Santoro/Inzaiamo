@@ -36,7 +36,7 @@ export function streetDetails(roads: Road[]) {
 
   const onRoad = ribbonTest(roads);
   const B = builder();
-  const ends = new Map<string, { p: Pt; src: number }[]>(); // per incrocio: gli angoli delle bocche
+  const ends = new Map<string, { p: Pt; d: Pt; src: number }[]>(); // per incrocio: gli angoli delle bocche, con la direzione verso il centro
   let src = 0;
 
   for (const e of edges) {
@@ -46,14 +46,16 @@ export function streetDetails(roads: Road[]) {
       if (node(j).n < 2) continue;
       const r = radius(j), d = Math.min(r, L);
       const [p, q] = cut(pts, Math.max(0, d - 0.5), Math.min(L, d + 0.5));
-      const n = unitNormal(p, q ?? p), c = cut(pts, d, d)[0];
+      const n = unitNormal(p, q ?? p), c = cut(pts, d, d)[0], dir: Pt = [-n[1], n[0]]; // dir: dalla bocca verso il nodo
       const list = ends.get(j.join()) ?? [];
-      list.push({ p: off(c, n, hw), src }, { p: off(c, n, -hw), src });
+      list.push({ p: off(c, n, hw), d: dir, src }, { p: off(c, n, -hw), d: dir, src });
       ends.set(j.join(), list); src++;
-      // Strisce pedonali sugli incroci veri (tre o più strade), solo sulle strade a doppio senso di larghezza normale.
-      if (node(j).n >= 3 && e.w >= 7 && L > r) {
-        const z = cut(pts, r - 3, r - 0.5);
-        for (let o = -hw + 0.6; o + 0.5 <= hw - 0.4; o += 1) strip(B, z, o, o + 0.5, PAINT_Y, C_PAINT);
+      // Strisce pedonali sugli incroci veri (tre o più strade), sulle strade larghe e non troppo corte,
+      // e non dove finirebbero sopra un'altra strada (incroci ammucchiati).
+      if (node(j).n >= 3 && e.w >= 7 && L > r + 8) {
+        const z = cut(pts, r - 3, r - 0.5), zm = cut(pts, r - 1.75, r - 1.75)[0];
+        if (![-hw + 1, 0, hw - 1].some((o) => onRoad(off(zm, n, o), e.id)))
+          for (let o = -hw + 0.6; o + 0.5 <= hw - 0.4; o += 1) strip(B, z, o, o + 0.5, PAINT_Y, C_PAINT);
       }
     }
 
@@ -96,9 +98,16 @@ export function streetDetails(roads: Road[]) {
       if ((a.p[0] - cx) * n[0] + (a.p[1] - cz) * n[1] < 0) n = [-n[0], -n[1]]; // verso l'esterno dell'incrocio
       const mid: Pt = [(a.p[0] + b.p[0]) / 2 + n[0], (a.p[1] + b.p[1]) / 2 + n[1]];
       if (onRoad(mid, -1)) continue;
-      const a2 = off(a.p, n, SIDE), b2 = off(b.p, n, SIDE);
-      quad(B, [...a.p, KERB], [...b.p, KERB], [...b2, KERB], [...a2, KERB], C_WALK);
-      quad(B, [...a.p, ROAD_Y], [...b.p, ROAD_Y], [...b.p, KERB], [...a.p, KERB], C_KERB);
+      // Angolo arrotondato: curva tra le due bocche con il vertice dove si incontrerebbero i due cordoli.
+      // L'asfalto tra la corda e la curva si aggiunge a ventaglio.
+      const curve = cornerCurve(a, b, l);
+      for (let i = 1; i + 1 < curve.length; i++) for (const c of [a.p, curve[i], curve[i + 1]]) vert(B, [...c, ROAD_Y], C_ROAD);
+      const cn = normals(curve).map((m): Pt => (m[0] * n[0] + m[1] * n[1] < 0 ? [-m[0], -m[1]] : m));
+      for (let i = 0; i + 1 < curve.length; i++) {
+        const p0 = curve[i], p1 = curve[i + 1], q0 = off(p0, cn[i], SIDE), q1 = off(p1, cn[i + 1], SIDE);
+        quad(B, [...p0, KERB], [...p1, KERB], [...q1, KERB], [...q0, KERB], C_WALK);
+        quad(B, [...p0, ROAD_Y], [...p1, ROAD_Y], [...p1, KERB], [...p0, KERB], C_KERB);
+      }
     }
   }
 
@@ -109,7 +118,21 @@ export function streetDetails(roads: Road[]) {
   return geo;
 }
 
-// ponytail: i marciapiedi sono solo grafica (l'auto ci passa attraverso di 15 cm). Collider quando servirà il salto del cordolo.
+// Curva quadratica da a a b con controllo nell'incrocio delle due linee dei cordoli; dritta se non si incontrano davanti.
+function cornerCurve(a: { p: Pt; d: Pt }, b: { p: Pt; d: Pt }, chord: number): Pt[] {
+  const den = a.d[0] * b.d[1] - a.d[1] * b.d[0];
+  const s = Math.abs(den) < 1e-3 ? -1 : ((b.p[0] - a.p[0]) * b.d[1] - (b.p[1] - a.p[1]) * b.d[0]) / den;
+  const t = Math.abs(den) < 1e-3 ? -1 : ((b.p[0] - a.p[0]) * a.d[1] - (b.p[1] - a.p[1]) * a.d[0]) / den;
+  if (!(s > 0 && t > 0 && s < 2 * chord && t < 2 * chord)) return [a.p, b.p];
+  const c = off(a.p, a.d, s), k = Math.min(4, Math.max(2, Math.round(chord / 2)));
+  return Array.from({ length: k + 1 }, (_, i): Pt => {
+    const u = i / k, v = 1 - u;
+    return [v * v * a.p[0] + 2 * u * v * c[0] + u * u * b.p[0], v * v * a.p[1] + 2 * u * v * c[1] + u * u * b.p[1]];
+  });
+}
+
+// ponytail: i marciapiedi sono solo grafica (l'auto ci passa attraverso di 15 cm). La versione fisica fa rollare
+// l'auto fino a 61° anche con un cordolo di 6 cm: ticket 12, banco sul branch wayfinder/12-cordolo.
 function sidewalk(B: Builder, pts: Pt[], o0: number, o1: number) {
   strip(B, pts, o0, o1, KERB, C_WALK);
   wall(B, pts, o0, C_KERB);
@@ -123,6 +146,7 @@ function sidewalk(B: Builder, pts: Pt[], o0: number, o1: number) {
 type V3 = [number, number, number];
 type RGB = [number, number, number];
 const vert = (B: Builder, p: V3, c: RGB) => { B.pos.push(p[0], p[2], p[1]); B.col.push(c[0], c[1], c[2]); };
+
 type Builder = { pos: number[]; col: number[] };
 const builder = (): Builder => ({ pos: [], col: [] });
 
