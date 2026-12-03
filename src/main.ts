@@ -55,7 +55,8 @@ function chase(dt: number) {
   sun.target.position.copy(car.mesh.position);
 }
 
-const speedEl = document.getElementById('speed')!, fpsEl = document.getElementById('fps')!;
+const speedEl = document.getElementById('speed')!, fpsEl = document.getElementById('fps')!, arcEl = document.getElementById('arc')!, tipEl = document.getElementById('tip')!;
+const ARC_MAX = 240; // km/h a fondo scala (punta dell'auto ~223)
 let last = performance.now(), fps = 60, simTime = 0;
 renderer.setAnimationLoop((now) => {
   const dt = Math.min((now - last) / 1000, 0.25);
@@ -68,7 +69,11 @@ renderer.setAnimationLoop((now) => {
   chase(dt);
   renderer.render(scene, camera);
   fps += (1 / Math.max(dt, 1e-3) - fps) * 0.05;
-  speedEl.textContent = String(Math.round(Math.abs(car.speed()) * 3.6));
+  const kmh = Math.round(Math.abs(car.speed()) * 3.6);
+  speedEl.textContent = String(kmh);
+  const pct = Math.min(100, (kmh / ARC_MAX) * 100);
+  arcEl.style.strokeDashoffset = String(100 - pct);
+  tipEl.style.strokeDasharray = `0 ${Math.max(0, pct - 3)} 3 200`; // ultimi 3 punti dell'arco
   fpsEl.textContent = `${Math.round(fps)} fps`;
 });
 
@@ -76,6 +81,8 @@ document.getElementById('gyro')?.addEventListener('click', async (e) => {
   const btn = e.currentTarget as HTMLButtonElement;
   btn.textContent = (await enableGyro()) ? t.gyroOn : t.gyroNo;
   btn.disabled = true;
+  // L'esito resta 1,5 s, poi il pulsante esce di scena: in gara lo schermo resta libero.
+  setTimeout(() => { btn.classList.add('out'); btn.addEventListener('transitionend', () => btn.remove(), { once: true }); }, 1500);
 });
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');

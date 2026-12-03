@@ -16,4 +16,4 @@ Rispondi in italiano. Prodotto e vincoli in `PRODUCT.md`; brief originale in `PR
 ## Lavoro
 - Le decisioni aperte stanno nella mappa wayfinder `.scratch/inzaiamo-v1/map.md` (tracker locale: `docs/agents/issue-tracker.md`). Un ticket per sessione.
 - Prima di dire "fatto": `npm test` (smoke test Playwright; usa il Chromium in `~/.cache/ms-playwright/chromium-1228`).
-- UI e HUD: skill `impeccable` (`PRODUCT.md` esiste già; manca ancora `DESIGN.md`, che arriva dal ticket 08).
+- UI e HUD: skill `impeccable`, con il sistema in `DESIGN.md` (ticket 08: lo standard del genere, un colore per città).

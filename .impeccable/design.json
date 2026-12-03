@@ -1,0 +1,295 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-03T00:16:27+00:00",
+  "title": "Design System: Inzaiamo",
+  "extensions": {
+    "colorMeta": {
+      "citta": {
+        "role": "primary",
+        "displayName": "Arancio Trapani",
+        "canonical": "#ff6a00",
+        "note": "Pensato per città (data-city), meccanismo non ancora costruito: un solo valore, Trapani. Portatore non testuale su ogni input: tacca sulla punta dell'arco, bordo GAS, anello di focus.",
+        "tonalRamp": [
+          "oklch(15% 0.09 45)",
+          "oklch(25% 0.13 45)",
+          "oklch(37% 0.17 45)",
+          "oklch(50% 0.2 45)",
+          "oklch(62% 0.2 45)",
+          "oklch(74% 0.16 45)",
+          "oklch(85% 0.1 45)",
+          "oklch(95% 0.04 45)"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Bianco Pista",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "oklch(15% 0.006 268)",
+          "oklch(25% 0.006 268)",
+          "oklch(37% 0.006 268)",
+          "oklch(50% 0.006 268)",
+          "oklch(62% 0.006 268)",
+          "oklch(74% 0.006 268)",
+          "oklch(85% 0.006 268)",
+          "oklch(95% 0.006 268)"
+        ]
+      },
+      "night": {
+        "role": "neutral",
+        "displayName": "Notte",
+        "canonical": "#0d0f14",
+        "tonalRamp": [
+          "oklch(15% 0.006 268)",
+          "oklch(25% 0.006 268)",
+          "oklch(37% 0.006 268)",
+          "oklch(50% 0.006 268)",
+          "oklch(62% 0.006 268)",
+          "oklch(74% 0.006 268)",
+          "oklch(85% 0.006 268)",
+          "oklch(95% 0.006 268)"
+        ]
+      },
+      "track": {
+        "role": "neutral",
+        "displayName": "Traccia",
+        "canonical": "rgb(255 255 255 / 0.25)"
+      },
+      "pad": {
+        "role": "neutral",
+        "displayName": "Velo comandi",
+        "canonical": "rgb(13 15 20 / 0.14)"
+      },
+      "pad-edge": {
+        "role": "neutral",
+        "displayName": "Bordo comandi",
+        "canonical": "rgb(255 255 255 / 0.5)"
+      },
+      "pad-pressed": {
+        "role": "neutral",
+        "displayName": "Velo premuto",
+        "canonical": "rgb(255 255 255 / 0.22)"
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "Km/h dentro il tachimetro."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Base dell'HUD."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Riga fps e aiuto in alto a sinistra."
+      },
+      "label-unit": {
+        "displayName": "Label-unit",
+        "purpose": "\"KM/H\" in bianco all'85% (contrasto), almeno 13px."
+      },
+      "label-control": {
+        "displayName": "Label-control",
+        "purpose": "Etichette dei comandi touch (13px su GAS)."
+      },
+      "label-pill": {
+        "displayName": "Label-pill",
+        "purpose": "Pulsante giroscopio ed etichetta GAS."
+      },
+      "caption": {
+        "displayName": "Caption",
+        "purpose": "Attribuzione OpenStreetMap, dritta (non corsiva)."
+      }
+    },
+    "fonts": [
+      {
+        "name": "Saira HUD",
+        "source": "public/fonts/saira-hud.woff2",
+        "license": "OFL (public/fonts/OFL-Saira.txt)",
+        "notes": "Saira corsivo, istanza wdth 75, wght 500-800, sottoinsieme latino; precaricato in index.html."
+      }
+    ],
+    "shadows": [
+      {
+        "name": "ombra-testo",
+        "value": "0 1px 2px rgb(0 0 0 / 0.75), 0 2px 10px rgb(0 0 0 / 0.45)",
+        "purpose": "text-shadow di tutto il testo HUD sulla scena."
+      },
+      {
+        "name": "ombra-arco",
+        "value": "drop-shadow(0 2px 3px rgb(0 0 0 / 0.5))",
+        "purpose": "filter sull'SVG del tachimetro."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease",
+        "value": "cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "Unica curva: uscita morbida per tutte le transizioni."
+      },
+      {
+        "name": "press",
+        "value": "120ms",
+        "purpose": "Comando touch premuto: scala 0.92 + velo."
+      },
+      {
+        "name": "gyro-exit",
+        "value": "240ms dopo 1500ms di attesa",
+        "purpose": "Il pulsante giroscopio mostra l'esito 1,5 s, poi sale di 8px, sfuma e viene rimosso a transitionend."
+      },
+      {
+        "name": "reduced-motion",
+        "value": "transition-duration: 1ms",
+        "purpose": "Con prefers-reduced-motion: reduce su comandi e uscita del giroscopio; 1ms e non 0 perché transitionend scatti e il giroscopio venga rimosso."
+      },
+      {
+        "name": "speed-tip",
+        "value": "stroke-dasharray: 0 (pct-3) 3 200, per frame",
+        "purpose": "Tacca città sugli ultimi 3 punti dell'arco del tachimetro (nessuna transizione CSS: segue la fisica interpolata)."
+      }
+    ],
+    "focus": {
+      "value": "outline: 3px solid var(--citta); outline-offset: 3px",
+      "purpose": "Anello di focus da tastiera di ogni controllo."
+    },
+    "breakpoints": [
+      {
+        "name": "touch",
+        "value": "(pointer: coarse)",
+        "purpose": "Mostra i comandi touch e il giroscopio, nasconde l'aiuto tastiera."
+      },
+      {
+        "name": "speedo-width",
+        "value": "clamp(200px, 18vw, 280px)",
+        "purpose": "Il tachimetro scala con lo schermo; l'interno segue via container query (cqi)."
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Tachimetro",
+      "kind": "custom",
+      "refersTo": "speedometer",
+      "description": "Semicerchio vero in basso al centro, fondo scala 240 km/h; tacca città sulla punta dell'arco, cifre in Display, KM/H bianco all'85%.",
+      "html": "<div class=\"ds-stage\"><div class=\"ds-speedo\"><svg viewBox=\"0 0 200 112\"><path class=\"t\" d=\"M20 104 A80 80 0 0 1 180 104\"/><path class=\"a\" pathLength=\"100\" d=\"M20 104 A80 80 0 0 1 180 104\"/><path class=\"p\" pathLength=\"100\" d=\"M20 104 A80 80 0 0 1 180 104\"/></svg><span class=\"ds-speed\">187</span><small>KM/H</small></div></div>",
+      "css": ":host{--ink:#ffffff;--night:#0d0f14;--track:rgb(255 255 255 / 0.25);--pad:rgb(13 15 20 / 0.14);--pad-edge:rgb(255 255 255 / 0.5);--citta:#ff6a00;--ease:cubic-bezier(0.16,1,0.3,1);}.ds-stage{background:#3a3f4a;padding:16px;display:inline-block;}.ds-speedo{position:relative;width:240px;aspect-ratio:200/112;container-type:inline-size;color:var(--ink);font-family:'Saira HUD','Arial Narrow',sans-serif;font-style:italic;text-shadow:0 1px 2px rgb(0 0 0 / 0.75),0 2px 10px rgb(0 0 0 / 0.45);}.ds-speedo svg{position:absolute;inset:0;overflow:visible;filter:drop-shadow(0 2px 3px rgb(0 0 0 / 0.5));}.ds-speedo path{fill:none;stroke-width:8;}.ds-speedo .t{stroke:var(--track);}.ds-speedo .a{stroke:var(--ink);stroke-dasharray:100;stroke-dashoffset:22;}.ds-speed{position:absolute;inset:auto 0 12cqi;text-align:center;font-size:26cqi;font-weight:800;line-height:1;letter-spacing:-0.02em;font-variant-numeric:tabular-nums;}.ds-speedo .p{stroke:var(--citta);stroke-width:12;stroke-dasharray:0 75 3 200;}.ds-speedo small{position:absolute;inset:auto 0 3cqi;text-align:center;font-size:max(13px,6.5cqi);font-weight:600;letter-spacing:0.16em;opacity:0.85;}"
+    },
+    {
+      "name": "Comando touch",
+      "kind": "button",
+      "refersTo": "button-touch",
+      "description": "Cerchio 76px, icona a tratto + etichetta; premuto scala 0.92.",
+      "html": "<div class=\"ds-stage\"><button class=\"ds-btn\" type=\"button\"><svg viewBox=\"0 0 24 24\"><path d=\"M12 5v14M6 13l6 6 6-6\"/></svg><span>FRENO</span></button></div>",
+      "css": ":host{--ink:#ffffff;--night:#0d0f14;--track:rgb(255 255 255 / 0.25);--pad:rgb(13 15 20 / 0.14);--pad-edge:rgb(255 255 255 / 0.5);--citta:#ff6a00;--ease:cubic-bezier(0.16,1,0.3,1);}.ds-stage{background:#3a3f4a;padding:16px;display:inline-block;}.ds-btn{display:grid;place-items:center;align-content:center;gap:1px;width:76px;height:76px;border-radius:50%;background:var(--pad);border:2px solid var(--pad-edge);color:var(--ink);font-family:'Saira HUD','Arial Narrow',sans-serif;font-style:italic;font-weight:600;font-size:11px;letter-spacing:0.08em;transition:transform 120ms var(--ease),background-color 120ms var(--ease);cursor:pointer;}.ds-btn svg{width:28px;height:28px;stroke:currentColor;fill:none;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round;}.ds-btn:active{transform:scale(0.92);background:rgb(255 255 255 / 0.22);}.ds-btn:focus-visible{outline:3px solid var(--citta);outline-offset:3px;}@media (prefers-reduced-motion:reduce){.ds-btn{transition-duration:1ms;}}"
+    },
+    {
+      "name": "Comando GAS",
+      "kind": "button",
+      "refersTo": "button-gas",
+      "description": "Cerchio 96px con bordo nel colore città; premuto si riempie di città al 45%.",
+      "html": "<div class=\"ds-stage\"><button class=\"ds-btn ds-gas\" type=\"button\"><svg viewBox=\"0 0 24 24\"><path d=\"M12 19V5M6 11l6-6 6 6\"/></svg><span>GAS</span></button></div>",
+      "css": ":host{--ink:#ffffff;--night:#0d0f14;--track:rgb(255 255 255 / 0.25);--pad:rgb(13 15 20 / 0.14);--pad-edge:rgb(255 255 255 / 0.5);--citta:#ff6a00;--ease:cubic-bezier(0.16,1,0.3,1);}.ds-stage{background:#3a3f4a;padding:16px;display:inline-block;}.ds-btn{display:grid;place-items:center;align-content:center;gap:1px;width:76px;height:76px;border-radius:50%;background:var(--pad);border:2px solid var(--pad-edge);color:var(--ink);font-family:'Saira HUD','Arial Narrow',sans-serif;font-style:italic;font-weight:600;font-size:11px;letter-spacing:0.08em;transition:transform 120ms var(--ease),background-color 120ms var(--ease);cursor:pointer;}.ds-btn svg{width:28px;height:28px;stroke:currentColor;fill:none;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round;}.ds-btn:active{transform:scale(0.92);background:rgb(255 255 255 / 0.22);}.ds-btn:focus-visible{outline:3px solid var(--citta);outline-offset:3px;}.ds-gas{width:96px;height:96px;border-color:var(--citta);font-size:13px;}.ds-gas:active{background:color-mix(in srgb,var(--citta) 45%,transparent);}@media (prefers-reduced-motion:reduce){.ds-btn{transition-duration:1ms;}}"
+    },
+    {
+      "name": "Pulsante giroscopio",
+      "kind": "button",
+      "refersTo": "button-gyro",
+      "description": "Pillola 44px in alto al centro; mostra l'esito 1,5 s poi esce (240ms).",
+      "html": "<div class=\"ds-stage\"><button class=\"ds-gyro\" type=\"button\">Attiva giroscopio</button></div>",
+      "css": ":host{--ink:#ffffff;--night:#0d0f14;--track:rgb(255 255 255 / 0.25);--pad:rgb(13 15 20 / 0.14);--pad-edge:rgb(255 255 255 / 0.5);--citta:#ff6a00;--ease:cubic-bezier(0.16,1,0.3,1);}.ds-stage{background:#3a3f4a;padding:16px;display:inline-block;}.ds-gyro{height:44px;padding:0 18px;border-radius:999px;background:var(--pad);border:2px solid var(--pad-edge);color:var(--ink);font-family:'Saira HUD','Arial Narrow',sans-serif;font-style:italic;font-weight:600;font-size:13px;letter-spacing:0.06em;cursor:pointer;}.ds-gyro:focus-visible{outline:3px solid var(--citta);outline-offset:3px;}"
+    },
+    {
+      "name": "Riga info e attribuzione OSM",
+      "kind": "custom",
+      "refersTo": "hud-meta",
+      "description": "fps (tabellari) e aiuto in alto a sinistra; attribuzione OSM dritta, sempre visibile.",
+      "html": "<div class=\"ds-stage\"><div class=\"ds-meta\"><span class=\"f\">60 fps</span><span>WASD / frecce · Spazio freno a mano · R raddrizza</span></div><p class=\"ds-osm\">© <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap</a> contributors</p></div>",
+      "css": ":host{--ink:#ffffff;--night:#0d0f14;--track:rgb(255 255 255 / 0.25);--pad:rgb(13 15 20 / 0.14);--pad-edge:rgb(255 255 255 / 0.5);--citta:#ff6a00;--ease:cubic-bezier(0.16,1,0.3,1);}.ds-stage{background:#3a3f4a;padding:16px;display:inline-block;color:var(--ink);font-family:'Saira HUD','Arial Narrow',sans-serif;font-style:italic;text-shadow:0 1px 2px rgb(0 0 0 / 0.75),0 2px 10px rgb(0 0 0 / 0.45);}.ds-meta{display:flex;gap:14px;align-items:baseline;font-size:14px;font-weight:600;letter-spacing:0.04em;}.ds-meta .f{font-variant-numeric:tabular-nums;opacity:0.8;}.ds-osm{margin:12px 0 0;font-size:12px;font-style:normal;font-weight:500;opacity:0.85;}.ds-osm a{color:inherit;text-underline-offset:2px;}.ds-osm a:focus-visible{outline:3px solid var(--citta);outline-offset:3px;}"
+    },
+    {
+      "name": "Salute (PIANIFICATO, non implementato)",
+      "kind": "custom",
+      "refersTo": null,
+      "description": "Grammatica approvata nel mock di decisione: \"SALUTE 6/8\" + 8 segmenti inclinati di 15°, in alto a destra. Da costruire con la meccanica dei danni.",
+      "html": "<div class=\"ds-stage\"><div class=\"ds-hp\">SALUTE 6/8<div class=\"bar\"><i></i><i></i><i></i><i></i><i></i><i></i><i class=\"off\"></i><i class=\"off\"></i></div></div></div>",
+      "css": ":host{--ink:#ffffff;--night:#0d0f14;--track:rgb(255 255 255 / 0.25);--pad:rgb(13 15 20 / 0.14);--pad-edge:rgb(255 255 255 / 0.5);--citta:#ff6a00;--ease:cubic-bezier(0.16,1,0.3,1);}.ds-stage{background:#3a3f4a;padding:16px;display:inline-block;}.ds-hp{text-align:right;color:var(--ink);font-family:'Saira HUD','Arial Narrow',sans-serif;font-style:italic;font-weight:600;font-size:12px;letter-spacing:0.12em;text-shadow:0 1px 2px rgb(0 0 0 / 0.75),0 2px 10px rgb(0 0 0 / 0.45);}.ds-hp .bar{display:flex;gap:3px;margin-top:5px;transform:skewX(-15deg);}.ds-hp i{width:20px;height:10px;background:var(--ink);}.ds-hp i.off{background:var(--track);}"
+    },
+    {
+      "name": "Posizione, giro, takedown, boost (PIANIFICATI, non implementati)",
+      "kind": "custom",
+      "refersTo": null,
+      "description": "Grammatica approvata nel mock: posizione grande in alto a sinistra, tempo e TAKEDOWN nel colore città, barra boost inclinata di 15° con etichetta.",
+      "html": "<div class=\"ds-stage\"><div class=\"ds-race\"><div class=\"pos\">2<small>/6</small></div><div>GIRO 2/3 <span class=\"c\">1:12.48</span></div><div class=\"c\">TAKEDOWN ×2</div><div class=\"bl\">BOOST 70</div><div class=\"boost\"><i></i></div></div></div>",
+      "css": ":host{--ink:#ffffff;--night:#0d0f14;--track:rgb(255 255 255 / 0.25);--pad:rgb(13 15 20 / 0.14);--pad-edge:rgb(255 255 255 / 0.5);--citta:#ff6a00;--ease:cubic-bezier(0.16,1,0.3,1);}.ds-stage{background:#3a3f4a;padding:16px;display:inline-block;}.ds-race{color:var(--ink);font-family:'Saira HUD','Arial Narrow',sans-serif;font-style:italic;font-weight:600;font-size:15px;letter-spacing:0.06em;text-shadow:0 1px 2px rgb(0 0 0 / 0.75),0 2px 10px rgb(0 0 0 / 0.45);display:grid;gap:6px;}.ds-race .pos{font-size:54px;font-weight:800;line-height:1;letter-spacing:-0.02em;}.ds-race .pos small{font-size:22px;opacity:0.8;}.ds-race .c{color:var(--citta);font-variant-numeric:tabular-nums;}.ds-race .bl{font-size:11px;letter-spacing:0.14em;}.ds-race .boost{position:relative;width:180px;height:7px;background:var(--track);transform:skewX(-15deg);}.ds-race .boost i{position:absolute;inset:0 30% 0 0;background:var(--citta);}"
+    }
+  ],
+  "narrative": {
+    "northStar": "La strada prima di tutto",
+    "overview": "Inzaiamo usa lo standard del genere racing arcade (Need for Speed, Burnout, GT) fatto con cura, non reinventato. L'HUD si fa da parte: il testo è un corsivo condensato bianco che galleggia direttamente sulla scena 3D, tenuto leggibile da un'ombra morbida e non da pannelli. Un solo accento, il colore della città in cui si corre, segna ciò che è \"vivo\" (la punta dell'arco del tachimetro, il gas, il focus, e in futuro giro e takedown), sempre su una forma e non sul testo piccolo.\n\nLa densità è bassa e la gerarchia è netta: a colpo d'occhio la velocità, con un secondo sguardo posizione, giro e salute. Il centro dello schermo e la fascia bassa sono della strada e dei pollici; l'informazione sta ai bordi. Il tono è energico ma non caotico, né troppo serio.\n\nLo schermo di riferimento è un telefono medio in orizzontale (mobile-first); il desktop usa la stessa grammatica senza comandi touch.",
+    "keyCharacteristics": [
+      "Testo bianco corsivo condensato (Saira, larghezza 75) con ombra morbida, mai su pannello.",
+      "Un solo colore d'accento, il colore della città (`--citta`), portato da forme: punta dell'arco, bordo del gas, anello di focus.",
+      "Tachimetro ad arco in basso al centro, cifre grandi dentro l'arco.",
+      "Comandi touch rotondi negli angoli bassi, sempre icona + testo.",
+      "Nessuna informazione affidata solo al colore."
+    ],
+    "rules": [
+      {
+        "name": "The Una Città, Un Colore Rule",
+        "body": "Sullo schermo c'è un solo colore d'accento, quello della città. Non si aggiunge un secondo accento: rosso per i danni, verde per i bonus e simili sono vietati; lo stato si dice con forma, numero e testo.",
+        "section": "colors"
+      },
+      {
+        "name": "The Colore Su Forma Rule",
+        "body": "Il colore città sta su tratti, bordi e anelli, non sul testo: l'unità KM/H era arancio ed è tornata bianca per contrasto. Un testo nel colore città entra solo se regge il contrasto sulla scena con l'ombra testo.",
+        "section": "colors"
+      },
+      {
+        "name": "The Mai Solo Colore Rule",
+        "body": "Ogni informazione portata dal colore è ripetuta da testo, numero, icona o forma (salute in segmenti + \"6/8\", comandi con icona + etichetta). Un HUD in scala di grigi deve restare completo.",
+        "section": "colors"
+      },
+      {
+        "name": "The Cifre Ferme Rule",
+        "body": "Ogni numero che cambia in gara (velocità, fps, e poi tempi e contatori) usa cifre tabellari, così non balla mentre aggiorna.",
+        "section": "typography"
+      },
+      {
+        "name": "The Due Lingue Rule",
+        "body": "Ogni testo esiste in italiano e inglese (`src/i18n.ts`); le etichette lunghe usano lo spazio indivisibile dove una parola orfana romperebbe un comando (\"FRENO A MANO\").",
+        "section": "typography"
+      },
+      {
+        "name": "The Angoli dei Pollici Rule",
+        "body": "Gli angoli bassi appartengono ai pollici: nessuna informazione di gara va lì, nemmeno su desktop.",
+        "section": "layout"
+      },
+      {
+        "name": "The Centro Libero Rule",
+        "body": "Il centro dello schermo è la strada: niente vi si posa.",
+        "section": "layout"
+      },
+      {
+        "name": "The Galleggia Rule",
+        "body": "Il testo informativo galleggia sulla scena con la sua ombra; non riceve mai un fondo o un pannello. Solo i comandi da toccare hanno un velo.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do usare un solo accento, `citta`, su forme (tratti, bordi, anelli), e dare a ogni nuova città il suo valore di quel token senza toccare il resto.",
+      "Do accompagnare ogni comando con icona + etichetta e ogni stato con numero o testo (salute: segmenti + \"6/8\").",
+      "Do tenere la velocità in basso al centro, le informazioni di gara in alto a sinistra e a destra, gli angoli bassi ai pollici.",
+      "Do dare a ogni testo dell'HUD l'ombra doppia e usare cifre tabellari per ogni numero che cambia.",
+      "Do scrivere ogni testo in italiano e inglese e mostrare sempre l'attribuzione OpenStreetMap.",
+      "Do misurare ogni aggiunta all'HUD su un telefono medio (fps nell'HUD)."
+    ],
+    "donts": [
+      "Don't mettere pannelli, card o fondi dietro il testo informativo; il velo è solo per i comandi da toccare.",
+      "Don't introdurre un secondo colore d'accento (rosso danni, verde bonus) né affidare un'informazione solo al colore.",
+      "Don't posare informazioni di gara negli angoli bassi o al centro dello schermo.",
+      "Don't lasciare a schermo in gara un controllo che ha già fatto il suo lavoro (vedi il giroscopio).",
+      "Don't mettere testo piccolo nel colore città (come era KM/H) se non regge il contrasto sulla scena.",
+      "Don't azzerare le transizioni con movimento ridotto: 1ms, perché la logica che aspetta `transitionend` continui a funzionare."
+    ]
+  }
+}

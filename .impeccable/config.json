@@ -1,0 +1,13 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "design-system-font",
+        "value": "hud\",\"arial narrow\",sans-serif",
+        "createdAt": "2026-12-03T00:14:17.876Z"
+      }
+    ]
+  }
+}

@@ -1,7 +1,7 @@
 // Italiano + inglese fin da subito (PRODUCT.md). Lingua dal browser; ogni elemento con data-i18n viene riempito.
 const STRINGS = {
   it: { help: 'WASD / frecce · Spazio freno a mano · R raddrizza', gyro: 'Attiva giroscopio', gyroOn: 'Giroscopio attivo', gyroNo: 'Permesso negato',
-    left: 'SINISTRA', right: 'DESTRA', gas: 'GAS', brake: 'FRENO', handbrake: 'FRENO A MANO' },
+    left: 'SINISTRA', right: 'DESTRA', gas: 'GAS', brake: 'FRENO', handbrake: 'FRENO A\u00a0MANO' },
   en: { help: 'WASD / arrows · Space handbrake · R reset', gyro: 'Enable tilt steering', gyroOn: 'Tilt steering on', gyroNo: 'Permission denied',
     left: 'LEFT', right: 'RIGHT', gas: 'GAS', brake: 'BRAKE', handbrake: 'HANDBRAKE' },
 };
