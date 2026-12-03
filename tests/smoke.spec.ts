@@ -35,3 +35,11 @@ test('carica, disegna, l\'auto accelera e sterza a destra', async ({ page }) => 
   expect(turn, 'con D l\'auto gira a destra').toBeGreaterThan(0.05);
   expect(errors).toEqual([]);
 });
+
+test('i palazzi fermano l\'auto', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto('/prova.html'); // pagina leggera: serve solo il server di Vite
+  const r = (await page.evaluate("import('/tests/muro.page.ts').then((m) => m.crash())")) as { dist: number; speed: number };
+  expect(r.dist).toBeLessThan(40);
+  expect(r.speed).toBeLessThan(2);
+});

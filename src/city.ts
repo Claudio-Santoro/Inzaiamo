@@ -124,7 +124,7 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any) {
   // Collisioni edifici: una sola mesh statica con la stessa geometria che si vede.
   const v = bGeo.getAttribute('position').array as Float32Array;
   world.createStaticMeshQueued({ key: 'edifici', positions: v, indices: Uint32Array.from({ length: v.length / 3 }, (_, i) => i), x: 0, y: 0, z: 0 });
-  world.pumpMeshQueue(2);
+  world.pumpMeshQueue(Infinity); // tutte subito (suolo, marciapiedi, edifici): con un tetto, l'ultima restava in coda
 
   // Alberi (filari di Via Fardella e alberi singoli OSM): una InstancedMesh, cioè una draw call, e un solo
   // corpo statico composto per i tronchi, contro cui ci si schianta.
