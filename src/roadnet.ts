@@ -211,7 +211,9 @@ export function roadNet(roads: Road[], Hn: Hfn) {
       const d = Math.abs(s[i] - s[j]) * FADE;
       c2[i] = clampC(i, Math.min(c2[j] + d, Math.max(c2[j] - d, c2[i])));
     }
-    for (let pass = 0; pass < 2; pass++) c2 = c2.map((v, i) => { if (flat[i]) return v; const h = Math.min(2, i, s.length - 1 - i); let t = 0; for (let k = i - h; k <= i + h; k++) t += c2[k]; return t / (2 * h + 1); });
+    // media corta solo tra i campioni fuori dagli altipiani (dentro lo scarto cambia col terreno sotto), poi di nuovo
+    // nel cono
+    for (let pass = 0; pass < 2; pass++) c2 = c2.map((v, i) => { if (flat[i]) return v; let t = 0, m = 0; for (let k = Math.max(0, i - 2); k <= Math.min(s.length - 1, i + 2); k++) if (!flat[k]) { t += c2[k]; m++; } return clampC(i, t / m); });
     yy.splice(0, yy.length, ...c2.map((v, i) => (flat[i] ? yy[i] : Math.max(0, y[i] + v))));
     return { p, s, yy, cuts, flat };
   });

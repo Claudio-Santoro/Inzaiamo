@@ -79,7 +79,7 @@ export function streetDetails(roads: Road[], hill: boolean[] = [], builtUp: (p: 
       if (node(j).n >= 3 && e.w >= 7 && L > r + 8 && !bare(e.id) && builtUp([j[0], j[1]])) {
         const z = cut(pts, r - 3, r - 0.5), zm = cut(pts, r - 1.75, r - 1.75)[0];
         if (![-hw + 1, 0, hw - 1].some((o) => onRoad(off(zm, n, o), e.id)))
-          for (let o = -hw + 0.6; o + 0.5 <= hw - 0.4; o += 1) strip(B, z, o, o + 0.5, PAINT_Y, C_PAINT, CAT.paint, eid);
+          { const ez = edOf(z); for (let o = -hw + 0.6; o + 0.5 <= hw - 0.4; o += 1) strip(B, ez, z.length, o, o + 0.5, PAINT_Y, C_PAINT, CAT.paint, eid); }
       }
     }
   });
@@ -101,8 +101,9 @@ export function streetDetails(roads: Road[], hill: boolean[] = [], builtUp: (p: 
     // ai capi la normale della bocca (la stessa dell'incrocio), non quella della corda fino alla stazione dopo
     const tangent = (c: P3[]) => unitNormal(c[0], c[c.length - 1]);
     ns[0] = tangent(cut(trimmed, 0, Math.min(0.5, tl))); ns[ns.length - 1] = tangent(cut(trimmed, Math.max(0, tl - 0.5), tl));
-    if (up) strip(H, t, -hw, hw, ROAD_Y, C_ROAD, CAT.road, eid, ns); else strip(A, trimmed, -hw, hw, ROAD_Y, C_ROAD, CAT.road, eid); // carreggiata
-    if (e.w >= 6) for (const d of dashes(trimmed, tl)) strip(B, d, -0.07, 0.07, PAINT_Y, C_PAINT, CAT.paint, eid);
+    const E = edOf(t, ns); // tutti i bordi in salita da qui: stessi punti per carreggiata, lati e scarpate
+    if (up) strip(H, E, t.length, -hw, hw, ROAD_Y, C_ROAD, CAT.road, eid); else strip(A, edOf(trimmed), trimmed.length, -hw, hw, ROAD_Y, C_ROAD, CAT.road, eid); // carreggiata
+    if (e.w >= 6) for (const d of dashes(trimmed, tl)) strip(B, edOf(d), d.length, -0.07, 0.07, PAINT_Y, C_PAINT, CAT.paint, eid);
     if (e.w < 7 && !up) return;
 
     // Lati: a pezzi di 10 m. Marciapiede nell'abitato; in salita, fuori dall'abitato, banchina; niente dove il pezzo
@@ -123,7 +124,7 @@ export function streetDetails(roads: Road[], hill: boolean[] = [], builtUp: (p: 
       });
       let i0 = -1; // inizio del tratto di marciapiede
       const flush = (i1: number) => {
-        if (i0 >= 0 && i1 > i0) { const run = t.slice(i0, i1 + 1); if (up) sidewalk(B, run, s * hw, s * (hw + SIDE), eid, ns.slice(i0, i1 + 1)); else sidewalk(B, straighten(run), s * hw, s * (hw + SIDE), eid); }
+        if (i0 >= 0 && i1 > i0) { const run = t.slice(i0, i1 + 1); if (up) sidewalk(B, sub(E, i0), run.length, s * hw, s * (hw + SIDE), eid); else { const st = straighten(run); sidewalk(B, edOf(st), st.length, s * hw, s * (hw + SIDE), eid); } }
         i0 = -1;
       };
       for (let i = 0; i + 1 < t.length; i++) {
@@ -144,15 +145,14 @@ export function streetDetails(roads: Road[], hill: boolean[] = [], builtUp: (p: 
       if (!up) continue;
       // Banchine e riga di bordo.
       for (let i = 0; i + 1 < t.length; i++) if (kind[i] === 2) {
-        const a = [t[i], t[i + 1]], na = [ns[i], ns[i + 1]];
-        shoulder(H, a, s * hw, s * (hw + SIDE), eid, na);
-        strip(H, a, s * (hw - 0.45), s * (hw - 0.3), PAINT_Y, C_PAINT, CAT.paint, eid, na);
+        shoulder(H, sub(E, i), 2, s * hw, s * (hw + SIDE), eid);
+        strip(H, sub(E, i), 2, s * (hw - 0.45), s * (hw - 0.3), PAINT_Y, C_PAINT, CAT.paint, eid);
       }
       // Catene del bordo esterno per le scarpate: un punto per stazione, sul bordo del lato (o della carreggiata, se
       // il lato non c'è) e alla sua quota; due dove il lato cambia.
       let ch: Edge[] = [];
       const top = (k: number) => (k === 1 ? KERB : k === 2 ? SHOULDER_Y : ROAD_Y);
-      const at = (i: number, k: number): Edge => { const p = off(t[i], ns[i], s * (k ? hw + SIDE : hw)); return { o: [p[0], p[1], t[i][2] + top(k)], n: [ns[i][0] * s, ns[i][1] * s] }; };
+      const at = (i: number, k: number): Edge => { const p = E(i, s * (k ? hw + SIDE : hw)); return { o: [p[0], p[1], t[i][2] + top(k)], n: [ns[i][0] * s, ns[i][1] * s] }; };
       const close = () => { if (ch.length > 1) chains.push({ pts: ch, own: [] }); ch = []; };
       for (let i = 0; i + 1 < t.length; i++) {
         if (!ch.length || kind[i - 1] !== kind[i]) ch.push(at(i, kind[i]));
@@ -277,18 +277,18 @@ function cornerCurve(a: { p: P3; d: Pt }, b: { p: P3; d: Pt }, chord: number): P
   });
 }
 
-function sidewalk(B: Builder, pts: P3[], o0: number, o1: number, own: number, ns = normals(pts)) {
-  strip(B, pts, o0, o1, KERB, C_WALK, CAT.walk, own, ns);
-  wall(B, pts, o0, C_KERB, own, ns);
-  for (const i of [0, pts.length - 1]) { // testate, per non vedere la lastra "sospesa"
-    const a = off(pts[i], ns[i], o0), b = off(pts[i], ns[i], o1);
+function sidewalk(B: Builder, ed: Ed, n: number, o0: number, o1: number, own: number) {
+  strip(B, ed, n, o0, o1, KERB, C_WALK, CAT.walk, own);
+  wall(B, ed, n, o0, C_KERB, own);
+  for (const i of [0, n - 1]) { // testate, per non vedere la lastra "sospesa"
+    const a = ed(i, o0), b = ed(i, o1);
     quad(B, lift(a, ROAD_Y), lift(b, ROAD_Y), lift(b, KERB), lift(a, KERB), C_KERB, CAT.kerb, own);
   }
 }
 // Banchina: dal bordo della carreggiata scende di 2 cm fino al bordo esterno.
-function shoulder(B: Builder, pts: P3[], o0: number, o1: number, own: number, ns = normals(pts)) {
-  for (let i = 0; i + 1 < pts.length; i++)
-    quad(B, lift(off(pts[i], ns[i], o0), ROAD_Y), lift(off(pts[i + 1], ns[i + 1], o0), ROAD_Y), lift(off(pts[i + 1], ns[i + 1], o1), SHOULDER_Y), lift(off(pts[i], ns[i], o1), SHOULDER_Y), C_SHOULDER, CAT.shoulder, own);
+function shoulder(B: Builder, ed: Ed, n: number, o0: number, o1: number, own: number) {
+  for (let i = 0; i + 1 < n; i++)
+    quad(B, lift(ed(i, o0), ROAD_Y), lift(ed(i + 1, o0), ROAD_Y), lift(ed(i + 1, o1), SHOULDER_Y), lift(ed(i, o1), SHOULDER_Y), C_SHOULDER, CAT.shoulder, own);
 }
 
 type V3 = [number, number, number]; // x, z, quota
@@ -311,18 +311,49 @@ const tri = (B: Builder, a: P3, b: P3, c: P3, dy: number, col: RGB, cat: number,
 function quad(B: Builder, a: V3, b: V3, c: V3, d: V3, col: RGB, cat: number, own: number) {
   tri3(B, a, b, c, col, cat, own); tri3(B, a, c, d, col, cat, own);
 }
-function strip(B: Builder, pts: P3[], o0: number, o1: number, y: number, color: RGB, cat: number, own: number, ns = normals(pts)) {
-  for (let i = 0; i + 1 < pts.length; i++)
-    quad(B, lift(off(pts[i], ns[i], o0), y), lift(off(pts[i + 1], ns[i + 1], o0), y), lift(off(pts[i + 1], ns[i + 1], o1), y), lift(off(pts[i], ns[i], o1), y), color, cat, own);
+function strip(B: Builder, ed: Ed, n: number, o0: number, o1: number, y: number, color: RGB, cat: number, own: number) {
+  for (let i = 0; i + 1 < n; i++)
+    quad(B, lift(ed(i, o0), y), lift(ed(i + 1, o0), y), lift(ed(i + 1, o1), y), lift(ed(i, o1), y), color, cat, own);
 }
-function wall(B: Builder, pts: P3[], o: number, color: RGB, own: number, ns = normals(pts)) {
-  for (let i = 0; i + 1 < pts.length; i++) {
-    const a = off(pts[i], ns[i], o), b = off(pts[i + 1], ns[i + 1], o);
+function wall(B: Builder, ed: Ed, n: number, o: number, color: RGB, own: number) {
+  for (let i = 0; i + 1 < n; i++) {
+    const a = ed(i, o), b = ed(i + 1, o);
     quad(B, lift(a, ROAD_Y), lift(b, ROAD_Y), lift(b, KERB), lift(a, KERB), color, CAT.kerb, own);
   }
 }
 
 const off = (p: P3 | Pt, n: Pt, o: number): P3 => [p[0] + n[0] * o, p[1] + n[1] * o, p[2] ?? 0];
+// Bordo a distanza o dalla linea, punto per stazione. Sul lato interno di una curva più stretta di o (tornanti) i
+// punti tornerebbero indietro e l'asfalto si sovrapporrebbe a sé stesso a quote diverse: lì si fondono in uno (i capi
+// restano fermi, combaciano con gli incroci). Un bordo si calcola una volta: carreggiata, lati e scarpate lo
+// condividono.
+type Ed = (i: number, o: number) => P3;
+function edOf(pts: P3[], ns: Pt[] = normals(pts)): Ed {
+  const memo = new Map<number, P3[]>();
+  return (i, o) => {
+    let q = memo.get(o);
+    if (!q) { q = unfold(pts, ns, o); memo.set(o, q); }
+    return q[i];
+  };
+}
+const sub = (ed: Ed, k: number): Ed => (i, o) => ed(i + k, o);
+function unfold(pts: P3[], ns: Pt[], o: number): P3[] {
+  const q = pts.map((p, i) => off(p, ns[i], o)), n = q.length, same = (a: P3, b: P3) => a[0] === b[0] && a[1] === b[1];
+  for (let it = 0; it < n; it++) {
+    let i = 1;
+    for (; i < n; i++) {
+      const dx = q[i][0] - q[i - 1][0], dz = q[i][1] - q[i - 1][1];
+      if (dx * dx + dz * dz > 1e-8 && dx * (pts[i][0] - pts[i - 1][0]) + dz * (pts[i][1] - pts[i - 1][1]) < 0) break;
+    }
+    if (i === n) break;
+    let a = i - 1, b = i;
+    while (a > 0 && same(q[a - 1], q[a])) a--;
+    while (b < n - 1 && same(q[b + 1], q[b])) b++;
+    const m: P3 = a === 0 ? q[0] : b === n - 1 ? q[n - 1] : [0, 1, 2].map((k) => q.slice(a, b + 1).reduce((t, p) => t + p[k], 0) / (b - a + 1)) as P3;
+    for (let k = a; k <= b; k++) q[k] = [m[0], m[1], m[2]];
+  }
+  return q;
+}
 const mid = (a: P3, b: P3): P3 => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
 const mid2 = (a: Pt, b: Pt): Pt => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
 function unitNormal(a: P3 | Pt, b: P3 | Pt): Pt {
