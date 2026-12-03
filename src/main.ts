@@ -58,6 +58,9 @@ function chase(dt: number) {
 const speedEl = document.getElementById('speed')!, fpsEl = document.getElementById('fps')!, arcEl = document.getElementById('arc')!, tipEl = document.getElementById('tip')!;
 const ARC_MAX = 240; // km/h a fondo scala (punta dell'auto ~223)
 let last = performance.now(), fps = 60, simTime = 0;
+// Per le misure sul telefono: grafica usata e secondi dall'apertura della pagina al primo fotogramma.
+const backend = (renderer.backend as any).isWebGPUBackend ? 'WebGPU' : 'WebGL2';
+let startup = '';
 renderer.setAnimationLoop((now) => {
   const dt = Math.min((now - last) / 1000, 0.25);
   last = now;
@@ -74,7 +77,8 @@ renderer.setAnimationLoop((now) => {
   const pct = Math.min(100, (kmh / ARC_MAX) * 100);
   arcEl.style.strokeDashoffset = String(100 - pct);
   tipEl.style.strokeDasharray = `0 ${Math.max(0, pct - 3)} 3 200`; // ultimi 3 punti dell'arco
-  fpsEl.textContent = `${Math.round(fps)} fps`;
+  startup ||= `${(performance.now() / 1000).toFixed(1)} s`;
+  fpsEl.textContent = `${Math.round(fps)} fps · ${backend} · ${startup}`;
 });
 
 document.getElementById('gyro')?.addEventListener('click', async (e) => {

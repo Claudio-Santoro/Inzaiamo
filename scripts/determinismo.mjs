@@ -4,6 +4,7 @@
 // Uso: node scripts/determinismo.mjs [chromium firefox webkit]
 import { chromium, firefox, webkit } from '@playwright/test';
 import os from 'node:os';
+import { readFileSync } from 'node:fs';
 
 const URL = process.env.URL ?? 'http://localhost:5173';
 const CHROME = `${os.homedir()}/.cache/ms-playwright/chromium-1228/chrome-linux64/chrome`; // vedi playwright.config.ts
@@ -22,6 +23,10 @@ for (const name of want) {
   await b.close();
 }
 const names = Object.keys(results);
+// prova.html confronta il telefono con questa impronta: se la fisica o la città cambiano va aggiornata.
+const REF = readFileSync(`${import.meta.dirname}/../prova.html`, 'utf8').match(/const REF = '([0-9a-f]+)'/)[1];
+const first = results[names[0]]?.marks.at(-1);
+if (first && first !== REF) console.log(`ATTENZIONE: aggiorna REF in prova.html (${REF} → ${first})`);
 if (names.length < 2) { console.log('Servono almeno due browser per il confronto.'); process.exit(names.length ? 0 : 1); }
 let same = true;
 for (const n of names.slice(1)) {

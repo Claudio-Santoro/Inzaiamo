@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inzaiamo · prova del telefono / phone check</title>
+<style>
+  :root { color-scheme: dark; --ok: #3ccf6e; --ko: #ff5a4f; }
+  body { margin: 0; padding: 20px; font: 16px/1.45 system-ui, sans-serif; background: #0d0f14; color: #fff; max-width: 40rem; }
+  h1 { font-size: 1.3rem; margin: 0 0 4px; }
+  .en { color: #aab; font-size: .9em; }
+  dl { display: grid; gap: 2px 14px; margin: 18px 0; }
+  dt { color: #aab; font-size: .9em; }
+  dd { margin: 0 0 10px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  @media (min-width: 640px) { dl { grid-template-columns: auto 1fr; } dd { margin: 0; } }
+  #esito { font-size: 1.4rem; font-weight: 700; padding: 10px 14px; border-radius: 8px; background: #222631; }
+  #esito.ok { box-shadow: inset 6px 0 var(--ok); } #esito.ko { box-shadow: inset 6px 0 var(--ko); }
+  a .en { color: inherit; }
+  a { display: inline-block; margin-top: 10px; padding: 12px 18px; border-radius: 8px; background: #ff6a00; color: #000; font-weight: 700; text-decoration: none; }
+</style>
+</head>
+<body>
+<h1>Prova del telefono <span class="en">/ Phone check</span></h1>
+<p>Guida di prova di 20 s con la fisica del gioco, senza grafica. <span class="en">20 s scripted drive with the game physics, no graphics.</span></p>
+<div id="esito" role="status">In corso… <span class="en">Running…</span></div>
+<dl id="dati" hidden>
+  <dt>Impronta <span class="en">fingerprint</span></dt><dd id="impronta"></dd>
+  <dt>PC di riferimento <span class="en">reference PC</span></dt><dd id="rif"></dd>
+  <dt>Costruzione città <span class="en">city build</span></dt><dd id="build"></dd>
+  <dt>Fisica per passo <span class="en">physics per step</span></dt><dd id="passo"></dd>
+  <dt>Processori <span class="en">cores</span></dt><dd id="cpu"></dd>
+  <dt>Dispositivo <span class="en">device</span></dt><dd id="ua"></dd>
+</dl>
+<p>Poi apri il gioco e guarda in basso: fps, grafica (WebGPU o WebGL2) e tempo di avvio.
+<span class="en">Then open the game and read the bottom line: fps, graphics backend and startup time.</span></p>
+<a href="/">Apri il gioco <span class="en">/ Open the game</span></a>
+<script type="module">
+  // Impronta della stessa guida su PC x86 (Chromium, Firefox, WebKit). scripts/determinismo.mjs avvisa se è superata.
+  const REF = 'a6f2423d6d5a3eb0';
+  const $ = (id) => document.getElementById(id);
+  try {
+    const r = await (await import('/tests/determinismo.page.ts')).drive();
+    const fp = r.marks.at(-1), same = fp === REF;
+    let diverge = '';
+    if (!same) diverge = ' · ' + `diverge al secondo ${r.marks.length} o prima / diverges by second ${r.marks.length}`;
+    $('esito').className = same ? 'ok' : 'ko';
+    $('esito').innerHTML = same ? '✓ Uguale al PC <span class="en">/ Same as PC</span>' : '✗ Diversa dal PC <span class="en">/ Differs from PC</span>' + diverge;
+    $('impronta').textContent = `${fp} (fine ${r.end.join(', ')})`;
+    $('rif').textContent = REF;
+    $('build').textContent = `${Math.round(r.buildMs)} ms`;
+    $('passo').textContent = `${r.stepMs.toFixed(2)} ms (budget 16,7)`;
+    $('cpu').textContent = `${navigator.hardwareConcurrency ?? '?'} · RAM ${navigator.deviceMemory ?? '?'} GB`;
+    $('ua').textContent = r.ua;
+    $('dati').hidden = false;
+  } catch (e) {
+    $('esito').className = 'ko';
+    $('esito').textContent = `Errore / Error: ${e.message}`;
+  }
+</script>
+</body>
+</html>
