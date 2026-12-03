@@ -3,7 +3,9 @@
 import type * as THREE from 'three/webgpu';
 import type { CityData } from './city';
 
-const S = 0.5; // px dell'immagine per metro
+// px dell'immagine per metro. ponytail: con Erice l'immagine è ~3600×2200 (8 Mpx, sotto il limite iOS di 16,7);
+// per altre città, a tessere.
+const S = 0.3;
 
 export function createMinimap(data: CityData, el: HTMLCanvasElement) {
   // Estensione: le strade più un margine (la costa OSM chiude il poligono di terra molto più in là).

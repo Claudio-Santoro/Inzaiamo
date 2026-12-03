@@ -6,14 +6,16 @@ import { createJoltWorld } from '../src/physics/jolt-world.js';
 import { buildCity } from '../src/city';
 import { createCar } from '../src/car';
 import { createTraffic } from '../src/traffic';
+import { loadTerrain } from '../src/terrain';
 
 export async function drive() {
   const Jolt = await initJolt();
   const world: any = createJoltWorld(Jolt), scene = new THREE.Scene();
   const data = await (await fetch('/data/fardella.json')).json();
   const t0 = performance.now();
-  const car = createCar(Jolt, world, scene, buildCity(data, scene, world));
-  const traffic = createTraffic(Jolt, world, scene, data); // come in main.ts: il traffico entra nella fisica
+  const city = buildCity(data, scene, world, await loadTerrain()); // come in main.ts: rilievo, città, traffico
+  const car = createCar(Jolt, world, scene, city);
+  const traffic = createTraffic(Jolt, world, scene, data, city.level); // come in main.ts: il traffico entra nella fisica
   const t1 = performance.now();
   // Copione: 0-4 s gas; 4-6 s gas + destra; 6-7 s freno a mano + sinistra; 7-12 s gas + sinistra a metà; 12-14 s freno; 14-20 s gas + destra.
   const at = (s: number): Record<string, number | boolean> => s < 4 ? { gas: 1, steer: 0 } : s < 6 ? { gas: 1, steer: 1 } : s < 7 ? { gas: 0, steer: -1, handbrake: true }

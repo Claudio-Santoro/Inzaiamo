@@ -26,8 +26,8 @@ export const TUNE = {
 //   steerLow / steerHigh / L: angolo di sterzo da fermo e a velocità massima (rad), passo (m)
 export const ASSIST = { yaw: 0.25, aMax: 48, grip: 0.25, drift: 0.85, driftGrip: 0.03, driftDecel: 3, steerLow: 0.5, steerHigh: 0.16, L: 2.7 };
 
-export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x: number; z: number; heading: number }) {
-  const heightAt = () => 0; // Trapani è piatta
+export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x: number; z: number; heading: number; level?: (x: number, z: number) => number }) {
+  const heightAt = spawn.level ?? (() => 0); // quota stradale (città piatta, salita a Erice): rete e ripartenze del kit
   // heading della città: avanti = (cos h, -sin h) sul piano XZ; yaw di Jolt: 0 = +Z → atan2(dx, dz).
   const yaw = Math.atan2(Math.cos(spawn.heading), -Math.sin(spawn.heading));
   const car = new WheeledVehicle(world, { ...TUNE, spawn: { x: spawn.x, z: spawn.z }, yaw, heightAt });

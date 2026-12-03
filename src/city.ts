@@ -1,14 +1,16 @@
 // Dati OSM (già in metri locali, vedi scripts/fetch-osm.mjs) → strade a nastro + edifici estrusi, ciascuno in UNA mesh.
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { streetDetails, ROAD_COLOR } from './streets';
+import { streetDetails, oneFace, ROAD_COLOR } from './streets';
 import { facadeMaterial, tagBuilding } from './facades';
-import { buildRoute, ANELLO_FARDELLA } from './route';
+import { buildRoute, ANELLO_FARDELLA, ANELLO_LUNGOMARE } from './route';
+import { flatTerrain, type Terrain } from './terrain';
+import { bakeCar } from './carModel';
 import { positionWorld, time, mx_noise_vec3, vec3, normalize, transformNormalToView } from 'three/tsl';
 
 type Pt = [number, number];
 export type CityData = {
-  roads: { name: string; w: number; pts: Pt[]; oneway?: 1 }[];
+  roads: { name: string; w: number; pts: Pt[]; oneway?: 1; alley?: 1 }[];
   buildings: { h: number; pts: Pt[] }[];
   trees?: Pt[];
   land?: Pt[][]; // terraferma e isolotti dalla costa OSM (scripts/fetch-osm.mjs)
@@ -19,9 +21,12 @@ export const SEA_Y = -0.8; // pelo dell'acqua: sotto la banchina (0) e sopra il 
 
 // Centro storico: tufo e intonaci ocra; città nuova: intonaci chiari, bianchi e pastello delle palazzine.
 const FACADES_OLD = ['#d9bf8c', '#cfae78', '#e0c99c', '#c9a46e', '#d8c4a0', '#bfa27a'];
+// Erice: pietra calcarea grigio-beige del borgo medievale.
+const FACADES_ERICE = ['#a8997d', '#9c8e74', '#b3a487', '#928670', '#ad9f84', '#a19378'];
+const ERICE_X = 4200;
 const FACADES_NEW = ['#eadfc8', '#e3d0ae', '#f0e6d2', '#e6cfa6', '#e8c9b4', '#ddd3bf', '#efdcb4', '#d8c7aa', '#f2ece0'];
 
-export function buildCity(data: CityData, scene: THREE.Scene, world: any) {
+export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrain: Terrain = flatTerrain()) {
   // Terreno: Trapani è piatta. La terraferma viene dalla costa OSM, con una banchina di pietra lungo la riva; sotto c'è
   // il mare, senza fondo: chi esce dalla banchina cade in acqua (car.ts lo fa galleggiare e poi lo riporta in strada).
   const polys = data.land ?? [[[-3000, -3000], [3000, -3000], [3000, 3000], [-3000, 3000]]];
@@ -60,20 +65,39 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any) {
     scene.add(b);
   }
   scene.add(sea());
+  // Monte di Erice: mesh e collisioni dal rilievo (terrain.ts). Le strade che salgono seguono il profilo `level`.
+  terrain.build(scene);
+  terrain.colliders(world);
+  const { profiles, level } = terrain.roads(data.roads);
+  const hill: number[] = []; // collisioni di carreggiate e incroci sul pendio (in piano basta il suolo)
 
-  // Strade: per ogni punto della polilinea, due vertici spostati di ±w/2 sulla normale media.
-  const pos: number[] = [], idx: number[] = [];
-  for (const r of data.roads) {
-    const base = pos.length / 3, n = r.pts.length;
+  // Strade: per ogni punto della polilinea, due vertici spostati di ±w/2 sulla normale media. Sul pendio i punti sono
+  // quelli del profilo (ogni 5 m, quota liscia, piano in sezione) e sotto i bordi c'è un muretto che scende di 4 m.
+  const pos: number[] = [], idx: number[] = [], wall: number[] = [];
+  data.roads.forEach((r, ri) => {
+    const pr = profiles[ri], pts = pr ?? r.pts.map(([x, z]): [number, number, number] => [x, z, 0]);
+    const base = pos.length / 3, n = pts.length;
     for (let i = 0; i < n; i++) {
-      const a = r.pts[Math.max(0, i - 1)], b = r.pts[Math.min(n - 1, i + 1)];
+      const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)];
       const dx = b[0] - a[0], dz = b[1] - a[1], len = Math.hypot(dx, dz) || 1;
       const nx = (-dz / len) * r.w * 0.5, nz = (dx / len) * r.w * 0.5;
-      const [x, z] = r.pts[i];
-      pos.push(x + nx, 0.03, z + nz, x - nx, 0.03, z - nz);
-      if (i > 0) { const k = base + (i - 1) * 2; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
+      const [x, z, y] = pts[i];
+      pos.push(x + nx, y + 0.03, z + nz, x - nx, y + 0.03, z - nz);
+      if (i > 0) {
+        const k = base + (i - 1) * 2;
+        idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2);
+        if (pr) {
+          const P = (v: number, c: number) => pos[v * 3 + c];
+          for (const t of [k, k + 1, k + 2, k + 1, k + 3, k + 2]) hill.push(P(t, 0), P(t, 1), P(t, 2));
+          for (const [u, v] of [[k, k + 2], [k + 1, k + 3]]) {
+            const ax = P(u, 0), ay = P(u, 1), az = P(u, 2), bx = P(v, 0), by = P(v, 1), bz = P(v, 2);
+            wall.push(ax, ay, az, bx, by, bz, bx, by - 4, bz, ax, ay, az, bx, by - 4, bz, ax, ay - 4, az);
+          }
+        }
+      }
     }
-  }
+  });
+  if (wall.length) scene.add(new THREE.Mesh(tris(wall), new THREE.MeshStandardMaterial({ color: '#9c9483', roughness: 0.95, side: THREE.DoubleSide })));
   const roadGeo = new THREE.BufferGeometry();
   roadGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   roadGeo.setIndex(idx);
@@ -83,10 +107,24 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any) {
   scene.add(roads);
   // Incroci, marciapiedi e segnaletica in una mesh; marciapiedi e cordoli sono anche collisioni (si sale sul cordolo).
   // Si costruiscono subito (~150 ms su desktop) perché la fisica deve essere uguale su ogni dispositivo dal primo passo.
-  const details = streetDetails(data.roads);
+  // Abitato: celle di 20 m con un vertice di edificio entro una cella. Fuori, niente marciapiedi né arredo.
+  const built = new Set<number>(), bk = (x: number, z: number) => (Math.floor(x / 20) + 4096) * 8192 + Math.floor(z / 20) + 4096;
+  for (const b of data.buildings) for (const [x, z] of b.pts) built.add(bk(x, z));
+  const builtUp = ([x, z]: Pt) => { for (let dz = -20; dz <= 20; dz += 20) for (let dx = -20; dx <= 20; dx += 20) if (built.has(bk(x + dx, z + dz))) return true; return false; };
+  // Le strade che salgono a Erice (provinciali e regionali): niente marciapiedi né sosta, come chiesto.
+  const details = streetDetails(data.roads, builtUp, (id) => /Strada (Provinciale|Regionale)/.test(data.roads[id].name));
+  // Sul pendio i dettagli (incroci, marciapiedi, segnaletica) salgono alla quota stradale; l'asfalto degli incroci lì
+  // diventa anche collisione.
+  const lift = (a: ArrayLike<number> & { [i: number]: number }) => { for (let i = 0; i < a.length; i += 3) { const y = level(a[i], a[i + 2]); if (y) a[i + 1] += y; } };
+  lift(details.geometry.getAttribute('position').array as Float32Array);
+  lift(details.solid);
+  lift(details.asphalt);
+  details.geometry.computeVertexNormals();
+  for (let i = 0; i < details.asphalt.length; i += 9) if (details.asphalt[i + 1] > 0.1) hill.push(...details.asphalt.subarray(i, i + 9));
+  if (hill.length) { const p = oneFace(hill); world.createStaticMeshQueued({ key: 'strade in salita', positions: p, indices: Uint32Array.from({ length: p.length / 3 }, (_, i) => i), x: 0, y: 0, z: 0 }); }
   // Percorsi di gara sgombri: niente auto in sosta entro 8 m dalla linea (i circuiti di Burnout sono chiusi).
-  const race = [buildRoute(data, ANELLO_FARDELLA).pts];
-  details.parked = details.parked.filter(([x, z]) => !race.some((pts) => pts.some((a, i) => segDist(x, z, a, pts[(i + 1) % pts.length]) < 8)));
+  const race = [buildRoute(data, ANELLO_FARDELLA).pts, buildRoute(data, ANELLO_LUNGOMARE).pts];
+  details.parked = details.parked.filter(([x, z]) => terrain.H(x, z) === 0 && !race.some((pts) => pts.some((a, i) => segDist(x, z, a, pts[(i + 1) % pts.length]) < 8)));
   scene.add(split(details.geometry, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide }), 600, false));
   world.createStaticMeshQueued({ key: 'marciapiedi', positions: details.solid, indices: Uint32Array.from({ length: details.solid.length / 3 }, (_, i) => i), x: 0, y: 0, z: 0 });
 
@@ -98,18 +136,16 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any) {
     new THREE.BoxGeometry(1.6, 0.08, 0.08).translate(0.75, 6.9, 0).toNonIndexed(),
     new THREE.BoxGeometry(0.5, 0.12, 0.25).translate(1.4, 6.85, 0).toNonIndexed(),
   ])!;
-  scene.add(instances(lampGeo, new THREE.MeshStandardMaterial({ color: '#3d4245', roughness: 0.6, metalness: 0.5 }), details.lamps));
-  const carGeo = mergeGeometries([
-    new THREE.BoxGeometry(1.75, 0.7, 4.1).translate(0, 0.55, 0).toNonIndexed(),
-    new THREE.BoxGeometry(1.55, 0.55, 2.1).translate(0, 1.17, -0.25).toNonIndexed(),
-  ])!;
+  const lamps = details.lamps.map(([x, z, a]) => [x, z, a, level(x, z) + 0.15]), parked = details.parked.map(([x, z, a]) => [x, z, a, level(x, z)]);
+  scene.add(instances(lampGeo, new THREE.MeshStandardMaterial({ color: '#3d4245', roughness: 0.6, metalness: 0.5 }), lamps));
+  const carGeo = bakeCar().translate(0, 0.6, 0); // la stessa auto del traffico, ruote a terra
   const PARKED = ['#d9d6cf', '#8c9196', '#2c3036', '#6d2a2a', '#2f4a63', '#b9b4a6', '#54606b', '#f0eee8'];
-  const cars = instances(carGeo, new THREE.MeshStandardMaterial({ roughness: 0.4, metalness: 0.3 }), details.parked, (i) => PARKED[(i * 37) % PARKED.length]);
+  const cars = instances(carGeo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.3 }), parked, (i) => PARKED[(i * 37) % PARKED.length]);
   cars.traverse((o) => (o.castShadow = true));
   scene.add(cars);
   world.createStaticCompound([
-    ...details.lamps.map(([x, z]) => ({ x, y: 3.5, z, hx: 0.12, hy: 3.5, hz: 0.12 })),
-    ...details.parked.map(([x, z, a]) => ({ x, y: 0.75, z, hx: 0.88, hy: 0.7, hz: 2.05, rotation: yq(a) })),
+    ...lamps.map(([x, z, , y]) => ({ x, y: y + 3.5, z, hx: 0.12, hy: 3.5, hz: 0.12 })),
+    ...parked.map(([x, z, a, y]) => ({ x, y: y + 0.75, z, hx: 0.88, hy: 0.7, hz: 2.05, rotation: yq(a) })),
   ]);
 
   // Edifici: ExtrudeGeometry triangola anche il tetto; il colore per-edificio sta nei vertici.
@@ -121,17 +157,21 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any) {
     const cx = b.pts.reduce((s, p) => s + p[0], 0) / b.pts.length, cz = b.pts.reduce((s, p) => s + p[1], 0) / b.pts.length;
     const ligny = Math.hypot(cx - LIGNY[0], cz - LIGNY[1]) < 30;
     if (ligny) { b = { ...b, h: 15 }; merlons.push(battlements(b.pts, b.h)); }
+    // Sul pendio: base sotto il punto più basso del lotto, e il palazzo si allunga verso valle (piano in più a valle).
+    const hs = b.pts.map(([x, z]) => terrain.H(x, z)), lo = Math.min(...hs), hi = Math.max(...hs);
+    const y0 = hi > 0 ? lo - 0.5 : 0, depth = b.h + (hi > 0 ? hi - lo + 0.5 : 0);
     // Cisterne d'acqua sui tetti delle palazzine: tipiche della Sicilia (una o due, a caso fisso).
     const rr = ((i * 40503) >>> 0) % 100;
-    if (cx > -1000 && b.h > 9 && rr < 70 && inPoly([cx, cz], b.pts)) {
-      tanks.push([cx, cz, rr, b.h]);
-      if (rr < 30 && inPoly([cx + 2.2, cz], b.pts)) tanks.push([cx + 2.2, cz, rr * 2, b.h]);
+    if (cx > -1000 && cx < ERICE_X && b.h > 9 && rr < 70 && inPoly([cx, cz], b.pts)) {
+      tanks.push([cx, cz, rr, y0 + depth]);
+      if (rr < 30 && inPoly([cx + 2.2, cz], b.pts)) tanks.push([cx + 2.2, cz, rr * 2, y0 + depth]);
     }
     const shape = new THREE.Shape(b.pts.map(([x, z]) => new THREE.Vector2(x, -z)));
-    const g = new THREE.ExtrudeGeometry(shape, { depth: b.h, bevelEnabled: false });
-    g.rotateX(-Math.PI / 2);
-    const pal = b.pts[0][0] < -1000 ? FACADES_OLD : FACADES_NEW, r = ((i * 2654435761) >>> 0) / 4294967296;
-    tagBuilding(g, c.set(ligny ? '#cdb084' : pal[Math.floor(r * 7919) % pal.length]), b.h, ligny ? -1 : r);
+    const g = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false });
+    g.rotateX(-Math.PI / 2).translate(0, y0, 0);
+    const pal = b.pts[0][0] < -1000 ? FACADES_OLD : b.pts[0][0] > ERICE_X ? FACADES_ERICE : FACADES_NEW, r = ((i * 2654435761) >>> 0) / 4294967296;
+    // Erice: seme ≥ 2 = borgo medievale nello shader (conci di pietra, porte al piano terra, niente balconi).
+    tagBuilding(g, c.set(ligny ? '#cdb084' : pal[Math.floor(r * 7919) % pal.length]), depth, ligny ? -1 : pal === FACADES_ERICE ? 2 + r * 0.99 : r);
     parts.push(g);
   });
   const bGeo = mergeGeometries(parts)!;
@@ -168,14 +208,14 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any) {
     trees.forEach(([x, z], i) => {
       const r = ((i * 2654435761) >>> 0) / 4294967296; // pseudo-casuale fisso: stessi alberi su ogni dispositivo
       sc.setScalar(0.85 + r * 0.4);
-      mtx.compose(new THREE.Vector3(x, 0, z), q.setFromAxisAngle(up, r * 6.28), sc);
+      mtx.compose(new THREE.Vector3(x, level(x, z), z), q.setFromAxisAngle(up, r * 6.28), sc);
       mesh.setMatrixAt(i, mtx);
       mesh.setColorAt(i, c.set(GREENS[i % GREENS.length]));
     });
     mesh.castShadow = true;
     scene.add(mesh);
     trunk.dispose(); crown.dispose();
-    world.createStaticCompound(trees.map(([x, z]) => ({ x, y: 1.5, z, hx: 0.25, hy: 1.5, hz: 0.25 })));
+    world.createStaticCompound(trees.map(([x, z]) => ({ x, y: level(x, z) + 1.5, z, hx: 0.25, hy: 1.5, hz: 0.25 })));
   }
 
   // Partenza: a metà del tratto più lungo di Via Fardella, rivolti lungo la strada.
@@ -183,7 +223,7 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any) {
     .sort((a, b) => b.pts.length - a.pts.length)[0] ?? data.roads[0];
   const m = Math.floor((fardella.pts.length - 1) / 2);
   const [x0, z0] = fardella.pts[m], [x1, z1] = fardella.pts[m + 1];
-  return { x: x0, z: z0, heading: Math.atan2(-(z1 - z0), x1 - x0) };
+  return { x: x0, z: z0, heading: Math.atan2(-(z1 - z0), x1 - x0), level };
 }
 
 function paint(g: THREE.BufferGeometry, color: string) {

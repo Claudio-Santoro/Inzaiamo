@@ -40,8 +40,10 @@ export function facadeMaterial() {
   const railBar = rail.mul(step(0.62, fract(p.x.mul(7))).add(step(1.04, p.y)).min(1));
   const slabShade = balcAbove.mul(inside(p, 0.45, 3.15, FLOOR - 0.45, FLOOR));
 
-  const shop = ground.mul(inside(p, 0.45, 3.15, 0, 2.75));
-  const win = upper.mul(inside(p, 1.15, 2.45, mix(float(0.85), float(0.18), balc), 2.6));
+  // Borgo medievale (Erice, seed ≥ 2): al piano terra porte e finestre invece di vetrine e saracinesche.
+  const borgo = step(1.5, seed);
+  const shop = ground.mul(inside(p, 0.45, 3.15, 0, 2.75)).mul(float(1).sub(borgo));
+  const win = upper.add(ground.mul(borgo)).min(1).mul(inside(p, 1.15, 2.45, mix(float(0.85), float(0.18), balc), 2.6));
   const sill = upper.mul(float(1).sub(balc)).mul(inside(p, 1, 2.6, 0.72, 0.85));
   const cornice = step(bh.sub(0.45), h);
   const plinth = step(h, 0.4).mul(float(1).sub(shop));
@@ -63,6 +65,13 @@ export function facadeMaterial() {
   wallCol = mix(wallCol, vec3(0.13, 0.13, 0.14), railBar);
   wallCol = mix(wallCol, vec3(0.8, 0.78, 0.74), slab);
   wallCol = mix(wallCol, shopCol, shop);
+  // Conci di pietra irregolari: corsi da 45 cm, giunti sfalsati ogni 0,6-1,1 m, tono che varia da concio a concio.
+  const course = floor(h.div(0.45)), shift = course.mul(0.53), len = float(0.6).add(rnd(vec2(course, id)).mul(0.5));
+  const block = floor(u.add(shift).div(len));
+  const joint = step(0.94, fract(h.div(0.45))).add(step(0.96, fract(u.add(shift).div(len)))).min(1);
+  const stone = borgo.mul(float(1).sub(win));
+  wallCol = mix(wallCol, wallCol.mul(float(0.88).add(rnd(vec2(block, course.add(id))).mul(0.2))), stone);
+  wallCol = mix(wallCol, wallCol.mul(0.82), stone.mul(joint));
   const roofCol = mix(base.mul(0.8), color('#9d9586'), 0.5); // terrazze piatte
 
   // seed < 0: monumento in pietra, niente finestre né negozi (Torre di Ligny)

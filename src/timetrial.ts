@@ -10,7 +10,7 @@ const LAPS = 2, PASS = 13, LOST = 320, GHOST_EVERY = 3; // m per passare una por
 type Pose = { x: number; y: number; z: number; yaw: number };
 type Best = { steps: number; ghost: number[] };
 
-export function createTimeTrial(route: Route, id: string, scene: THREE.Scene) {
+export function createTimeTrial(route: Route, id: string, scene: THREE.Scene, level: (x: number, z: number) => number = () => 0) {
   const KEY = `inzaiamo.tt.${id}`;
   let best: Best | null = null;
   try { best = JSON.parse(localStorage.getItem(KEY) ?? 'null'); } catch { /* record illeggibile: si riparte */ }
@@ -20,7 +20,7 @@ export function createTimeTrial(route: Route, id: string, scene: THREE.Scene) {
   const startGate = buildGate(scene, true), nextGate = buildGate(scene, false);
   const place = (g: THREE.Group, i: number) => {
     const { p, dir } = route.gates[i];
-    g.position.set(p[0], 0, p[1]);
+    g.position.set(p[0], level(p[0], p[1]), p[1]);
     g.rotation.y = Math.atan2(dir[0], dir[1]); // la fascia di traverso alla strada
   };
   place(startGate, 0);

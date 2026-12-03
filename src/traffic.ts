@@ -10,7 +10,7 @@ type Pt = [number, number];
 const COUNT = 14, SPEED = [11, 15], NEAR = 300, FAR = 480, MIN_W = 9;
 const COLORS = ['#d9d6cf', '#8c9196', '#2c3036', '#6d2a2a', '#2f4a63', '#b9b4a6', '#3d5a3a', '#f0eee8', '#9a7b4f'];
 
-export function createTraffic(Jolt: any, world: any, scene: THREE.Scene, data: CityData) {
+export function createTraffic(Jolt: any, world: any, scene: THREE.Scene, data: CityData, level: (x: number, z: number) => number = () => 0) {
   // Grafo dei viali: nodo -> vicini con la larghezza della strada.
   const key = (p: Pt) => p.join();
   const pos = new Map<string, Pt>(), adj = new Map<string, { k: string; w: number; one: boolean }[]>();
@@ -41,11 +41,12 @@ export function createTraffic(Jolt: any, world: any, scene: THREE.Scene, data: C
     const [x, z] = lane(c, 0);
     c.mark = [x, z];
     const [fx, fz] = dir(c);
-    rp.Set(x, 0.8, z); q.Set(0, Math.sin(Math.atan2(fx, fz) / 2), 0, Math.cos(Math.atan2(fx, fz) / 2));
+    const y = level(x, z) + 0.8;
+    rp.Set(x, y, z); q.Set(0, Math.sin(Math.atan2(fx, fz) / 2), 0, Math.cos(Math.atan2(fx, fz) / 2));
     bi.SetPositionAndRotation(c.id, rp, q, Jolt.EActivation_Activate);
     v3.Set(0, 0, 0); bi.SetAngularVelocity(c.id, v3);
     c.cmd = [fx * c.speed, fz * c.speed]; v3.Set(c.cmd[0], 0, c.cmd[1]); bi.SetLinearVelocity(c.id, v3);
-    c.prev.set(x, 0.8, z);
+    c.prev.set(x, y, z);
   };
   const dir = (c: Car): Pt => {
     const [ax, az] = pos.get(c.from)!, [bx, bz] = pos.get(c.to)!, l = Math.hypot(bx - ax, bz - az) || 1;

@@ -7,6 +7,7 @@ import { readInput, enableGyro } from './input';
 import { t } from './i18n';
 import { createMinimap } from './minimap';
 import { createBackdrop } from './backdrop';
+import { loadTerrain } from './terrain';
 import { dentCar } from './carModel';
 import { buildRoute, ANELLO_FARDELLA, ANELLO_LUNGOMARE } from './route';
 import { createTimeTrial } from './timetrial';
@@ -20,10 +21,11 @@ import { setupSky } from './sky';
 const renderer = new THREE.WebGPURenderer({ antialias: true });
 // Avvio in parallelo (ticket 09): fisica, GPU e dati della città non dipendono l'uno dall'altro.
 // Fisica a passo fisso 60 Hz (dentro world.step): stessa simulazione su ogni dispositivo, base per il multiplayer.
-const [Jolt, data] = await Promise.all([
+const [Jolt, data, , terrain] = await Promise.all([
   initJolt(),
   fetch('/data/fardella.json').then((r) => r.json() as Promise<CityData>),
   renderer.init(),
+  loadTerrain(), // rilievo di Erice (TINITALY)
 ]);
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5)); // mobile-first: oltre 1.5 il costo cresce più della resa
 renderer.setSize(innerWidth, innerHeight);
@@ -33,7 +35,7 @@ document.getElementById('game')!.append(renderer.domElement);
 
 const scene = new THREE.Scene();
 const sky = setupSky(renderer, scene);
-const backdrop = createBackdrop(scene);
+const backdrop = createBackdrop(scene, terrain.backdrop());
 
 const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.3, 2500);
 addEventListener('resize', () => {
@@ -43,13 +45,14 @@ addEventListener('resize', () => {
 });
 
 const world: any = createJoltWorld(Jolt); // kit JS senza tipi (src/physics/)
-const car = createCar(Jolt, world, scene, buildCity(data, scene, world));
+const city = buildCity(data, scene, world, terrain), level = city.level;
+const car = createCar(Jolt, world, scene, city);
 const minimap = createMinimap(data, document.getElementById('minimap') as HTMLCanvasElement);
-const traffic = createTraffic(Jolt, world, scene, data);
+const traffic = createTraffic(Jolt, world, scene, data, level);
 const anello = buildRoute(data, ANELLO_FARDELLA);
-const trial = createTimeTrial(anello, 'anello-fardella', scene);
+const trial = createTimeTrial(anello, 'anello-fardella', scene, level);
 const lungomare = buildRoute(data, ANELLO_LUNGOMARE);
-const race = createRace(Jolt, world, scene, lungomare);
+const race = createRace(Jolt, world, scene, lungomare, level);
 const ttHud = { tt: document.getElementById('tt')!, banner: document.getElementById('result')! };
 const noHud = { tt: document.createElement('div'), banner: document.createElement('div') };
 // Evento mostrato in HUD e minimappa: quello in corso, altrimenti quello col portale di partenza più vicino.
@@ -74,6 +77,7 @@ function chase(dt: number) {
   camera.updateProjectionMatrix();
   sky.follow(car.mesh.position);
   cullCity(camera.position);
+  terrain.update(camera.position);
   backdrop.update(camera.position);
   minimap.update(car.mesh.position, fwd, car.speed(), shown.target(), race.rivals());
 }

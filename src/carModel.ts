@@ -8,21 +8,21 @@ const W = 1.84; // larghezza della scocca
 
 // Estrude un profilo (x = lunghezza, y = altezza) largo `w`, centrato, con la lunghezza lungo z.
 // Profilo infittito (un punto ogni 25 cm) e diviso in larghezza: servono vertici perché le ammaccature si vedano.
-function profile(pts: [number, number][], w: number, bevel: number) {
+function profile(pts: [number, number][], w: number, bevel: number, densify = true) {
   const dense: THREE.Vector2[] = [];
   pts.forEach(([x, y], i) => {
     const [nx, ny] = pts[(i + 1) % pts.length], n = Math.max(1, Math.round(Math.hypot(nx - x, ny - y) / 0.25));
-    for (let k = 0; k < n; k++) dense.push(new THREE.Vector2(x + ((nx - x) * k) / n, y + ((ny - y) * k) / n));
+    for (let k = 0; k < (densify ? n : 1); k++) dense.push(new THREE.Vector2(x + ((nx - x) * k) / n, y + ((ny - y) * k) / n));
   });
   const g = new THREE.ExtrudeGeometry(new THREE.Shape(dense),
-    { depth: w - bevel * 2, steps: 6, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 2, curveSegments: 4 });
+    { depth: w - bevel * 2, steps: densify ? 6 : 1, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: densify ? 2 : 1, curveSegments: 4 });
   return g.translate(0, 0, -(w - bevel * 2) / 2).rotateY(-Math.PI / 2);
 }
 
-export function buildCarMesh(paint: string) {
-  const body = profile([[-2.08, -0.32], [2.02, -0.32], [2.12, -0.12], [2.06, 0.1], [1.75, 0.22], [0.75, 0.34], [-1.6, 0.4], [-2.02, 0.34], [-2.12, 0.05]], W, 0.07);
-  const glass = profile([[0.72, 0.33], [0.12, 0.74], [-0.9, 0.76], [-1.62, 0.39]], W - 0.24, 0.05);
-  const roof = profile([[0.1, 0.74], [0.18, 0.79], [-0.88, 0.81], [-0.95, 0.76]], W - 0.3, 0.03);
+export function buildCarMesh(paint: string, dense = true) {
+  const body = profile([[-2.08, -0.32], [2.02, -0.32], [2.12, -0.12], [2.06, 0.1], [1.75, 0.22], [0.75, 0.34], [-1.6, 0.4], [-2.02, 0.34], [-2.12, 0.05]], W, 0.07, dense);
+  const glass = profile([[0.72, 0.33], [0.12, 0.74], [-0.9, 0.76], [-1.62, 0.39]], W - 0.24, 0.05, dense);
+  const roof = profile([[0.1, 0.74], [0.18, 0.79], [-0.88, 0.81], [-0.95, 0.76]], W - 0.3, 0.03, dense);
   const bumpers = mergeGeometries([
     new THREE.BoxGeometry(W - 0.1, 0.16, 0.18).translate(0, -0.26, 2.05).toNonIndexed(),
     new THREE.BoxGeometry(W - 0.1, 0.16, 0.18).translate(0, -0.26, -2.06).toNonIndexed(),
@@ -45,11 +45,11 @@ export function buildCarMesh(paint: string) {
 }
 
 /** Ruota: gomma + cerchio a cinque razze, asse lungo x (come la ruota del kit). */
-export function buildWheel(radius: number, width: number) {
+export function buildWheel(radius: number, width: number, sides = 20) {
   const g = new THREE.Group();
-  const tyre = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, width, 20).rotateZ(Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#16171a', roughness: 0.85 }));
+  const tyre = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, width, sides).rotateZ(Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#16171a', roughness: 0.85 }));
   const rimMat = new THREE.MeshStandardMaterial({ color: '#c9ccd1', metalness: 0.8, roughness: 0.25 });
-  const dish = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.66, radius * 0.66, width + 0.02, 16).rotateZ(Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#2a2c30', metalness: 0.5, roughness: 0.4 }));
+  const dish = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.66, radius * 0.66, width + 0.02, Math.min(16, sides)).rotateZ(Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#2a2c30', metalness: 0.5, roughness: 0.4 }));
   const spokes = new THREE.Mesh(mergeGeometries([0, 1, 2, 3, 4].map((k) =>
     new THREE.BoxGeometry(width + 0.05, radius * 1.22, 0.08).translate(0, radius * 0.0, 0).rotateX((k * Math.PI * 2) / 5).toNonIndexed()))!, rimMat);
   tyre.castShadow = true;
@@ -93,8 +93,9 @@ export function dentCar(mesh: THREE.Object3D, zones: number[]) {
 /** Auto intera (scocca + ruote ferme) cotta in una geometria con colori ai vertici: per il traffico in InstancedMesh,
  *  una chiamata di disegno per tutte. Scocca bianca: la vernice la dà il colore d'istanza. */
 export function bakeCar(): THREE.BufferGeometry {
-  const car = buildCarMesh('#ffffff');
-  for (const [x, z] of [[-0.82, 1.35], [0.82, 1.35], [-0.82, -1.3], [0.82, -1.3]]) { const w = buildWheel(0.34, 0.24); w.position.set(x, -0.26, z); car.add(w); }
+  // Versione leggera: profilo non infittito (le ammaccature qui non servono) e ruote a 8 lati, ~1/4 dei triangoli.
+  const car = buildCarMesh('#ffffff', false);
+  for (const [x, z] of [[-0.82, 1.35], [0.82, 1.35], [-0.82, -1.3], [0.82, -1.3]]) { const w = buildWheel(0.34, 0.24, 8); w.position.set(x, -0.26, z); car.add(w); }
   car.updateMatrixWorld(true);
   const parts: THREE.BufferGeometry[] = [];
   car.traverse((o) => {

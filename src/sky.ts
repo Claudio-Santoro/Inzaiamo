@@ -39,8 +39,10 @@ export function setupSky(renderer: THREE.WebGPURenderer, scene: THREE.Scene) {
 
   return {
     sun,
-    /** Il sole (e la sua mappa d'ombra) segue l'auto, sempre dalla stessa direzione. */
+    /** Il sole (e la sua mappa d'ombra) segue l'auto, sempre dalla stessa direzione; il cielo (un cubo di 4 km) le sta
+     *  centrato attorno, se no salendo a Erice se ne esce. */
     follow(p: THREE.Vector3) {
+      sky.position.copy(p);
       sun.position.copy(p).addScaledVector(SUN_DIR, 150);
       sun.target.position.copy(p);
     },

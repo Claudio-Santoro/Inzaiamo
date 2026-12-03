@@ -1,21 +1,19 @@
-// Fondali lontani: Monte Erice a est e le Egadi a ovest, oltre il piano lontano della camera (2,5 km). Ogni rilievo è
+// Fondali lontani: il monte di Erice (dal rilievo vero, terrain.ts) a est e le Egadi a ovest, oltre il piano lontano della camera (2,5 km). Ogni rilievo è
 // scalato attorno alla camera (k < 1) a ogni frame: da lì l'immagine è identica a quella vera, parallasse compresa,
 // ma tutto sta dentro il piano lontano. Si disegnano per primi e senza profondità: la città passa sempre davanti.
-// Forme procedurali dalle quote OSM (picchi), non un modello del terreno: la salita a Erice ne vorrà uno vero.
+// Le Egadi sono forme procedurali dalle quote OSM (picchi); il monte di Erice arriva già fatto come mesh.
 import * as THREE from 'three/webgpu';
 
 type Hill = { x: number; z: number; r: number; h: number; steep?: number; west?: number; bumps?: [number, number, number, number][] };
 // Coordinate di gioco (m, x est, z = -nord) dalle stesse costanti di scripts/fetch-osm.mjs.
 const HILLS: Hill[] = [
-  // Monte Erice (751 m), ripido sul lato ovest verso Trapani; Pizzo Argenteria (321 m) ai piedi. Erice in cima.
-  { x: 5888, z: -1780, r: 3300, h: 751, steep: 1.5, west: 1.35, bumps: [[3138, -448, 900, 300]] },
   { x: -17100, z: 9900, r: 4200, h: 300, steep: 2.2 }, // Favignana
   { x: -16200, z: 3260, r: 2400, h: 278, steep: 1.6 }, // Levanzo
   { x: -40800, z: 5490, r: 3300, h: 686, steep: 1.3 }, // Marettimo
 ];
 const HAZE = new THREE.Color('#b7cddd'); // come la foschia di sky.ts
 
-export function createBackdrop(scene: THREE.Scene) {
+export function createBackdrop(scene: THREE.Scene, extra: THREE.Mesh | null = null) {
   const meshes = HILLS.map((hill) => {
     const g = hillGeometry(hill);
     const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, fog: false, flatShading: true }));
@@ -26,6 +24,14 @@ export function createBackdrop(scene: THREE.Scene) {
     scene.add(m);
     return { m, hill };
   });
+  if (extra) { // monte vero: stesso trattamento, centro e raggio dalla sua sfera
+    extra.geometry.computeBoundingSphere();
+    const { center, radius } = extra.geometry.boundingSphere!;
+    extra.matrixAutoUpdate = false; extra.renderOrder = -1; extra.frustumCulled = false;
+    (extra.material as THREE.Material).depthTest = (extra.material as THREE.Material).depthWrite = false;
+    scene.add(extra);
+    meshes.push({ m: extra as any, hill: { x: center.x, z: center.z, r: radius, h: 0 } });
+  }
   const s = new THREE.Matrix4(), t = new THREE.Vector3();
   return {
     /** Ogni frame, con la posizione della camera. */

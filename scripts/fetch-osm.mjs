@@ -1,10 +1,11 @@
 // Scarica da Overpass strade, edifici, alberi, costa e spiagge di Trapani (penisola: Via Fardella, centro storico,
-// lungomare e porto) e li salva in metri locali con origine su Via Fardella.
+// lungomare e porto), di Casa Santa e del monte fino a Erice, e li salva in metri locali con origine su Via Fardella.
 // Uso: npm run osm   — dati © OpenStreetMap contributors, licenza ODbL (attribuzione nel gioco e nel README).
 import { writeFileSync } from 'node:fs';
 
-const [S, W, N, E] = [38.0060, 12.4920, 38.0300, 12.5480]; // penisola di Trapani fino a Villa Rosina
+const [S, W, N, E] = [38.0060, 12.4920, 38.0480, 12.6060]; // penisola di Trapani, Casa Santa, salita e borgo di Erice
 const ORIGIN = { lat: 38.0193, lon: 12.5250 }; // centro circa di Via Fardella = (0,0) nel gioco
+const ERICE_X = 4200; // a est di qui: borgo di Erice e case sul monte
 const DRIVABLE = 'motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|pedestrian'; // le pedonali del centro si guidano, come in Burnout
 
 const query = `[out:json][timeout:90];
@@ -42,7 +43,7 @@ function guessHeight(kind, pts, id) {
   let a = 0;
   for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) a += pts[j][0] * pts[i][1] - pts[i][0] * pts[j][1];
   a = Math.abs(a) / 2;
-  const old = pts[0][0] < -1000;
+  const old = pts[0][0] < -1000 || pts[0][0] > ERICE_X; // centro storico e borgo medievale di Erice
   let lv;
   if (/^(garage|garages|shed|roof|hut|kiosk|carport|service|toilets|container)$/.test(kind)) lv = 1;
   else if (/^(church|cathedral|chapel)$/.test(kind)) return 15 + r * 6;
@@ -55,6 +56,8 @@ function guessHeight(kind, pts, id) {
 }
 
 const WIDTH = { primary: 12, secondary: 11, tertiary: 9, unclassified: 7, residential: 7, living_street: 5, service: 4, pedestrian: 6 };
+// Ci devono stare due auto, una per corsia: almeno 7 m. I vicoli allargati (alley) pesano di più nei percorsi di gara.
+const MIN_W = 7, SIDE = 2;
 const roads = [], buildings = [], trees = [], rows = [];
 for (const el of elements) {
   if (el.type === 'node') { trees.push(toXZ(el)); continue; }
@@ -64,7 +67,8 @@ for (const el of elements) {
   if (t.natural === 'tree_row') rows.push(pts);
   else if (t.highway) {
     const one = t.oneway === 'yes' || t.oneway === '1' ? 1 : t.oneway === '-1' ? -1 : 0; // senso unico (-1: contro il disegno)
-    roads.push({ name: t.name ?? '', w: +t.width || WIDTH[t.highway] || 7, pts: one === -1 ? pts.reverse() : pts, ...(one ? { oneway: 1 } : {}) });
+    const w0 = +t.width || WIDTH[t.highway] || 7;
+    roads.push({ name: t.name ?? '', w: Math.max(MIN_W, w0), pts: one === -1 ? pts.reverse() : pts, ...(one ? { oneway: 1 } : {}), ...(w0 < MIN_W ? { alley: 1 } : {}) });
   } else {
     const h = +t.height || (+t['building:levels'] ? +t['building:levels'] * 3.2 + 0.6 : guessHeight(t.building, pts, el.id));
     buildings.push({ h: +h.toFixed(1), pts: pts.slice(0, -1) }); // OSM chiude il poligono ripetendo il primo punto
@@ -80,12 +84,48 @@ for (const pts of rows) for (let i = 1; i < pts.length; i++) {
   }
 }
 
+// Le facciate che invadono carreggiata e marciapiede (vicoli allargati, mappature imprecise) arretrano fino al bordo
+// del marciapiede; gli edifici che si riducono a poco spariscono, e così gli alberi in mezzo alla strada.
+// ponytail: spinta vertice per vertice, due passate; poligoni storti se una strada attraversa un edificio (archi, androni).
+{
+  const CELL = 25, grid = new Map();
+  for (const r of roads) for (let i = 1; i < r.pts.length; i++) {
+    const a = r.pts[i - 1], b = r.pts[i], c = r.w / 2 + SIDE;
+    for (let cx = Math.floor((Math.min(a[0], b[0]) - c) / CELL); cx <= Math.floor((Math.max(a[0], b[0]) + c) / CELL); cx++)
+      for (let cz = Math.floor((Math.min(a[1], b[1]) - c) / CELL); cz <= Math.floor((Math.max(a[1], b[1]) + c) / CELL); cz++)
+        (grid.get(cx + ',' + cz) ?? grid.set(cx + ',' + cz, []).get(cx + ',' + cz)).push([a, b, c, r.w / 2]);
+  }
+  const near = ([x, z]) => grid.get(Math.floor(x / CELL) + ',' + Math.floor(z / CELL)) ?? [];
+  const area = (pts) => { let s = 0; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) s += pts[j][0] * pts[i][1] - pts[i][0] * pts[j][1]; return Math.abs(s) / 2; };
+  const push = (p) => {
+    for (const [a, b, c] of near(p)) {
+      const dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz || 1, t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / l2));
+      const qx = a[0] + dx * t, qz = a[1] + dz * t, d = Math.hypot(p[0] - qx, p[1] - qz);
+      if (d < c && d > 1e-3) { p[0] = +(qx + ((p[0] - qx) / d) * c).toFixed(1); p[1] = +(qz + ((p[1] - qz) / d) * c).toFixed(1); }
+    }
+  };
+  let moved = 0, dropped = 0;
+  for (let i = buildings.length - 1; i >= 0; i--) {
+    const b = buildings[i], a0 = area(b.pts), before = JSON.stringify(b.pts);
+    for (let k = 0; k < 2; k++) b.pts.forEach(push);
+    if (JSON.stringify(b.pts) !== before) moved++;
+    if (area(b.pts) < Math.max(15, a0 * 0.4)) { buildings.splice(i, 1); dropped++; }
+  }
+  const before = trees.length;
+  for (let i = trees.length - 1; i >= 0; i--) {
+    const p = trees[i];
+    if (near(p).some(([a, b, , hw]) => { const dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz || 1, t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / l2)); return Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dz * t) < hw - 0.2; })) trees.splice(i, 1);
+  }
+  console.log(`facciate arretrate: ${moved} edifici, ${dropped} tolti; alberi in strada tolti: ${before - trees.length}`);
+}
+
 // Costa: le vie natural=coastline hanno la terra a sinistra. Le aperte si concatenano (fine = inizio della successiva)
 // e la terraferma si chiude con due punti lontani verso est, dove a Trapani non c'è mare; le chiuse sono isolotti.
 // Riquadro più ampio di quello delle strade, così il mare si vede fino all'orizzonte.
-const coast = await overpass(`[out:json][timeout:90];way["natural"="coastline"](38.000,12.48,38.04,12.57);out geom;`);
+const COAST = '38.000,12.48,38.075,12.66'; // fino alla costa nord sotto Erice
+const coast = await overpass(`[out:json][timeout:90];way["natural"="coastline"](${COAST});out geom;`);
 // Spiagge (sabbia): poligoni sulla terraferma, a filo della costa.
-const beach = (await overpass(`[out:json][timeout:90];way["natural"="beach"]["surface"!~"rock|stone|pebbles"](38.000,12.48,38.04,12.57);out geom;`))
+const beach = (await overpass(`[out:json][timeout:90];way["natural"="beach"]["surface"!~"rock|stone|pebbles"](${COAST});out geom;`))
   .filter((w) => w.nodes[0] === w.nodes.at(-1)).map((w) => w.geometry.map(toXZ).slice(0, -1));
 const land = [], open = coast.filter((w) => w.nodes[0] !== w.nodes.at(-1));
 for (const w of coast) if (w.nodes[0] === w.nodes.at(-1)) land.push(w.geometry.map(toXZ).slice(0, -1));
@@ -93,7 +133,7 @@ const chain = [open.find((w) => !open.some((v) => v.nodes.at(-1) === w.nodes[0])
 while (chain.length < open.length) chain.push(open.find((w) => w.nodes[0] === chain.at(-1).nodes.at(-1)));
 const shore = chain.flatMap((w, i) => (i ? w.geometry.slice(1) : w.geometry)).map(toXZ);
 const [first, last] = [shore[0], shore.at(-1)];
-land.push([...shore, [8000, last[1]], [8000, first[1]]]);
+land.push([...shore, [14000, last[1]], [14000, first[1]]]); // chiusura lontano a est, dove non c'è mare
 
 const out = { attribution: '© OpenStreetMap contributors (ODbL)', origin: ORIGIN, roads, buildings, trees, land, beach };
 writeFileSync(new URL('../public/data/fardella.json', import.meta.url), JSON.stringify(out));

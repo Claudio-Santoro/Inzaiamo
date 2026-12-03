@@ -15,7 +15,9 @@ const rgb = (hex: string) => new THREE.Color(hex).toArray() as RGB;
 export const ROAD_COLOR = '#4a4846'; // grigio caldo: sotto il cielo un grigio freddo vira al blu
 const C_ROAD = rgb(ROAD_COLOR), C_WALK = rgb('#b9b2a4'), C_KERB = rgb('#dcd8cf'), C_PAINT = rgb('#ecebe6');
 
-export function streetDetails(roads: Road[]) {
+/** builtUp(p): c'è un abitato attorno? Fuori (campagna) niente marciapiedi, lampioni né sosta; bare(id): strada
+ *  sempre senza (le provinciali che salgono a Erice). */
+export function streetDetails(roads: Road[], builtUp: (p: Pt) => boolean = () => true, bare: (id: number) => boolean = () => false) {
   // Incroci: nodi toccati da due o più strade. Raggio libero = carreggiata più larga + marciapiede.
   const use = new Map<string, { n: number; hw: number }>();
   for (const r of roads) for (const p of r.pts) {
@@ -67,7 +69,7 @@ export function streetDetails(roads: Road[]) {
     const trimmed = cut(e.pts, r0, L - r1), tl = L - r0 - r1;
     if (e.w >= 6) for (let s = 1; s + DASH <= tl - 1; s += DASH + GAP) strip(B, cut(trimmed, s, s + DASH), -0.07, 0.07, PAINT_Y, C_PAINT);
     const t = resample(trimmed, 10);
-    if (e.w < 7) continue; // niente marciapiedi su vicoli e strade di servizio
+    if (e.w < 7) continue;
 
     // Marciapiedi: a pezzi di 10 m, saltando quelli che cadrebbero su un'altra strada.
     const ns = normals(t);
@@ -77,13 +79,13 @@ export function streetDetails(roads: Road[]) {
       for (let i = 0; i + 1 < t.length; i++) {
         const m: Pt = [(t[i][0] + t[i + 1][0]) / 2, (t[i][1] + t[i + 1][1]) / 2];
         const nm: Pt = [(ns[i][0] + ns[i + 1][0]) / 2, (ns[i][1] + ns[i + 1][1]) / 2];
-        if (onRoad(off(m, nm, s * (hw + SIDE / 2)), e.id)) { flush(); continue; }
+        if (bare(e.id) || onRoad(off(m, nm, s * (hw + SIDE / 2)), e.id) || !builtUp(m)) { flush(); continue; }
         if ((i + (s > 0 ? 0 : 2)) % 4 === 0) { // un lampione ogni 40 m per lato, sfalsati
           const [x, z] = off(m, nm, s * (hw + SIDE - 0.45));
           lamps.push([x, z, Math.atan2(s * nm[1], -s * nm[0])]);
         }
-        // Auto in sosta sulle strade di quartiere, circa una piazzola su due (pseudo-casuale fisso).
-        if (e.w === 7 && ((e.id * 7919 + i * 104729 + (s > 0 ? 1 : 0) * 15485863) >>> 0) % 100 < 45) {
+        // Auto in sosta sui viali (da 9 m: restano due corsie libere), circa una piazzola su due (pseudo-casuale fisso).
+        if (e.w >= 9 && ((e.id * 7919 + i * 104729 + (s > 0 ? 1 : 0) * 15485863) >>> 0) % 100 < 45) {
           const [x, z] = off(m, nm, s * (hw - 1.15)), dx = t[i + 1][0] - t[i][0], dz = t[i + 1][1] - t[i][1];
           parked.push([x, z, Math.atan2(dx, dz) + (s > 0 ? 0 : Math.PI)]);
         }
@@ -127,13 +129,25 @@ export function streetDetails(roads: Road[]) {
   geo.setAttribute('position', new THREE.Float32BufferAttribute(B.pos, 3));
   geo.setAttribute('color', new THREE.Float32BufferAttribute(B.col, 3));
   geo.computeVertexNormals();
-  // Fisica: gli stessi triangoli di marciapiedi e cordoli, anche al rovescio (Jolt ignora le facce girate e qui
-  // l'avvolgimento dipende dal lato della strada).
-  const solid = new Float32Array(B.solid.length * 2);
-  solid.set(B.solid);
-  for (let i = 0; i < B.solid.length; i += 9)
-    solid.set([...B.solid.slice(i, i + 3), ...B.solid.slice(i + 6, i + 9), ...B.solid.slice(i + 3, i + 6)], B.solid.length + i);
-  return { geometry: geo, solid, lamps, parked };
+  // Fisica: il piano dei marciapiedi. Le pareti dei cordoli (15 cm) non servono: le ruote del kit toccano a raggio
+  // verticale e salgono sul piano; la scocca sta più in alto. Con le pareti erano 3 triangoli su 4 (memoria di Jolt).
+  const solid = oneFace(B.solid, false);
+  return { geometry: geo, solid, asphalt: Float32Array.from(B.road), lamps, parked };
+}
+
+/** Triangoli per le collisioni di Jolt, che ignora le facce girate: quelli orizzontali girati verso l'alto (uno solo),
+ *  le pareti in tutti e due i versi (l'avvolgimento qui dipende dal lato della strada), o tolte con walls = false. */
+export function oneFace(t: ArrayLike<number>, walls = true) {
+  const out: number[] = [];
+  for (let i = 0; i < t.length; i += 9) {
+    const ax = t[i + 3] - t[i], ay = t[i + 4] - t[i + 1], az = t[i + 5] - t[i + 2], bx = t[i + 6] - t[i], by = t[i + 7] - t[i + 1], bz = t[i + 8] - t[i + 2];
+    const nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx, flat = Math.abs(ny) > 0.5 * Math.hypot(nx, ny, nz);
+    const fwd = [t[i], t[i + 1], t[i + 2], t[i + 3], t[i + 4], t[i + 5], t[i + 6], t[i + 7], t[i + 8]];
+    const back = [t[i], t[i + 1], t[i + 2], t[i + 6], t[i + 7], t[i + 8], t[i + 3], t[i + 4], t[i + 5]];
+    if (!flat) { if (walls) out.push(...fwd, ...back); }
+    else out.push(...(ny > 0 ? fwd : back));
+  }
+  return Float32Array.from(out);
 }
 
 // Curva quadratica da a a b con controllo nell'incrocio delle due linee dei cordoli; dritta se non si incontrano davanti.
@@ -164,10 +178,11 @@ type RGB = [number, number, number];
 const vert = (B: Builder, p: V3, c: RGB) => {
   B.pos.push(p[0], p[2], p[1]); B.col.push(c[0], c[1], c[2]);
   if (c === C_WALK || c === C_KERB) B.solid.push(p[0], p[2], p[1]); // marciapiedi e cordoli sono anche fisica
+  else if (c === C_ROAD) B.road.push(p[0], p[2], p[1]); // asfalto degli incroci: fisica sul pendio
 };
 
-type Builder = { pos: number[]; col: number[]; solid: number[] };
-const builder = (): Builder => ({ pos: [], col: [], solid: [] });
+type Builder = { pos: number[]; col: number[]; solid: number[]; road: number[] };
+const builder = (): Builder => ({ pos: [], col: [], solid: [], road: [] });
 
 // V3 = [x, z, y]: i punti arrivano dal piano della mappa più un'altezza.
 function quad(B: Builder, a: V3, b: V3, c: V3, d: V3, col: RGB) {

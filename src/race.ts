@@ -13,7 +13,7 @@ const LAPS = 2, RIVALS = 5, PASS = 14, OFF_ROUTE = 70, RESPAWN = 240, TAKEDOWN_B
 const LIVERY = ['#1d6fe0', '#f2c200', '#19a35b', '#7a3fd1', '#ff7a1a'];
 const PACE = [37, 35.5, 34, 33, 31.5]; // m/s sui rettilinei (il giocatore arriva a ~62)
 
-export function createRace(Jolt: any, world: any, scene: THREE.Scene, route: Route) {
+export function createRace(Jolt: any, world: any, scene: THREE.Scene, route: Route, level: (x: number, z: number) => number = () => 0) {
   const P = route.pts, N = P.length, L = route.length, cum = [0];
   for (let i = 0; i < N; i++) cum.push(cum[i] + Math.hypot(P[(i + 1) % N][0] - P[i][0], P[(i + 1) % N][1] - P[i][1]));
   // Punto e direzione alla distanza s lungo il giro.
@@ -49,16 +49,17 @@ export function createRace(Jolt: any, world: any, scene: THREE.Scene, route: Rou
   const put = (r: Rival, s: number, v: number) => {
     const [[x, z], [fx, fz]] = at(s);
     r.s = s; r.v = v; r.free = 0; r.stuck = 0;
-    rp.Set(x - fz * r.lane, 0.8, z + fx * r.lane); q.Set(0, Math.sin(Math.atan2(fx, fz) / 2), 0, Math.cos(Math.atan2(fx, fz) / 2));
+    const y = level(x - fz * r.lane, z + fx * r.lane) + 0.8;
+    rp.Set(x - fz * r.lane, y, z + fx * r.lane); q.Set(0, Math.sin(Math.atan2(fx, fz) / 2), 0, Math.cos(Math.atan2(fx, fz) / 2));
     bi.SetPositionAndRotation(r.id, rp, q, Jolt.EActivation_Activate);
     v3.Set(0, 0, 0); bi.SetAngularVelocity(r.id, v3);
     r.cmd = [fx * v, fz * v]; v3.Set(r.cmd[0], 0, r.cmd[1]); bi.SetLinearVelocity(r.id, v3);
-    r.prev.set(x - fz * r.lane, 0.8, z + fx * r.lane);
+    r.prev.set(x - fz * r.lane, y, z + fx * r.lane);
   };
   const park = (r: Rival, i: number) => { rp.Set(0, -200 - i * 5, 0); bi.SetPosition(r.id, rp, Jolt.EActivation_DontActivate); v3.Set(0, 0, 0); bi.SetLinearVelocity(r.id, v3); r.prev.set(0, -200, 0); };
 
   const startGate = buildGate(scene, true), nextGate = buildGate(scene, false);
-  const place = (g: THREE.Group, i: number) => { const { p, dir } = route.gates[i]; g.position.set(p[0], 0, p[1]); g.rotation.y = Math.atan2(dir[0], dir[1]); };
+  const place = (g: THREE.Group, i: number) => { const { p, dir } = route.gates[i]; g.position.set(p[0], level(p[0], p[1]), p[1]); g.rotation.y = Math.atan2(dir[0], dir[1]); };
   place(startGate, 0);
 
   let state: 'free' | 'run' | 'cool' = 'free', me = 0, off = 0, cool = 0, takedowns = 0, flash = 0, next = 1, lap = 1, steps = 0;
