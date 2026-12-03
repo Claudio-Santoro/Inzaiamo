@@ -10,6 +10,7 @@ import { createBackdrop } from './backdrop';
 import { dentCar } from './carModel';
 import { buildRoute, ANELLO_FARDELLA } from './route';
 import { createTimeTrial } from './timetrial';
+import { createAudio } from './audio';
 import { setupSky } from './sky';
 
 // WebGPU dove c'è, altrimenti three passa da solo a WebGL2.
@@ -63,7 +64,8 @@ function chase(dt: number) {
 }
 
 const saluteEl = document.getElementById('salute')!, hpEl = document.getElementById('hp')!, segs = [...saluteEl.querySelectorAll('i')], crashEl = document.getElementById('crash')!;
-let dentVersion = 0, shownSegs = -1;
+let dentVersion = 0, shownSegs = -1, lastHealth = 100;
+const audio = createAudio();
 const speedEl = document.getElementById('speed')!, fpsEl = document.getElementById('fps')!, arcEl = document.getElementById('arc')!, tipEl = document.getElementById('tip')!;
 const ARC_MAX = 240; // km/h a fondo scala (punta dell'auto ~223)
 let last = performance.now(), fps = 60, simTime = 0;
@@ -87,7 +89,12 @@ renderer.setAnimationLoop((now) => {
   car.sync(alpha);
   trial.frame(ttHud, alpha);
   const dmg = car.damage();
-  if (dmg.version !== dentVersion) { dentVersion = dmg.version; dentCar(car.mesh, dmg.zones); }
+  if (dmg.version !== dentVersion) {
+    dentVersion = dmg.version; dentCar(car.mesh, dmg.zones);
+    if (car.health() < lastHealth) audio.crash(Math.min(1, (lastHealth - car.health()) / 50));
+  }
+  lastHealth = car.health();
+  audio.update(car.speed(), readInput().gas, car.slip());
   const on = Math.ceil(car.health() / 12.5);
   if (on !== shownSegs) {
     shownSegs = on;

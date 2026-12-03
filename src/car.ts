@@ -128,6 +128,12 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
       const p = car.body.GetPosition(), q = car.body.GetRotation(), qx = q.GetX(), qy = q.GetY(), qz = q.GetZ(), qw = q.GetW();
       return { x: p.GetX(), y: p.GetY(), z: p.GetZ(), yaw: Math.atan2(2 * (qx * qz + qw * qy), 1 - 2 * (qx * qx + qy * qy)) };
     },
+    /** Velocità laterale (m/s): quanto l'auto scivola di fianco (per lo stridio delle gomme). */
+    slip() {
+      const v = car.body.GetLinearVelocity(), q = car.body.GetRotation(), qx = q.GetX(), qy = q.GetY(), qz = q.GetZ(), qw = q.GetW();
+      const fx = 2 * (qx * qz + qw * qy), fz = 1 - 2 * (qx * qx + qy * qy), fl = Math.hypot(fx, fz) || 1;
+      return Math.abs((v.GetX() * fz - v.GetZ() * fx) / fl);
+    },
     health: () => health,
     wrecked: () => wreck > 0,
     /** Ammaccature per zona (muso, coda, destra, sinistra) e un contatore che cambia a ogni nuovo danno. */
