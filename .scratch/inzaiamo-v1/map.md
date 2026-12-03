@@ -28,6 +28,7 @@ La spec della **v1 giocabile** di Inzaiamo (takedown stile Burnout in città ita
 - [blender-mcp da WSL](issues/03-blender-mcp.md): collegato; server MCP su Windows lanciato da WSL, Blender solo su localhost, telemetria spenta; percorsi WSL in Blender come `//wsl.localhost/Ubuntu/...`.
 - [Mondo visivo e HUD](issues/08-mondo-visivo.md): lo standard del genere (scelta dell'utente); corsivo Saira bianco, un colore per città solo su forme; tachimetro ad arco al centro, comandi negli angoli; sistema in `DESIGN.md`.
 - [Determinismo tra browser](issues/11-determinismo-browser.md): Chromium, Firefox e WebKit identici al bit su 20 s di guida con collisioni (`npm run determinismo`); niente da cambiare ora; resta da verificare su telefoni ARM reali prima del netcode.
+- [Generatori di città](issues/10-confronto-generatori-citta.md): resta `city.ts` (15k triangoli, 3 draw call, 29 KB); OSM2World pesa 80 volte tanto e non fa né tetti (mancano i dati) né incroci; Blosm free non aggiunge niente. Da OSM2World si prendono gli alberi (filare di Via Fardella) come InstancedMesh. Prototipo sul branch `wayfinder/10-generatori-citta`.
 
 ## Not yet specified
 
