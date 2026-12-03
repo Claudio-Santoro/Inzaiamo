@@ -1,0 +1,30 @@
+<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;background:#9cc3e0}canvas{display:block}</style></head>
+<body><script type="module">
+import * as THREE from 'three/webgpu';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { buildCity } from '/src/city.ts';
+const q = new URLSearchParams(location.search), which = q.get('m'), view = q.get('v') ?? 'far';
+const r = new THREE.WebGPURenderer({ antialias: true }); await r.init();
+r.setSize(innerWidth, innerHeight); r.toneMapping = THREE.ACESFilmicToneMapping; document.body.append(r.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color('#9cc3e0');
+scene.add(new THREE.HemisphereLight('#cfe6ff', '#8a7a5c', 1.4));
+const sun = new THREE.DirectionalLight('#fff1d6', 2.6); sun.position.set(-200, 300, 150); scene.add(sun);
+let root;
+if (which === 'nostro') {
+  root = new THREE.Group(); scene.add(root);
+  const data = await (await fetch('/data/fardella.json')).json();
+  buildCity(data, root, { createStaticBox() {}, createStaticMeshQueued() {}, pumpMeshQueue() {} });
+  root.children.filter((o) => o.geometry?.type === 'PlaneGeometry').forEach((o) => root.remove(o)); // niente piano infinito per la cornice
+} else {
+  const g = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(`/tmp-confronto/${which}.pack.glb`);
+  root = g.scene; scene.add(root);
+}
+const box = new THREE.Box3().setFromObject(root), c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3());
+const cam = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 1, 20000);
+const d = view === 'far' ? Math.max(s.x, s.z) * 0.75 : 140;
+cam.position.set(c.x - d * 0.7, c.y + d * 0.6, c.z + d * 0.7); cam.lookAt(c.x, c.y, c.z);
+r.render(scene, cam);
+window.__info = { size: s.toArray().map((v) => Math.round(v)), center: c.toArray().map((v) => Math.round(v)) };
+window.__done = true;
+</script></body></html>
