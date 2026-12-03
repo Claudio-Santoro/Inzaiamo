@@ -16,7 +16,9 @@ export type CityData = {
 
 export const SEA_Y = -0.8; // pelo dell'acqua: sotto la banchina (0) e sopra il fondo della sabbia in discesa
 
-const FACADES = ['#e2d2b3', '#d6c09b', '#ecdfc8', '#cdb38a', '#e8d9bd', '#c7a982']; // intonaci e tufo trapanesi
+// Centro storico: tufo e intonaci ocra; città nuova: intonaci chiari, bianchi e pastello delle palazzine.
+const FACADES_OLD = ['#d9bf8c', '#cfae78', '#e0c99c', '#c9a46e', '#d8c4a0', '#bfa27a'];
+const FACADES_NEW = ['#eadfc8', '#e3d0ae', '#f0e6d2', '#e6cfa6', '#e8c9b4', '#ddd3bf', '#efdcb4', '#d8c7aa', '#f2ece0'];
 
 export function buildCity(data: CityData, scene: THREE.Scene, world: any) {
   // Terreno: Trapani è piatta. La terraferma viene dalla costa OSM, con una banchina di pietra lungo la riva; sotto c'è
@@ -114,7 +116,8 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any) {
     const shape = new THREE.Shape(b.pts.map(([x, z]) => new THREE.Vector2(x, -z)));
     const g = new THREE.ExtrudeGeometry(shape, { depth: b.h, bevelEnabled: false });
     g.rotateX(-Math.PI / 2);
-    tagBuilding(g, c.set(FACADES[i % FACADES.length]), b.h, ((i * 2654435761) >>> 0) / 4294967296);
+    const pal = b.pts[0][0] < -1000 ? FACADES_OLD : FACADES_NEW, r = ((i * 2654435761) >>> 0) / 4294967296;
+    tagBuilding(g, c.set(pal[Math.floor(r * 7919) % pal.length]), b.h, r);
     parts.push(g);
   });
   const bGeo = mergeGeometries(parts)!;

@@ -9,7 +9,7 @@ const BAY = 3.6; // passo delle finestre (m)
 
 type N = any; // nodi TSL: i tipi di three/tsl non aiutano qui
 const rnd = (v: N) => fract(sin(dot(v, vec2(12.9898, 78.233))).mul(43758.5453));
-const inside = (p: N, x0: number, x1: number, y0: number, y1: number) =>
+const inside = (p: N, x0: N, x1: N, y0: N, y1: N) =>
   step(x0, p.x).mul(step(p.x, x1)).mul(step(y0, p.y)).mul(step(p.y, y1));
 
 /** Materiale degli edifici: vuole gli attributi `color` (intonaco), `bh` (altezza dell'edificio) e `seed` (0-1). */
@@ -28,9 +28,21 @@ export function facadeMaterial() {
   const ground = step(level, 0.5);
   const upper = step(1, level).mul(step(level, top));
 
+  // Balconi (palazzine del dopoguerra): soletta, ringhiera e porta-finestra; l'ombra della soletta cade sul piano sotto.
+  // Circa due edifici su tre li hanno, e lì due campate su tre. Disegnati, non modellati: a 100 km/h bastano.
+  const balcBld = step(id, 64);
+  const r2 = rnd(vec2(bay.add(id.mul(7)), level.mul(3).add(id)));
+  const r2up = rnd(vec2(bay.add(id.mul(7)), level.add(1).mul(3).add(id)));
+  const balc = upper.mul(balcBld).mul(step(0.33, r2));
+  const balcAbove = step(1, level.add(1)).mul(step(level.add(1), top)).mul(balcBld).mul(step(0.33, r2up));
+  const slab = balc.mul(inside(p, 0.45, 3.15, 0, 0.18));
+  const rail = balc.mul(inside(p, 0.45, 3.15, 0.18, 1.12));
+  const railBar = rail.mul(step(0.62, fract(p.x.mul(7))).add(step(1.04, p.y)).min(1));
+  const slabShade = balcAbove.mul(inside(p, 0.45, 3.15, FLOOR - 0.45, FLOOR));
+
   const shop = ground.mul(inside(p, 0.45, 3.15, 0, 2.75));
-  const win = upper.mul(inside(p, 1.15, 2.45, 0.85, 2.6));
-  const sill = upper.mul(inside(p, 1, 2.6, 0.72, 0.85));
+  const win = upper.mul(inside(p, 1.15, 2.45, mix(float(0.85), float(0.18), balc), 2.6));
+  const sill = upper.mul(float(1).sub(balc)).mul(inside(p, 1, 2.6, 0.72, 0.85));
   const cornice = step(bh.sub(0.45), h);
   const plinth = step(h, 0.4).mul(float(1).sub(shop));
 
@@ -47,6 +59,9 @@ export function facadeMaterial() {
   wallCol = mix(wallCol, base.mul(1.12), cornice);
   wallCol = mix(wallCol, vec3(0.86, 0.83, 0.77), sill);
   wallCol = mix(wallCol, winCol, win);
+  wallCol = mix(wallCol, wallCol.mul(0.6), slabShade);
+  wallCol = mix(wallCol, vec3(0.13, 0.13, 0.14), railBar);
+  wallCol = mix(wallCol, vec3(0.8, 0.78, 0.74), slab);
   wallCol = mix(wallCol, shopCol, shop);
   const roofCol = mix(base.mul(0.8), color('#9d9586'), 0.5); // terrazze piatte
 

@@ -34,6 +34,26 @@ const elements = await overpass(query);
 const mLat = 111320, mLon = 111320 * Math.cos((ORIGIN.lat * Math.PI) / 180);
 const toXZ = (p) => [+((p.lon - ORIGIN.lon) * mLon).toFixed(1), +(-(p.lat - ORIGIN.lat) * mLat).toFixed(1)];
 
+// Quasi nessun edificio di Trapani ha altezza o piani in OSM. Stima: tipo, superficie e zona. Il centro storico (a ovest
+// di Via XXX Gennaio, x < -1000) ha palazzi di 2-4 piani; la città nuova (Fardella e viali) palazzine del dopoguerra
+// di 4-8 piani sui lotti grandi. Il caso è fisso per edificio (dall'id OSM), così i dati non cambiano a ogni download.
+function guessHeight(kind, pts, id) {
+  const r = ((id * 2654435761) >>> 0) / 4294967296;
+  let a = 0;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) a += pts[j][0] * pts[i][1] - pts[i][0] * pts[j][1];
+  a = Math.abs(a) / 2;
+  const old = pts[0][0] < -1000;
+  let lv;
+  if (/^(garage|garages|shed|roof|hut|kiosk|carport|service|toilets|container)$/.test(kind)) lv = 1;
+  else if (/^(church|cathedral|chapel)$/.test(kind)) return 15 + r * 6;
+  else if (/^(house|detached|semidetached_house|terrace|bungalow)$/.test(kind)) lv = 1 + Math.round(r * 1.4);
+  else if (a < 80) lv = 2 + Math.round(r);
+  else if (a < 250) lv = 3 + Math.round(r * (old ? 1 : 2));
+  else if (old) lv = 3 + Math.round(r * 1.6);
+  else lv = (a < 700 ? 4 : 5) + Math.round(r * 3);
+  return lv * 3.2 + 0.6; // + parapetto della terrazza
+}
+
 const WIDTH = { primary: 12, secondary: 11, tertiary: 9, unclassified: 7, residential: 7, living_street: 5, service: 4, pedestrian: 6 };
 const roads = [], buildings = [], trees = [], rows = [];
 for (const el of elements) {
@@ -45,7 +65,7 @@ for (const el of elements) {
   else if (t.highway) {
     roads.push({ name: t.name ?? '', w: +t.width || WIDTH[t.highway] || 7, pts });
   } else {
-    const h = +t.height || (+t['building:levels'] || 3) * 3.2;
+    const h = +t.height || (+t['building:levels'] ? +t['building:levels'] * 3.2 + 0.6 : guessHeight(t.building, pts, el.id));
     buildings.push({ h: +h.toFixed(1), pts: pts.slice(0, -1) }); // OSM chiude il poligono ripetendo il primo punto
   }
 }

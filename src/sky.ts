@@ -10,6 +10,7 @@ const HAZE = '#b7cddd';
 export function setupSky(renderer: THREE.WebGPURenderer, scene: THREE.Scene) {
   const sky = new SkyMesh();
   sky.scale.setScalar(4000);
+  sky.renderOrder = -2; // prima dei fondali (backdrop.ts), che non scrivono profondità
   sky.turbidity.value = 3;
   sky.rayleigh.value = 1.2;
   sky.mieCoefficient.value = 0.004;

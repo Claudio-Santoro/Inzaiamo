@@ -6,6 +6,7 @@ import { createCar } from './car';
 import { readInput, enableGyro } from './input';
 import { t } from './i18n';
 import { createMinimap } from './minimap';
+import { createBackdrop } from './backdrop';
 import { setupSky } from './sky';
 
 // WebGPU dove c'è, altrimenti three passa da solo a WebGL2.
@@ -25,6 +26,7 @@ document.getElementById('game')!.append(renderer.domElement);
 
 const scene = new THREE.Scene();
 const sky = setupSky(renderer, scene);
+const backdrop = createBackdrop(scene);
 
 const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.3, 2500);
 addEventListener('resize', () => {
@@ -49,6 +51,7 @@ function chase(dt: number) {
   camera.updateProjectionMatrix();
   sky.follow(car.mesh.position);
   cullCity(camera.position);
+  backdrop.update(camera.position);
   minimap.update(car.mesh.position, fwd, car.speed());
 }
 
