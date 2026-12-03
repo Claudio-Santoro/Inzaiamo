@@ -11,28 +11,51 @@ export type CityData = {
   buildings: { h: number; pts: Pt[] }[];
   trees?: Pt[];
   land?: Pt[][]; // terraferma e isolotti dalla costa OSM (scripts/fetch-osm.mjs)
+  beach?: Pt[][]; // spiagge di sabbia, sulla terraferma a filo della costa
 };
+
+export const SEA_Y = -0.8; // pelo dell'acqua: sotto la banchina (0) e sopra il fondo della sabbia in discesa
 
 const FACADES = ['#e2d2b3', '#d6c09b', '#ecdfc8', '#cdb38a', '#e8d9bd', '#c7a982']; // intonaci e tufo trapanesi
 
 export function buildCity(data: CityData, scene: THREE.Scene, world: any) {
   // Terreno: Trapani è piatta. La terraferma viene dalla costa OSM, con una banchina di pietra lungo la riva; sotto c'è
-  // il mare. ponytail: la fisica è ancora un piano unico (sul mare si guida); acqua = schianto quando servirà.
-  world.createStaticBox({ x: 0, y: -0.5, z: 0, hx: 3000, hy: 0.5, hz: 3000 });
+  // il mare, senza fondo: chi esce dalla banchina cade in acqua (car.ts lo fa galleggiare e poi lo riporta in strada).
   const polys = data.land ?? [[[-3000, -3000], [3000, -3000], [3000, 3000], [-3000, 3000]]];
   const landGeo = mergeGeometries(polys.map((pts) =>
     new THREE.ShapeGeometry(new THREE.Shape(pts.map(([x, z]) => new THREE.Vector2(x, -z)))).rotateX(-Math.PI / 2)))!;
   const land = new THREE.Mesh(landGeo, new THREE.MeshStandardMaterial({ color: '#a69c7d', roughness: 1 }));
   land.receiveShadow = true;
   scene.add(land);
-  const quay: number[] = [];
+  // Riva: banchina verticale di pietra, tranne davanti alle spiagge dove la sabbia scende in acqua per 10 m.
+  const beaches = data.beach ?? [];
+  const quay: number[] = [], shoal: number[] = [];
   for (const pts of polys) for (let i = 0; i < pts.length; i++) {
-    const [ax, az] = pts[i], [bx, bz] = pts[(i + 1) % pts.length];
-    quay.push(ax, 0, az, bx, 0, bz, bx, -2, bz, ax, 0, az, bx, -2, bz, ax, -2, az);
+    const [ax, az] = pts[i], [bx, bz] = pts[(i + 1) % pts.length], l = Math.hypot(bx - ax, bz - az) || 1;
+    const mid: Pt = [(ax + bx) / 2, (az + bz) / 2];
+    let nx = -(bz - az) / l, nz = (bx - ax) / l; // normale verso terra
+    if (!inPoly([mid[0] + nx * 1.5, mid[1] + nz * 1.5], pts)) { nx = -nx; nz = -nz; }
+    // la sabbia OSM non arriva sempre fino alla linea di costa: si cerca fino a 12 m nell'entroterra
+    if (beaches.some((b) => [1.5, 6, 12].some((k) => inPoly([mid[0] + nx * k, mid[1] + nz * k], b)))) {
+      const [cx, cz, dx, dz] = [bx - nx * 10, bz - nz * 10, ax - nx * 10, az - nz * 10];
+      shoal.push(ax, 0.02, az, bx, 0.02, bz, cx, -1.6, cz, ax, 0.02, az, cx, -1.6, cz, dx, -1.6, dz);
+    } else quay.push(ax, 0, az, bx, 0, bz, bx, -2, bz, ax, 0, az, bx, -2, bz, ax, -2, az);
   }
-  const quayGeo = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(quay, 3));
-  quayGeo.computeVertexNormals();
-  scene.add(new THREE.Mesh(quayGeo, new THREE.MeshStandardMaterial({ color: '#a39b88', roughness: 0.95, side: THREE.DoubleSide })));
+  const tris = (v: number[]) => { const g = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); g.computeVertexNormals(); return g; };
+  scene.add(new THREE.Mesh(tris(quay), new THREE.MeshStandardMaterial({ color: '#a39b88', roughness: 0.95, side: THREE.DoubleSide })));
+  const sand = new THREE.MeshStandardMaterial({ color: '#e2cd9c', roughness: 1, side: THREE.DoubleSide });
+  scene.add(new THREE.Mesh(tris(shoal), sand));
+  // Collisioni del suolo: terraferma + sabbia in discesa, nei due versi (Jolt ignora le facce posteriori).
+  const ground = [...landGeo.toNonIndexed().getAttribute('position').array, ...shoal];
+  for (let i = 0, n = ground.length; i < n; i += 9) ground.push(...ground.slice(i + 6, i + 9), ...ground.slice(i + 3, i + 6), ...ground.slice(i, i + 3));
+  world.createStaticMeshQueued({ key: 'suolo', positions: Float32Array.from(ground), indices: Uint32Array.from({ length: ground.length / 3 }, (_, i) => i), x: 0, y: 0, z: 0 });
+  if (beaches.length) {
+    const b = new THREE.Mesh(mergeGeometries(beaches.map((pts) =>
+      new THREE.ShapeGeometry(new THREE.Shape(pts.map(([x, z]) => new THREE.Vector2(x, -z)))).rotateX(-Math.PI / 2)))!, sand);
+    b.position.y = 0.02;
+    b.receiveShadow = true;
+    scene.add(b);
+  }
   scene.add(sea());
 
   // Strade: per ogni punto della polilinea, due vertici spostati di ±w/2 sulla normale media.
@@ -130,7 +153,17 @@ function sea() {
   const n = mx_noise_vec3(vec3(p.x, p.y, time.mul(0.25)));
   m.normalNode = transformNormalToView(normalize(vec3(n.x.mul(0.12), 1, n.y.mul(0.12))));
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(30000, 30000).rotateX(-Math.PI / 2), m);
-  mesh.position.y = -0.8;
+  mesh.position.y = SEA_Y;
   mesh.receiveShadow = true;
   return mesh;
+}
+
+// Punto dentro poligono (pari/dispari), nel piano x-z.
+function inPoly([x, z]: Pt, poly: Pt[]) {
+  let c = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, zi] = poly[i], [xj, zj] = poly[j];
+    if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) c = !c;
+  }
+  return c;
 }

@@ -1,13 +1,14 @@
-// Scarica da Overpass strade ed edifici attorno a Via Fardella (Trapani) e li salva in metri locali.
+// Scarica da Overpass strade, edifici, alberi, costa e spiagge di Trapani (penisola: Via Fardella, centro storico,
+// lungomare e porto) e li salva in metri locali con origine su Via Fardella.
 // Uso: npm run osm   — dati © OpenStreetMap contributors, licenza ODbL (attribuzione nel gioco e nel README).
 import { writeFileSync } from 'node:fs';
 
-const [S, W, N, E] = [38.0150, 12.5160, 38.0240, 12.5345]; // bbox Via Fardella + viali
+const [S, W, N, E] = [38.0060, 12.4920, 38.0300, 12.5480]; // penisola di Trapani fino a Villa Rosina
 const ORIGIN = { lat: 38.0193, lon: 12.5250 }; // centro circa di Via Fardella = (0,0) nel gioco
-const DRIVABLE = 'motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service';
+const DRIVABLE = 'motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|pedestrian'; // le pedonali del centro si guidano, come in Burnout
 
 const query = `[out:json][timeout:90];
-(way["highway"~"^(${DRIVABLE})$"](${S},${W},${N},${E});
+(way["highway"~"^(${DRIVABLE})$"]["area"!="yes"](${S},${W},${N},${E});
  way["building"](${S},${W},${N},${E});
  node["natural"="tree"](${S},${W},${N},${E});
  way["natural"="tree_row"](${S},${W},${N},${E}););
@@ -33,7 +34,7 @@ const elements = await overpass(query);
 const mLat = 111320, mLon = 111320 * Math.cos((ORIGIN.lat * Math.PI) / 180);
 const toXZ = (p) => [+((p.lon - ORIGIN.lon) * mLon).toFixed(1), +(-(p.lat - ORIGIN.lat) * mLat).toFixed(1)];
 
-const WIDTH = { primary: 12, secondary: 11, tertiary: 9, unclassified: 7, residential: 7, living_street: 5, service: 4 };
+const WIDTH = { primary: 12, secondary: 11, tertiary: 9, unclassified: 7, residential: 7, living_street: 5, service: 4, pedestrian: 6 };
 const roads = [], buildings = [], trees = [], rows = [];
 for (const el of elements) {
   if (el.type === 'node') { trees.push(toXZ(el)); continue; }
@@ -62,6 +63,9 @@ for (const pts of rows) for (let i = 1; i < pts.length; i++) {
 // e la terraferma si chiude con due punti lontani verso est, dove a Trapani non c'è mare; le chiuse sono isolotti.
 // Riquadro più ampio di quello delle strade, così il mare si vede fino all'orizzonte.
 const coast = await overpass(`[out:json][timeout:90];way["natural"="coastline"](38.000,12.48,38.04,12.57);out geom;`);
+// Spiagge (sabbia): poligoni sulla terraferma, a filo della costa.
+const beach = (await overpass(`[out:json][timeout:90];way["natural"="beach"]["surface"!~"rock|stone|pebbles"](38.000,12.48,38.04,12.57);out geom;`))
+  .filter((w) => w.nodes[0] === w.nodes.at(-1)).map((w) => w.geometry.map(toXZ).slice(0, -1));
 const land = [], open = coast.filter((w) => w.nodes[0] !== w.nodes.at(-1));
 for (const w of coast) if (w.nodes[0] === w.nodes.at(-1)) land.push(w.geometry.map(toXZ).slice(0, -1));
 const chain = [open.find((w) => !open.some((v) => v.nodes.at(-1) === w.nodes[0]))];
@@ -70,6 +74,6 @@ const shore = chain.flatMap((w, i) => (i ? w.geometry.slice(1) : w.geometry)).ma
 const [first, last] = [shore[0], shore.at(-1)];
 land.push([...shore, [8000, last[1]], [8000, first[1]]]);
 
-const out = { attribution: '© OpenStreetMap contributors (ODbL)', origin: ORIGIN, roads, buildings, trees, land };
+const out = { attribution: '© OpenStreetMap contributors (ODbL)', origin: ORIGIN, roads, buildings, trees, land, beach };
 writeFileSync(new URL('../public/data/fardella.json', import.meta.url), JSON.stringify(out));
-console.log(`strade ${roads.length}, edifici ${buildings.length}, alberi ${trees.length}, terre ${land.length} (costa ${shore.length} punti)`);
+console.log(`strade ${roads.length}, edifici ${buildings.length}, alberi ${trees.length}, terre ${land.length} (costa ${shore.length} punti), spiagge ${beach.length}`);

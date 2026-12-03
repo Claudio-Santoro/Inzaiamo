@@ -192,7 +192,8 @@ function cut(pts: Pt[], s0: number, s1: number): Pt[] {
     if (l > 0) {
       const t0 = (s0 - acc) / l, t1 = (s1 - acc) / l;
       const at = (t: number): Pt => [ax + (bx - ax) * t, az + (bz - az) * t];
-      if (t1 >= 0 && t0 <= 1) { if (!out.length) out.push(at(Math.max(0, t0))); out.push(at(Math.min(1, t1))); }
+      // tolleranza: un taglio a s = lunghezza totale non deve cadere fuori per errore di arrotondamento
+      if (t1 >= 0 && t0 <= 1 + 1e-9) { if (!out.length) out.push(at(Math.min(1, Math.max(0, t0)))); out.push(at(Math.min(1, t1))); }
     }
     acc += l;
   }

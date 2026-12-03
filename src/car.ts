@@ -3,6 +3,7 @@
 import * as THREE from 'three/webgpu';
 import { WheeledVehicle } from './physics/jolt-vehicle.js';
 import type { Input } from './input';
+import { SEA_Y } from './city';
 
 // Auto: 1200 kg, 4WD (con le gomme di Jolt la sola trazione posteriore pattina), ~62 m/s di punta.
 // Velocità massima = maxRPM·2π/60 / (gearRatio·3.42) · wheelRadius. 0-100 in 3,6 s.
@@ -34,7 +35,12 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
   const up = new Jolt.Vec3(0, 1, 0);
   car.constraint.SetVehicleCollisionTester(new Jolt.VehicleCollisionTesterRay(world.layers.MOVING, up, (80 * Math.PI) / 180));
   Jolt.destroy(up);
-  const env = { heightAt, surfaceAt: () => 'asphalt', groundContact: true, wetness: 0 };
+  const env: any = { heightAt, surfaceAt: () => 'asphalt', groundContact: true, wetness: 0 };
+  // Mare: sotto il livello della terraferma si è in acqua (il kit fa galleggiare e frena); dopo SPLASH passi si
+  // riparte da dove si era in strada almeno un secondo prima, fermi e dritti. Tutto in passi fissi: deterministico.
+  const SPLASH = 90, sea = () => SEA_Y;
+  let wet = 0, tick = 0;
+  const safe: { x: number; z: number; yaw: number }[] = [];
   const bi = world.bodyInterface, id = car.bodyId, sv = new Jolt.Vec3(0, 0, 0);
   let driftSpeed = 0; // velocità da mantenere durante la derapata (0 = non in derapata)
 
@@ -83,6 +89,21 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
     /** Un passo di fisica (dentro world.step). */
     step(input: Input, h: number) {
       if (input.reset) car.flip();
+      const p = car.body.GetPosition(), y = p.GetY();
+      if (y < 0) wet ||= 1; // il centro dell'auto sotto il suolo: in acqua, e ci resta fino alla ripartenza
+      env.waterLevelAt = wet ? sea : undefined;
+      env.heightAt = wet ? () => -50 : heightAt; // niente rete del kit che la rimetterebbe sul pelo dell'acqua
+      if (wet && ++wet > SPLASH) {
+        const s = safe[0] ?? { x: p.GetX(), z: p.GetZ(), yaw: 0 };
+        car.reset({ x: s.x, z: s.z }, s.yaw);
+        wet = 0; driftSpeed = 0; safe.length = 0; env.waterLevelAt = undefined; env.heightAt = heightAt;
+        return;
+      }
+      if (++tick % 60 === 0 && !wet && !car.airborne) { // un punto sicuro al secondo, gli ultimi due
+        const q = car.body.GetRotation(), qx = q.GetX(), qy = q.GetY(), qz = q.GetZ(), qw = q.GetW();
+        safe.push({ x: p.GetX(), z: p.GetZ(), yaw: Math.atan2(2 * (qx * qz + qw * qy), 1 - 2 * (qx * qx + qy * qy)) });
+        if (safe.length > 2) safe.shift();
+      }
       car.update(h, { throttle: input.gas, brake: input.brake, steer: input.steer, handbrake: input.handbrake }, env);
       assist(input, h);
     },
