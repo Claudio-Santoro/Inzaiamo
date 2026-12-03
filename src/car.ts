@@ -4,6 +4,7 @@ import * as THREE from 'three/webgpu';
 import { WheeledVehicle } from './physics/jolt-vehicle.js';
 import type { Input } from './input';
 import { SEA_Y } from './city';
+import { buildCarMesh, buildWheel } from './carModel';
 
 // Auto: 1200 kg, 4WD (con le gomme di Jolt la sola trazione posteriore pattina), ~62 m/s di punta.
 // Velocità massima = maxRPM·2π/60 / (gearRatio·3.42) · wheelRadius. 0-100 in 3,6 s.
@@ -71,15 +72,9 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
     bi.SetLinearVelocity(id, sv);
   }
 
-  // Mesh segnaposto: scocca + abitacolo; le ruote stanno nella scena (il kit ne scrive la posa nel mondo).
-  const mesh = new THREE.Group();
-  const shell = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.8, 4.2), new THREE.MeshStandardMaterial({ color: '#d4141c', metalness: 0.6, roughness: 0.3 }));
-  const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.55, 2.0), new THREE.MeshStandardMaterial({ color: '#16191f', metalness: 0.8, roughness: 0.15 }));
-  cabin.position.set(0, 0.67, -0.3);
-  mesh.add(shell, cabin);
-  const wheelGeo = new THREE.CylinderGeometry(TUNE.wheelRadius, TUNE.wheelRadius, TUNE.wheelWidth, 20).rotateZ(Math.PI / 2); // asse lungo X
-  const wheelMat = new THREE.MeshStandardMaterial({ color: '#111', roughness: 0.7 });
-  const wheels = [0, 1, 2, 3].map(() => new THREE.Mesh(wheelGeo, wheelMat));
+  // Aspetto: berlinetta procedurale (carModel.ts); le ruote le posa il kit nel mondo.
+  const mesh = buildCarMesh('#d4141c');
+  const wheels = [0, 1, 2, 3].map(() => buildWheel(TUNE.wheelRadius, TUNE.wheelWidth));
   scene.add(mesh, ...wheels);
   [mesh, ...wheels].forEach((o) => o.traverse((c) => (c.castShadow = true)));
 
