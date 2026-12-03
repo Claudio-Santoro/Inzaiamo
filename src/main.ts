@@ -12,6 +12,7 @@ import { buildRoute, ANELLO_FARDELLA } from './route';
 import { createTimeTrial } from './timetrial';
 import { createAudio } from './audio';
 import { createTraffic } from './traffic';
+import { createCrashFx } from './crashfx';
 import { setupSky } from './sky';
 
 // WebGPU dove c'è, altrimenti three passa da solo a WebGL2.
@@ -66,7 +67,8 @@ function chase(dt: number) {
 }
 
 const saluteEl = document.getElementById('salute')!, hpEl = document.getElementById('hp')!, segs = [...saluteEl.querySelectorAll('i')], crashEl = document.getElementById('crash')!;
-let dentVersion = 0, shownSegs = -1, lastHealth = 100;
+let dentVersion = 0, shownSegs = -1, lastHealth = 100, wasWrecked = false;
+const lastZones = [0, 0, 0, 0], fx = createCrashFx(scene);
 const audio = createAudio();
 const boostEl = document.getElementById('boost')!, bvEl = document.getElementById('bv')!, bfill = document.getElementById('bfill')!;
 const speedEl = document.getElementById('speed')!, fpsEl = document.getElementById('fps')!, arcEl = document.getElementById('arc')!, tipEl = document.getElementById('tip')!;
@@ -84,7 +86,7 @@ await renderer.compileAsync(scene, camera);
 renderer.setAnimationLoop((now) => {
   const dt = Math.min((now - last) / 1000, 0.25);
   last = now;
-  const alpha = world.step(dt, (h: number) => {
+  const alpha = world.step(dt * fx.timeScale(), (h: number) => {
     car.step(readInput(), h);
     if (traffic.step(car.pose(), car.speed())) car.addBoost(15); // quasi-incidente
     trial.step(car.pose());
@@ -96,8 +98,16 @@ renderer.setAnimationLoop((now) => {
   const dmg = car.damage();
   if (dmg.version !== dentVersion) {
     dentVersion = dmg.version; dentCar(car.mesh, dmg.zones);
-    if (car.health() < lastHealth) audio.crash(Math.min(1, (lastHealth - car.health()) / 50));
+    if (car.health() < lastHealth) {
+      const k = Math.min(1, (lastHealth - car.health()) / 50);
+      audio.crash(k);
+      const d = dmg.zones.map((v, i) => v - lastZones[i]);
+      fx.hit(d.indexOf(Math.max(...d)), k, car.mesh);
+    }
+    dmg.zones.forEach((v, i) => (lastZones[i] = v));
   }
+  if (car.wrecked() && !wasWrecked) fx.wreck();
+  wasWrecked = car.wrecked();
   lastHealth = car.health();
   const b = Math.round(car.boost());
   bvEl.textContent = String(b); bfill.style.width = `${b}%`; boostEl.classList.toggle('on', car.boosting());
@@ -111,6 +121,7 @@ renderer.setAnimationLoop((now) => {
   }
   crashEl.classList.toggle('on', car.wrecked());
   chase(dt);
+  fx.frame(dt, camera, car.mesh, car.wrecked());
   renderer.render(scene, camera);
   fps += (1 / Math.max(dt, 1e-3) - fps) * 0.05;
   const kmh = Math.round(Math.abs(car.speed()) * 3.6);
