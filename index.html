@@ -15,7 +15,7 @@
     <style>
       /* HUD di gara: lo standard del genere (ticket 08, contratto in .impeccable/surfaces/index-html.md, sistema in DESIGN.md). */
       @font-face { font-family: 'Saira HUD'; src: url(/fonts/saira-hud.woff2) format('woff2'); font-weight: 500 800; font-style: italic; font-display: swap; }
-      :root { --ink: #ffffff; --night: #0d0f14; --track: rgb(255 255 255 / 0.25); --pad: rgb(13 15 20 / 0.14); --pad-edge: rgb(255 255 255 / 0.5);
+      :root { --ink: #ffffff; --night: #0d0f14; --track: rgb(255 255 255 / 0.25); --pad: rgb(13 15 20 / 0.14); --pad-edge: rgb(255 255 255 / 0.5); --pad-pressed: rgb(255 255 255 / 0.22);
         --citta: #ff6a00; /* colore della città: Trapani; ogni città il suo (data-city) */
         --ease: cubic-bezier(0.16, 1, 0.3, 1); color-scheme: dark; }
       * { box-sizing: border-box; margin: 0; }
@@ -80,7 +80,7 @@
         background: var(--pad); border: 2px solid var(--pad-edge); color: var(--ink); font: inherit; font-size: 11px; letter-spacing: 0.08em;
         transition: transform 120ms var(--ease), background-color 120ms var(--ease); }
       .btn svg { width: 28px; height: 28px; stroke: currentColor; fill: none; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
-      .btn:active { transform: scale(0.92); background: rgb(255 255 255 / 0.22); }
+      .btn:active, .btn.down { transform: scale(0.92); background: var(--pad-pressed); }
       /* Sterzo più grande del resto: è il comando che si preme di più, con il pollice che non guarda. */
       #pad-l .btn { width: 92px; height: 92px; }
       #pad-l .btn svg { width: 34px; height: 34px; }
@@ -88,7 +88,7 @@
          Premuti si inclinano in avanti, come un pedale che va giù. */
       .btn.pedal { border-radius: 14px 14px 18px 18px; transform-origin: 50% 100%;
         background: repeating-linear-gradient(0deg, transparent 0 10px, rgb(255 255 255 / 0.13) 10px 12px), var(--pad); }
-      .btn.pedal:active { transform: perspective(300px) rotateX(16deg); background-color: var(--pad-pressed); }
+      .btn.pedal:active, .btn.pedal.down { transform: perspective(300px) rotateX(16deg); background-color: var(--pad-pressed); }
       .btn.brake { width: 88px; height: 96px; }
       .btn.gas { width: 70px; height: 128px; border-color: var(--citta); font-size: 13px; }
       /* Boost: pulsante tondo con la carica come anello attorno (forma, non solo colore); a carica piena il pulsante
@@ -100,12 +100,12 @@
       #boost-btn.full { background: var(--citta); border-color: var(--ink); }
       #boost-btn.on { outline: 2px solid var(--ink); outline-offset: 10px; }
       /* Freno a mano: la leva tra i sedili di un'utilitaria anni '80, impugnatura nera e pulsante in punta; premuta si alza. */
-      .btn.hand { border-radius: 16px; width: 84px; }
-      .btn.hand svg { width: 52px; height: 40px; stroke: none; overflow: visible; }
-      .lever { transform-box: view-box; transform-origin: 8px 34px; rotate: -8deg; transition: rotate 140ms var(--ease); }
-      .btn.hand:active { transform: none; }
-      .btn.hand:active .lever { rotate: -38deg; }
-      .btn.gas:active { background-color: color-mix(in srgb, var(--citta) 45%, transparent); }
+      .btn.hand { border-radius: 16px; width: 92px; height: 84px; }
+      .btn.hand svg { width: 62px; height: 48px; stroke: none; overflow: visible; }
+      .lever { transform-box: view-box; transform-origin: 8px 34px; rotate: -8deg; transition: rotate 60ms ease-out; } /* subito su: il freno a mano è uno strappo */
+      .btn.hand:active, .btn.hand.down { transform: none; }
+      .btn.hand:active .lever, .btn.hand.down .lever { rotate: -38deg; }
+      .btn.gas:active, .btn.gas.down { background-color: color-mix(in srgb, var(--citta) 45%, transparent); }
       @media (prefers-reduced-motion: reduce) { .btn, .lever { transition-duration: 1ms; } }
       .btn:focus-visible, #osm a:focus-visible { outline: 3px solid var(--citta); outline-offset: 3px; }
 

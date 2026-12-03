@@ -10,8 +10,9 @@ addEventListener('blur', () => keys.clear());
 const touch = new Set<string>();
 for (const el of document.querySelectorAll<HTMLElement>('[data-ctl]')) {
   const ctl = el.dataset.ctl!;
-  const on = (e: PointerEvent) => { e.preventDefault(); el.setPointerCapture(e.pointerId); touch.add(ctl); };
-  const off = () => touch.delete(ctl);
+  // Lo stato premuto (.down) lo mettiamo noi al primo contatto: :active sui telefoni arriva tardi o, con preventDefault, mai.
+  const on = (e: PointerEvent) => { e.preventDefault(); el.setPointerCapture(e.pointerId); touch.add(ctl); el.classList.add('down'); };
+  const off = () => { touch.delete(ctl); el.classList.remove('down'); };
   el.addEventListener('pointerdown', on);
   el.addEventListener('pointerup', off);
   el.addEventListener('pointercancel', off);
