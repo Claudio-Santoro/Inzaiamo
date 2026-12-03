@@ -1,8 +1,10 @@
-// Auto del giocatore: berlinetta procedurale di disegno originale (nessun marchio). Profilo laterale estruso e smussato,
+// Auto: la Fuat del giocatore (GLB) e, per il traffico, una berlinetta procedurale di disegno originale (nessun marchio). Profilo laterale estruso e smussato,
 // cupola di vetro più stretta, tetto in tinta, fari, fanali, paraurti e cerchi. Origine al centro della scocca come la
 // vecchia scatola 1,9 × 0,8 × 4,2 (le ruote le posa il kit), muso verso +z.
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import fuatUrl from './models/fuat.glb?url';
 
 const W = 1.84; // larghezza della scocca
 
@@ -19,7 +21,29 @@ function profile(pts: [number, number][], w: number, bevel: number, densify = tr
   return g.translate(0, 0, -(w - bevel * 2) / 2).rotateY(-Math.PI / 2);
 }
 
-export function buildCarMesh(paint: string, dense = true) {
+// Fuat (ticket 23): utilitaria squadrata modellata in Blender, carrozzeria costruita attorno alle ruote di TUNE.
+// Caricata una volta all'avvio (top-level await) e copiata: chi la usa resta sincrono. Il GLB ha un materiale per parte
+// (Paint, Glass, Trim, Lamp, Tail): qui si danno vernice ed emissione.
+const fuat = (await new GLTFLoader().loadAsync(fuatUrl)).scene;
+
+export function buildCarMesh(paint: string) {
+  const mesh = fuat.clone(true);
+  mesh.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    o.geometry = o.geometry.clone(); // dentCar sposta i vertici: ogni auto i suoi
+    const m = (o.material = (o.material as THREE.MeshStandardMaterial).clone());
+    if (m.name === 'Paint') { m.color.set(paint); m.metalness = 0.55; m.roughness = 0.28; }
+    if (m.name === 'Glass') { m.color.set('#0b0e12'); m.metalness = 0; m.roughness = 0.06; }
+    if (m.name === 'Trim') m.color.set('#141518');
+    if (m.name === 'Lamp') { m.emissive.set('#fff3cc'); m.emissiveIntensity = 1.2; }
+    if (m.name === 'Tail') { m.emissive.set('#ff1a10'); m.emissiveIntensity = 2; }
+    o.castShadow = true;
+  });
+  return mesh;
+}
+
+/** Berlinetta procedurale di prima: resta per il traffico (versione leggera, una draw call per tutte). */
+function buildSedan(paint: string, dense = true) {
   const body = profile([[-2.08, -0.32], [2.02, -0.32], [2.12, -0.12], [2.06, 0.1], [1.75, 0.22], [0.75, 0.34], [-1.6, 0.4], [-2.02, 0.34], [-2.12, 0.05]], W, 0.07, dense);
   const glass = profile([[0.72, 0.33], [0.12, 0.74], [-0.9, 0.76], [-1.62, 0.39]], W - 0.24, 0.05, dense);
   const roof = profile([[0.1, 0.74], [0.18, 0.79], [-0.88, 0.81], [-0.95, 0.76]], W - 0.3, 0.03, dense);
@@ -94,7 +118,7 @@ export function dentCar(mesh: THREE.Object3D, zones: number[]) {
  *  una chiamata di disegno per tutte. Scocca bianca: la vernice la dà il colore d'istanza. */
 export function bakeCar(): THREE.BufferGeometry {
   // Versione leggera: profilo non infittito (le ammaccature qui non servono) e ruote a 8 lati, ~1/4 dei triangoli.
-  const car = buildCarMesh('#ffffff', false);
+  const car = buildSedan('#ffffff', false);
   for (const [x, z] of [[-0.82, 1.35], [0.82, 1.35], [-0.82, -1.3], [0.82, -1.3]]) { const w = buildWheel(0.34, 0.24, 8); w.position.set(x, -0.26, z); car.add(w); }
   car.updateMatrixWorld(true);
   const parts: THREE.BufferGeometry[] = [];
