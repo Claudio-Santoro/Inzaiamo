@@ -46,6 +46,21 @@
         width: clamp(110px, 13vw, 170px); aspect-ratio: 1; border-radius: 50%; background: rgb(13 15 20 / 0.42); border: 2px solid var(--pad-edge);
         box-shadow: 0 2px 10px rgb(0 0 0 / 0.35); }
 
+      /* Salute: in alto a destra, numero + 8 segmenti inclinati come il corsivo (mai il solo colore). Sotto 3/8 i segmenti accesi lampeggiano. */
+      #salute { position: absolute; top: max(12px, env(safe-area-inset-top)); right: max(16px, env(safe-area-inset-right)); text-align: right; font-size: 13px; letter-spacing: 0.12em; }
+      #hp { font-variant-numeric: tabular-nums; }
+      #salute .bar { display: flex; justify-content: flex-end; gap: 3px; margin-top: 5px; transform: skewX(-15deg); filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.6)); }
+      #salute .bar i { width: 18px; height: 9px; background: var(--ink); transition: background-color 200ms var(--ease); }
+      #salute .bar i.off { background: var(--track); }
+      #salute.low .bar i:not(.off) { animation: low 0.7s steps(2, jump-none) infinite; }
+      @keyframes low { 50% { opacity: 0.35; } }
+      /* Schianto: l'unico momento in cui il centro alto parla, mentre non si guida. */
+      #crash { position: absolute; top: 18%; left: 50%; translate: -50% 0; font-size: clamp(34px, 6vw, 64px); font-weight: 800; letter-spacing: 0.02em; opacity: 0; scale: 1.15;
+        transition: opacity 200ms var(--ease), scale 400ms var(--ease); white-space: nowrap; }
+      #crash.on { opacity: 1; scale: 1; }
+      #crash small { display: block; text-align: center; font-size: 0.3em; letter-spacing: 0.14em; font-weight: 600; opacity: 0.9; }
+      @media (prefers-reduced-motion: reduce) { #salute.low .bar i { animation: none; } #crash { transition-duration: 1ms; } }
+
       /* Comandi touch: solo su schermi touch. Ogni pulsante ha icona + testo (mai solo colore). */
       .touch { display: none; }
       @media (pointer: coarse) {
@@ -78,6 +93,8 @@
         <svg viewBox="0 0 200 112" aria-hidden="true"><path class="track" d="M20 104 A80 80 0 0 1 180 104" /><path id="arc" pathLength="100" d="M20 104 A80 80 0 0 1 180 104" /><path id="tip" pathLength="100" d="M20 104 A80 80 0 0 1 180 104" /></svg>
         <span id="speed">0</span><small>KM/H</small>
       </div>
+      <div id="salute"><span data-i18n="health"></span> <span id="hp">8/8</span><div class="bar" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
+      <p id="crash" role="status" aria-live="assertive"><span data-i18n="crash"></span><small data-i18n="crashSub"></small></p>
       <canvas id="minimap" role="img" data-i18n-label="map"></canvas>
       <p id="osm">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors</p>
 

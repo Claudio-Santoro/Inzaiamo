@@ -41,6 +41,13 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
   // riparte da dove si era in strada almeno un secondo prima, fermi e dritti. Tutto in passi fissi: deterministico.
   const SPLASH = 90, sea = () => SEA_Y;
   let wet = 0, tick = 0;
+  // Danni (ticket 05): salute 0-100 che cala con la forza degli urti; a zero l'auto è distrutta, scivola per WRECK passi
+  // e riparte nuova dal punto sicuro. L'urto si misura come salto di velocità orizzontale in un passo, oltre quello che
+  // possono dare motore, freni e aiuti (~0,8 m/s per passo in curva al limite). Tutto a passo fisso: deterministico.
+  const HIT = 2, PER_MS = 3.5, WRECK = 150; // muro a 55 km/h: circa metà salute; a 100 km/h: distrutta
+  let health = 100, wreck = 0, lvx = 0, lvz = 0;
+  const zones = [0, 0, 0, 0]; // ammaccature 0-1: muso, coda, fianco destro (+x), fianco sinistro
+  let dented = 0; // contatore: cambia quando le ammaccature cambiano (la grafica rideforma solo allora)
   const safe: { x: number; z: number; yaw: number }[] = [];
   const bi = world.bodyInterface, id = car.bodyId, sv = new Jolt.Vec3(0, 0, 0);
   let driftSpeed = 0; // velocità da mantenere durante la derapata (0 = non in derapata)
@@ -83,25 +90,43 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
     speed: () => car.fwdSpeed as number,
     /** Un passo di fisica (dentro world.step). */
     step(input: Input, h: number) {
-      if (input.reset) car.flip();
+      if (input.reset) { car.flip(); lvx = lvz = 0; } // raddrizzare non è un urto
       const p = car.body.GetPosition(), y = p.GetY();
       if (y < 0) wet ||= 1; // il centro dell'auto sotto il suolo: in acqua, e ci resta fino alla ripartenza
       env.waterLevelAt = wet ? sea : undefined;
       env.heightAt = wet ? () => -50 : heightAt; // niente rete del kit che la rimetterebbe sul pelo dell'acqua
-      if (wet && ++wet > SPLASH) {
+      if ((wet && ++wet > SPLASH) || (wreck && ++wreck > WRECK)) {
         const s = safe[0] ?? { x: p.GetX(), z: p.GetZ(), yaw: 0 };
         car.reset({ x: s.x, z: s.z }, s.yaw);
         wet = 0; driftSpeed = 0; safe.length = 0; env.waterLevelAt = undefined; env.heightAt = heightAt;
+        wreck = 0; health = 100; zones.fill(0); dented++; lvx = lvz = 0; // auto nuova
         return;
       }
-      if (++tick % 60 === 0 && !wet && !car.airborne) { // un punto sicuro al secondo, gli ultimi due
+      // Urto: salto di velocità dall'ultimo passo (dopo gli aiuti) a ora.
+      const v = car.body.GetLinearVelocity(), vx = v.GetX(), vz = v.GetZ(), dvx = vx - lvx, dvz = vz - lvz, dv = Math.hypot(dvx, dvz);
+      if (dv > HIT && !wet) {
+        const q = car.body.GetRotation(), qx = q.GetX(), qy = q.GetY(), qz = q.GetZ(), qw = q.GetW();
+        const fx = 2 * (qx * qz + qw * qy), fz = 1 - 2 * (qx * qx + qy * qy), fl = Math.hypot(fx, fz) || 1;
+        const lz = (dvx * fx + dvz * fz) / fl, lx = (dvx * fz - dvz * fx) / fl; // nel riferimento dell'auto
+        const zone = Math.abs(lz) >= Math.abs(lx) ? (lz < 0 ? 0 : 1) : lx < 0 ? 2 : 3;
+        const dmg = (dv - HIT) * PER_MS * (zone >= 1 ? 1.25 : 1); // coda e fianchi soffrono di più
+        zones[zone] = Math.min(1, zones[zone] + dmg / 60); dented++;
+        if (!wreck) { health = Math.max(0, health - dmg); if (health === 0) wreck = 1; }
+      }
+      if (wreck) input = { ...input, gas: 0, brake: 0.15, steer: 0, handbrake: false }; // distrutta: scivola e si ferma
+      if (++tick % 60 === 0 && !wet && !wreck && !car.airborne) { // un punto sicuro al secondo, gli ultimi due
         const q = car.body.GetRotation(), qx = q.GetX(), qy = q.GetY(), qz = q.GetZ(), qw = q.GetW();
         safe.push({ x: p.GetX(), z: p.GetZ(), yaw: Math.atan2(2 * (qx * qz + qw * qy), 1 - 2 * (qx * qx + qy * qy)) });
         if (safe.length > 2) safe.shift();
       }
       car.update(h, { throttle: input.gas, brake: input.brake, steer: input.steer, handbrake: input.handbrake }, env);
       assist(input, h);
+      const after = car.body.GetLinearVelocity(); lvx = after.GetX(); lvz = after.GetZ();
     },
+    health: () => health,
+    wrecked: () => wreck > 0,
+    /** Ammaccature per zona (muso, coda, destra, sinistra) e un contatore che cambia a ogni nuovo danno. */
+    damage: () => ({ zones, version: dented }),
     /** Ogni frame: posa interpolata tra gli ultimi due passi (alpha da world.step). */
     sync(alpha: number) { car.applyPoseTo(mesh, wheels, alpha); },
   };

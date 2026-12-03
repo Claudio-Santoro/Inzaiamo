@@ -7,6 +7,7 @@ import { readInput, enableGyro } from './input';
 import { t } from './i18n';
 import { createMinimap } from './minimap';
 import { createBackdrop } from './backdrop';
+import { dentCar } from './carModel';
 import { setupSky } from './sky';
 
 // WebGPU dove c'è, altrimenti three passa da solo a WebGL2.
@@ -55,6 +56,8 @@ function chase(dt: number) {
   minimap.update(car.mesh.position, fwd, car.speed());
 }
 
+const saluteEl = document.getElementById('salute')!, hpEl = document.getElementById('hp')!, segs = [...saluteEl.querySelectorAll('i')], crashEl = document.getElementById('crash')!;
+let dentVersion = 0, shownSegs = -1;
 const speedEl = document.getElementById('speed')!, fpsEl = document.getElementById('fps')!, arcEl = document.getElementById('arc')!, tipEl = document.getElementById('tip')!;
 const ARC_MAX = 240; // km/h a fondo scala (punta dell'auto ~223)
 let last = performance.now(), fps = 60, simTime = 0;
@@ -75,6 +78,16 @@ renderer.setAnimationLoop((now) => {
     simTime += h;
   });
   car.sync(alpha);
+  const dmg = car.damage();
+  if (dmg.version !== dentVersion) { dentVersion = dmg.version; dentCar(car.mesh, dmg.zones); }
+  const on = Math.ceil(car.health() / 12.5);
+  if (on !== shownSegs) {
+    shownSegs = on;
+    hpEl.textContent = `${on}/8`;
+    segs.forEach((s, i) => s.classList.toggle('off', i >= on));
+    saluteEl.classList.toggle('low', on > 0 && on <= 2);
+  }
+  crashEl.classList.toggle('on', car.wrecked());
   chase(dt);
   renderer.render(scene, camera);
   fps += (1 / Math.max(dt, 1e-3) - fps) * 0.05;

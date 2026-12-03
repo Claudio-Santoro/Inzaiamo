@@ -7,9 +7,15 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 const W = 1.84; // larghezza della scocca
 
 // Estrude un profilo (x = lunghezza, y = altezza) largo `w`, centrato, con la lunghezza lungo z.
+// Profilo infittito (un punto ogni 25 cm) e diviso in larghezza: servono vertici perché le ammaccature si vedano.
 function profile(pts: [number, number][], w: number, bevel: number) {
-  const g = new THREE.ExtrudeGeometry(new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y))),
-    { depth: w - bevel * 2, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 2, curveSegments: 4 });
+  const dense: THREE.Vector2[] = [];
+  pts.forEach(([x, y], i) => {
+    const [nx, ny] = pts[(i + 1) % pts.length], n = Math.max(1, Math.round(Math.hypot(nx - x, ny - y) / 0.25));
+    for (let k = 0; k < n; k++) dense.push(new THREE.Vector2(x + ((nx - x) * k) / n, y + ((ny - y) * k) / n));
+  });
+  const g = new THREE.ExtrudeGeometry(new THREE.Shape(dense),
+    { depth: w - bevel * 2, steps: 6, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 2, curveSegments: 4 });
   return g.translate(0, 0, -(w - bevel * 2) / 2).rotateY(-Math.PI / 2);
 }
 
@@ -49,4 +55,37 @@ export function buildWheel(radius: number, width: number) {
   tyre.castShadow = true;
   g.add(tyre, dish, spokes);
   return g;
+}
+
+// Ammaccature procedurali (al posto dei morph target di Blender del ticket 05): ogni zona spinge verso l'interno i
+// vertici vicini al suo punto d'urto, con una grinza che dipende dalla posizione (stessa su vertici coincidenti).
+const ZONES: { at: THREE.Vector3; dir: THREE.Vector3; r: number }[] = [
+  { at: new THREE.Vector3(0, 0, 2.2), dir: new THREE.Vector3(0, -0.15, -1), r: 1.7 }, // muso
+  { at: new THREE.Vector3(0, 0.1, -2.2), dir: new THREE.Vector3(0, -0.1, 1), r: 1.6 }, // coda
+  { at: new THREE.Vector3(1, 0.1, 0), dir: new THREE.Vector3(-1, 0, 0), r: 1.5 }, // fianco destro
+  { at: new THREE.Vector3(-1, 0.1, 0), dir: new THREE.Vector3(1, 0, 0), r: 1.5 }, // fianco sinistro
+];
+const DEPTH = 0.5; // m di rientro a danno pieno
+
+export function dentCar(mesh: THREE.Object3D, zones: number[]) {
+  const v = new THREE.Vector3();
+  mesh.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    const pos = o.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const orig: Float32Array = (o.userData.orig ??= (pos.array as Float32Array).slice());
+    for (let i = 0; i < pos.count; i++) {
+      const x = orig[i * 3], y = orig[i * 3 + 1], z = orig[i * 3 + 2];
+      let ox = 0, oy = 0, oz = 0;
+      for (let k = 0; k < 4; k++) {
+        if (!zones[k]) continue;
+        const zn = ZONES[k], w = 1 - v.set(x, y, z).distanceTo(zn.at) / zn.r;
+        if (w <= 0) continue;
+        const d = zones[k] * DEPTH * w * w * (0.75 + 0.5 * Math.sin(x * 9.1 + y * 13.7 + z * 7.3)); // grinze
+        ox += zn.dir.x * d; oy += zn.dir.y * d; oz += zn.dir.z * d;
+      }
+      pos.setXYZ(i, x + ox, y + oy, z + oz);
+    }
+    pos.needsUpdate = true;
+    o.geometry.computeVertexNormals();
+  });
 }
