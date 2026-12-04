@@ -6,17 +6,36 @@ addEventListener('keydown', (e) => keys.add(e.code));
 addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
 
-// Touch: ogni pulsante con data-ctl="gas|brake|left|right|handbrake|boost" è premuto finché il dito resta giù.
+// Touch: ogni pulsante con data-ctl="gas|brake|left|right|handbrake|boost" è premuto finché almeno un dito resta giù.
 const touch = new Set<string>();
+const touchEls: { el: HTMLElement; ctl: string; ids: Set<number> }[] = [];
 for (const el of document.querySelectorAll<HTMLElement>('[data-ctl]')) {
-  const ctl = el.dataset.ctl!;
+  const ctl = el.dataset.ctl!, ids = new Set<number>();
+  touchEls.push({ el, ctl, ids });
   // Lo stato premuto (.down) lo mettiamo noi al primo contatto: :active sui telefoni arriva tardi o, con preventDefault, mai.
-  const on = (e: PointerEvent) => { e.preventDefault(); el.setPointerCapture(e.pointerId); touch.add(ctl); el.classList.add('down'); };
-  const off = () => { touch.delete(ctl); el.classList.remove('down'); };
+  const on = (e: PointerEvent) => {
+    e.preventDefault();
+    try { el.setPointerCapture(e.pointerId); } catch { /* pointer già rilasciato o sintetico */ }
+    ids.add(e.pointerId);
+    touch.add(ctl);
+    el.classList.add('down');
+  };
+  const off = (e: PointerEvent) => {
+    ids.delete(e.pointerId);
+    if (ids.size === 0) { touch.delete(ctl); el.classList.remove('down'); }
+  };
   el.addEventListener('pointerdown', on);
   el.addEventListener('pointerup', off);
   el.addEventListener('pointercancel', off);
+  el.addEventListener('lostpointercapture', off);
 }
+/** Azzera i comandi touch attivi (apertura menu, cambio scheda, perdita focus) perché non restino bloccati. */
+export function clearTouch() {
+  touch.clear();
+  for (const t of touchEls) { t.ids.clear(); t.el.classList.remove('down'); }
+}
+addEventListener('blur', clearTouch);
+document.addEventListener('visibilitychange', () => { if (document.hidden) clearTouch(); });
 
 // Giroscopio: si attiva su gesto (iOS chiede il permesso). Sterzo = inclinazione come un volante.
 let tilt = 0;

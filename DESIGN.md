@@ -204,10 +204,10 @@ Il protagonista. Un semicerchio vero (arco A80 80 da sinistra a destra, viewBox 
 
 ### Comandi touch (costruiti)
 - **Forma:** cerchi da 76px con bordo bianco al 50% e velo notte al 14%. SINISTRA e DESTRA da 92px, icona da 34px: sono i più premuti, col pollice che non guarda (richiesta dell'utente dal telefono).
-- **Pedali** (richiesta dell'utente): FRENO largo e basso (88 × 96px), GAS alto e stretto (70 × 128px); angoli di 14px in alto e 18px in basso, righe di gomma (bianco al 13%, 2px ogni 12px) sopra il velo.
-- **Contenuto:** sempre icona a tratto + etichetta maiuscola (SINISTRA, DESTRA, FRENO A MANO, FRENO, GAS); mai solo icona, mai solo colore.
-- **GAS:** bordo nel colore città, etichetta a 13px.
-- **Premuto:** scala 0.92 e velo bianco al 22% (gas: colore città al 45%); i pedali invece si inclinano in avanti (`rotateX(16deg)` sul bordo basso), come un pedale che va giù; in 120ms con uscita morbida (`cubic-bezier(0.16, 1, 0.3, 1)`). Con `prefers-reduced-motion: reduce` la transizione dura 1ms.
+- **Pedali** (richiesta dell'utente): FRENO largo e basso (88 × 96px), GAS alto e stretto (70 × 128px); angoli di 14px in alto e 18px in basso, battistrada in gomma a righe incassato dal bordo con rilievo superiore e labbro inferiore a riposo. Su schermi compatti (`≤ 790px`) si ridimensionano insieme a sterzo e tachimetro per evitare sovrapposizioni.
+- **Contenuto:** sterzo e boost con icona a tratto + etichetta maiuscola (SINISTRA, DESTRA, BOOST); pedali (FRENO, GAS) e freno a mano senza scritte né frecce (decisione dell'utente: si riconoscono dalla forma reale di pedali e leva, con `aria-label` bilingue per accessibilità).
+- **GAS:** bordo nel colore città.
+- **Premuto (`.down` al primo `pointerdown`, azzerato anche su `lostpointercapture`, `blur` e apertura menu):** scala 0.92 e velo bianco al 22% (gas: colore città al 45%); i pedali invece affondano in avanti (`perspective(240px) rotateX(24deg) translateY(3px) scaleY(0.95)`) con ombra interna superiore in 60ms (`ease-out`) e tornano su in 140ms con uscita morbida (`cubic-bezier(0.16, 1, 0.3, 1)`). Con `prefers-reduced-motion: reduce` la transizione dura 1ms.
 - **Focus da tastiera:** anello di 3px nel colore città, a 3px dal bordo (vale per tutti i controlli, link compreso).
 
 ### Menu (costruito, ticket 25)
@@ -220,7 +220,7 @@ Nel menu, pillole alte 44px con velo e bordo dei comandi. A partita in corso RIP
 
 ### Boost e freno a mano (costruiti)
 - **Boost:** pulsante tondo in basso a destra (sopra il GAS sui telefoni, da solo su desktop) con la carica come anello di 6px attorno, colore città su traccia, che parte dall'alto. A carica piena il pulsante si riempie del colore città, prende il bordo bianco e dice BOOST MAX: partito da lì spinge più forte (16 invece di 10 m/s², fino al 130% della velocità massima invece del 118%). In uso: contorno bianco staccato di 10px.
-- **Freno a mano:** rettangolo smussato (raggio 16px) con la leva di un'utilitaria anni '80 disegnata di lato (asta metallica, impugnatura nera, pulsante in punta, fulcro a sinistra); premuto la leva si alza di 30° sul fulcro in 140ms, il pulsante non si rimpicciolisce.
+- **Freno a mano:** rettangolo smussato (`92 × 88px`, raggio 16px) con la leva di un'utilitaria anni '80 disegnata di lato sul tunnel (cuffia a soffietto, asta metallica, impugnatura nera sagomata con pulsante rettangolare in punta, fulcro a sinistra e arco tratteggiato delle tacche d'innesto); premuto la leva si alza subito da `-6°` a `-42°` in 60ms (`ease-out`), le tacche si accendono nel colore città e il pulsante non si rimpicciolisce (ritorno in 130ms).
 
 ### Salute (costruita)
 In alto a destra, allineata a destra: "SALUTE 7/10" e sotto 10 tacche da 15px inclinate di 15°; accese in bianco, spente al 25% (traccia). Sotto 3/10 le tacche accese lampeggiano.

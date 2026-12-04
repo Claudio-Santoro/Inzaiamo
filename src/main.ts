@@ -3,7 +3,7 @@ import initJolt from 'jolt-physics/wasm-compat';
 import { createJoltWorld } from './physics/jolt-world.js';
 import { buildCity, cullCity, type CityData } from './city';
 import { createCar } from './car';
-import { readInput, setGyro } from './input';
+import { clearTouch, readInput, setGyro } from './input';
 import { t } from './i18n';
 import { createMinimap } from './minimap';
 import { createBackdrop } from './backdrop';
@@ -197,6 +197,7 @@ list.innerHTML = EVENTS.map((e, i) => `<button type="button" class="ev" data-ev=
 let current = -1, started = false; // evento scelto (-1 = guida libera); partita iniziata
 function openMenu(on: boolean) {
   paused = on; menu.hidden = !on;
+  if (on) clearTouch();
   menu.classList.toggle('ingame', started); menu.classList.toggle('racing', started && current >= 0);
   if (on) menu.querySelector<HTMLButtonElement>(started ? '#opt-resume' : '#events button')!.focus();
 }

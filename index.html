@@ -46,7 +46,7 @@
         width: clamp(110px, 13vw, 170px); aspect-ratio: 1; border-radius: 50%; background: rgb(13 15 20 / 0.42); border: 2px solid var(--pad-edge);
         box-shadow: 0 2px 10px rgb(0 0 0 / 0.35); }
 
-      /* Salute: in alto a destra, numero + 8 segmenti inclinati come il corsivo (mai il solo colore). Sotto 3/8 i segmenti accesi lampeggiano. */
+      /* Salute: in alto a destra, numero + 10 segmenti inclinati come il corsivo (mai il solo colore). Sotto 3/10 i segmenti accesi lampeggiano. */
       #salute { position: absolute; top: max(12px, env(safe-area-inset-top)); right: max(16px, env(safe-area-inset-right)); text-align: right; font-size: 13px; letter-spacing: 0.12em; }
       #hp { font-variant-numeric: tabular-nums; }
       #salute .bar { display: flex; justify-content: flex-end; gap: 3px; margin-top: 5px; transform: skewX(-15deg); filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.6)); }
@@ -80,17 +80,32 @@
         background: var(--pad); border: 2px solid var(--pad-edge); color: var(--ink); font: inherit; font-size: 11px; letter-spacing: 0.08em;
         transition: transform 120ms var(--ease), background-color 120ms var(--ease); }
       .btn svg { width: 28px; height: 28px; stroke: currentColor; fill: none; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
-      .btn:active, .btn.down { transform: scale(0.92); background: var(--pad-pressed); }
+      .btn:active, .btn.down { transform: scale(0.92); background-color: var(--pad-pressed); }
       /* Sterzo più grande del resto: è il comando che si preme di più, con il pollice che non guarda. */
       #pad-l .btn { width: 92px; height: 92px; }
       #pad-l .btn svg { width: 34px; height: 34px; }
-      /* Pedali come quelli veri: freno largo e basso, acceleratore alto e stretto; righe di gomma, angoli smussati.
-         Premuti si inclinano in avanti, come un pedale che va giù. */
+      /* Pedali come quelli veri: freno largo e basso, acceleratore alto e stretto; battistrada in gomma incassato,
+         bordo rialzato a riposo. Premuti scendono subito (60 ms) e si inclinano in avanti come un pedale vero. */
       .btn.pedal { border-radius: 14px 14px 18px 18px; transform-origin: 50% 100%;
-        background: repeating-linear-gradient(0deg, transparent 0 10px, rgb(255 255 255 / 0.13) 10px 12px), var(--pad); }
-      .btn.pedal:active, .btn.pedal.down { transform: perspective(300px) rotateX(16deg); background-color: var(--pad-pressed); }
+        background-color: var(--pad);
+        background-image:
+          linear-gradient(180deg, rgb(255 255 255 / 0.14) 0%, transparent 18%, transparent 84%, rgb(0 0 0 / 0.28) 100%),
+          repeating-linear-gradient(180deg, rgb(255 255 255 / 0.2) 0 3px, rgb(0 0 0 / 0.22) 3px 5px, transparent 5px 13px);
+        background-size: 100% 100%, calc(100% - 16px) calc(100% - 22px);
+        background-position: center, center;
+        background-repeat: no-repeat;
+        box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.22), inset 0 -4px 0 rgb(255 255 255 / 0.14), 0 4px 0 rgb(13 15 20 / 0.45);
+        transition: transform 140ms var(--ease), background-color 140ms var(--ease), box-shadow 140ms var(--ease); }
+      .btn.pedal:active, .btn.pedal.down {
+        transform: perspective(240px) rotateX(24deg) translateY(3px) scaleY(0.95);
+        background-color: var(--pad-pressed);
+        box-shadow: inset 0 5px 10px rgb(0 0 0 / 0.45), inset 0 -1px 0 rgb(255 255 255 / 0.08), 0 1px 0 rgb(13 15 20 / 0.35);
+        transition-duration: 60ms; transition-timing-function: ease-out; }
       .btn.brake { width: 88px; height: 96px; }
-      .btn.gas { width: 70px; height: 128px; border-color: var(--citta); font-size: 13px; }
+      .btn.gas { width: 70px; height: 128px; border-color: var(--citta);
+        background-image:
+          linear-gradient(180deg, rgb(255 255 255 / 0.14) 0%, transparent 16%, transparent 86%, rgb(0 0 0 / 0.28) 100%),
+          repeating-linear-gradient(180deg, rgb(255 255 255 / 0.18) 0 2px, rgb(0 0 0 / 0.2) 2px 4px, transparent 4px 10px); }
       /* Boost: pulsante tondo con la carica come anello attorno (forma, non solo colore); a carica piena il pulsante
          si riempie del colore città e dice MAX: partito da lì spinge più forte. Su desktop è solo indicatore (Shift). */
       #boost-btn { position: absolute; right: max(16px, env(safe-area-inset-right)); bottom: calc(max(8px, env(safe-area-inset-bottom)) + 24px); pointer-events: auto; }
@@ -99,14 +114,28 @@
       #boost-btn .ring #bring { stroke: var(--citta); stroke-dasharray: 100; stroke-dashoffset: 100; }
       #boost-btn.full { background: var(--citta); border-color: var(--ink); }
       #boost-btn.on { outline: 2px solid var(--ink); outline-offset: 10px; }
-      /* Freno a mano: la leva tra i sedili di un'utilitaria anni '80, impugnatura nera e pulsante in punta; premuta si alza. */
-      .btn.hand { border-radius: 16px; width: 92px; height: 84px; }
-      .btn.hand svg { width: 62px; height: 48px; stroke: none; overflow: visible; }
-      .lever { transform-box: view-box; transform-origin: 8px 34px; rotate: -8deg; transition: rotate 60ms ease-out; } /* subito su: il freno a mano è uno strappo */
-      .btn.hand:active, .btn.hand.down { transform: none; }
-      .btn.hand:active .lever, .btn.hand.down .lever { rotate: -38deg; }
+      /* Freno a mano: la leva tra i sedili di un'utilitaria anni '80, cuffia sul tunnel, impugnatura sagomata e tacche
+         d'innesto; premuta la leva sale di colpo (60 ms) e le tacche si accendono del colore città. */
+      .btn.hand { border-radius: 16px; width: 92px; height: 88px; padding: 6px; }
+      .btn.hand svg { width: 74px; height: 56px; stroke: none; overflow: visible; }
+      .btn.hand .ratchet { fill: none; stroke: rgb(255 255 255 / 0.26); stroke-width: 2.2; stroke-linecap: round; stroke-dasharray: 3 5; transition: stroke 60ms ease-out; }
+      .lever { transform-box: view-box; transform-origin: 13px 38px; rotate: -6deg; transition: rotate 130ms var(--ease); }
+      .btn.hand:active, .btn.hand.down { transform: none; border-color: rgb(255 255 255 / 0.85); }
+      .btn.hand:active .lever, .btn.hand.down .lever { rotate: -42deg; transition: rotate 60ms ease-out; } /* subito su: il freno a mano è uno strappo */
+      .btn.hand:active .ratchet, .btn.hand.down .ratchet { stroke: var(--citta); }
       .btn.gas:active, .btn.gas.down { background-color: color-mix(in srgb, var(--citta) 45%, transparent); }
-      @media (prefers-reduced-motion: reduce) { .btn, .lever { transition-duration: 1ms; } }
+      @media (pointer: coarse) and (max-width: 790px) {
+        .touch { gap: 10px; }
+        #speedo { width: clamp(164px, 23vw, 200px); }
+        #pad-l .btn { width: 82px; height: 82px; }
+        #minimap { bottom: calc(44px + 82px + 12px); }
+        .btn.hand { width: 80px; height: 80px; }
+        .btn.hand svg { width: 64px; height: 48px; }
+        .btn.brake { width: 76px; height: 88px; }
+        .btn.gas { width: 62px; height: 118px; }
+        .hud #boost-btn { bottom: calc(44px + 118px + 20px); }
+      }
+      @media (prefers-reduced-motion: reduce) { .btn, .lever, .btn.hand .ratchet { transition-duration: 1ms; } }
       .btn:focus-visible, #osm a:focus-visible { outline: 3px solid var(--citta); outline-offset: 3px; }
 
       /* Menu (ticket 25): sopra la città ferma, velo che scurisce a sinistra dove sta il testo. Eventi come schede da
@@ -166,9 +195,9 @@
       </div>
       <button id="boost-btn" class="btn" type="button" data-ctl="boost"><svg class="ring" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="47" /><circle id="bring" cx="50" cy="50" r="47" pathLength="100" /></svg><svg viewBox="0 0 24 24"><path d="M5 17l7-6 7 6M5 11l7-6 7 6" /></svg><span id="bv">BOOST</span></button>
       <div id="pad-r" class="touch">
-        <button class="btn hand" type="button" data-ctl="handbrake"><svg viewBox="0 0 52 40" aria-hidden="true"><rect x="2" y="31" width="14" height="7" rx="2" fill="rgb(255 255 255 / 0.35)" /><g class="lever"><rect x="6" y="31" width="38" height="5" rx="2.5" fill="#c9ccd1" /><rect x="24" y="29.5" width="22" height="8" rx="4" fill="#16171a" stroke="#ffffff" stroke-width="1.2" /><circle cx="47.5" cy="33.5" r="2.6" fill="#ffffff" /><circle cx="8" cy="33.5" r="2.4" fill="#16171a" /></g></svg><span data-i18n="handbrake"></span></button>
-        <button class="btn pedal brake" type="button" data-ctl="brake"><svg viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6" /></svg><span data-i18n="brake"></span></button>
-        <button class="btn pedal gas" type="button" data-ctl="gas"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6" /></svg><span data-i18n="gas"></span></button>
+        <button class="btn hand" type="button" data-ctl="handbrake" data-i18n-label="handbrake"><svg viewBox="0 0 64 48" aria-hidden="true"><line x1="4" y1="44" x2="60" y2="44" stroke="rgb(255 255 255 / 0.25)" stroke-width="1.6" stroke-linecap="round" /><path class="ratchet" d="M53 33 A40 40 0 0 0 44 13" /><g class="lever"><rect x="11" y="35.5" width="43" height="5" rx="2" fill="#d0d4da" /><path d="M29 33.8 H53 C55 33.8 56 34.8 56 36.2 V39.8 C56 41.2 55 42.2 53 42.2 H29 C27.2 42.2 26 41 26 39.4 V36.6 C26 35 27.2 33.8 29 33.8 Z" fill="#14161a" stroke="#ffffff" stroke-width="1.4" /><path d="M33 41.8 V39.8 M39 41.8 V39.8 M45 41.8 V39.8" stroke="rgb(255 255 255 / 0.4)" stroke-width="1.2" stroke-linecap="round" /><rect x="55.5" y="35.6" width="4.2" height="4.8" rx="1.4" fill="#ffffff" /></g><path d="M6 44 L9 34 Q13 32 17 34 L21 44 Z" fill="#1a1d22" stroke="rgb(255 255 255 / 0.55)" stroke-width="1.3" stroke-linejoin="round" /><path d="M8.5 39.5 H18.5" stroke="rgb(255 255 255 / 0.3)" stroke-width="1.1" /><circle cx="13" cy="38" r="2.1" fill="#d0d4da" /></svg></button>
+        <button class="btn pedal brake" type="button" data-ctl="brake" data-i18n-label="brake"></button>
+        <button class="btn pedal gas" type="button" data-ctl="gas" data-i18n-label="gas"></button>
       </div>
     </div>
     <div id="menu" class="shadow" hidden>
