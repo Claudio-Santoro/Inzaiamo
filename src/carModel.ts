@@ -21,25 +21,32 @@ function profile(pts: [number, number][], w: number, bevel: number, densify = tr
   return g.translate(0, 0, -(w - bevel * 2) / 2).rotateY(-Math.PI / 2);
 }
 
-// Fuat (ticket 23): utilitaria squadrata modellata in Blender, carrozzeria costruita attorno alle ruote di TUNE.
-// Caricata una volta all'avvio (top-level await) e copiata: chi la usa resta sincrono. Il GLB ha un materiale per parte
-// (Paint, Glass, Trim, Lamp, Tail): qui si danno vernice ed emissione.
+// Fuat (ticket 23): utilitaria verde acqua da GLB (scocca + passaruota + ruota in lega separata, ottimizzata in Blender
+// per mobile). Caricata una volta all'avvio (top-level await) e copiata: chi la usa resta sincrono.
 const fuat = (await new GLTFLoader().loadAsync(fuatUrl)).scene;
+const fuatWheel = fuat.getObjectByName('FuatWheel');
+if (fuatWheel) fuatWheel.removeFromParent();
 
-export function buildCarMesh(paint: string) {
+export function buildCarMesh(_paint?: string) {
   const mesh = fuat.clone(true);
   mesh.traverse((o) => {
     if (!(o instanceof THREE.Mesh)) return;
     o.geometry = o.geometry.clone(); // dentCar sposta i vertici: ogni auto i suoi
-    const m = (o.material = (o.material as THREE.MeshStandardMaterial).clone());
-    if (m.name === 'Paint') { m.color.set(paint); m.metalness = 0.55; m.roughness = 0.28; }
-    if (m.name === 'Glass') { m.color.set('#0b0e12'); m.metalness = 0; m.roughness = 0.06; }
-    if (m.name === 'Trim') m.color.set('#141518');
-    if (m.name === 'Lamp') { m.emissive.set('#fff3cc'); m.emissiveIntensity = 1.2; }
-    if (m.name === 'Tail') { m.emissive.set('#ff1a10'); m.emissiveIntensity = 2; }
+    o.material = (o.material as THREE.MeshStandardMaterial).clone();
     o.castShadow = true;
   });
   return mesh;
+}
+
+/** Ruota in lega della Fuat (estratta dal GLB): asse lungo x, cerchio verso l'esterno (+x a sinistra, -x a destra). */
+export function buildFuatWheel(right: boolean) {
+  if (!fuatWheel) return buildWheel(0.36, 0.26);
+  const g = new THREE.Group();
+  const w = fuatWheel.clone(true);
+  if (right) w.rotation.y = Math.PI;
+  w.traverse((o) => { if (o instanceof THREE.Mesh) o.castShadow = true; });
+  g.add(w);
+  return g;
 }
 
 /** Berlinetta procedurale di prima: resta per il traffico (versione leggera, una draw call per tutte). */

@@ -4,7 +4,7 @@ import * as THREE from 'three/webgpu';
 import { WheeledVehicle } from './physics/jolt-vehicle.js';
 import type { Input } from './input';
 import { SEA_Y } from './city';
-import { buildCarMesh, buildWheel } from './carModel';
+import { buildCarMesh, buildFuatWheel } from './carModel';
 
 // Auto: 1200 kg, 4WD (con le gomme di Jolt la sola trazione posteriore pattina), ~62 m/s di punta.
 // Velocità massima = maxRPM·2π/60 / (gearRatio·3.42) · wheelRadius. 0-100 in 3,6 s.
@@ -87,9 +87,9 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
     bi.SetLinearVelocity(id, sv);
   }
 
-  // Aspetto: berlinetta procedurale (carModel.ts); le ruote le posa il kit nel mondo.
+  // Aspetto: Fuat da GLB (carModel.ts); le 4 ruote in lega le posa e fa girare/sterzare il kit nel mondo.
   const mesh = buildCarMesh('#7cc8a8') /* verde acqua, come la Fuat dell'utente */;
-  const wheels = [0, 1, 2, 3].map(() => buildWheel(TUNE.wheelRadius, TUNE.wheelWidth));
+  const wheels = [0, 1, 2, 3].map((i) => buildFuatWheel(i % 2 === 0));
   scene.add(mesh, ...wheels);
   [mesh, ...wheels].forEach((o) => o.traverse((c) => (c.castShadow = true)));
 
