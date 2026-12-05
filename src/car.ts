@@ -160,6 +160,14 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
       }
       const after = car.body.GetLinearVelocity(); lvx = after.GetX(); lvz = after.GetZ();
     },
+    /** Velocità orizzontale (m/s) nel passo fisso, per urti leggeri come i pali (ticket 26). */
+    vel: (): [number, number] => [lvx, lvz],
+    /** Urto leggero (lampione): frena un po' l'auto senza far scendere la salute né ammaccare. */
+    knock(factor: number) {
+      const lv = bi.GetLinearVelocity(id), nx = lv.GetX() * factor, nz = lv.GetZ() * factor;
+      sv.Set(nx, lv.GetY(), nz); bi.SetLinearVelocity(id, sv);
+      lvx = nx; lvz = nz;
+    },
     /** Posa fisica (non interpolata), da leggere dentro il passo fisso. */
     pose() {
       const p = car.body.GetPosition(), q = car.body.GetRotation(), qx = q.GetX(), qy = q.GetY(), qz = q.GetZ(), qw = q.GetW();

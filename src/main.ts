@@ -102,6 +102,7 @@ function chase(dt: number) {
 const saluteEl = document.getElementById('salute')!, hpEl = document.getElementById('hp')!, segs = [...saluteEl.querySelectorAll('i')], crashEl = document.getElementById('crash')!;
 let dentVersion = 0, shownSegs = -1, lastHealth = 100, wasWrecked = false;
 const lastZones = [0, 0, 0, 0], fx = createCrashFx(scene);
+let poleHits = 0, wasRunning = false;
 const audio = createAudio();
 const boostEl = document.getElementById('boost-btn')!, bvEl = document.getElementById('bv')!, bring = document.getElementById('bring')!;
 const speedEl = document.getElementById('speed')!, fpsEl = document.getElementById('fps')!, arcEl = document.getElementById('arc')!, tipEl = document.getElementById('tip')!;
@@ -132,13 +133,19 @@ renderer.setAnimationLoop((now) => {
   last = now;
   if (!paused) alpha = world.step(dt * fx.timeScale(), (h: number) => {
     car.step(readInput(), h);
-    if (traffic.step(car.pose(), car.speed())) car.addBoost(15); // quasi-incidente
+    const cp = car.pose(), [cvx, cvz] = car.vel();
+    const knocked = city.stepProps(h, cp.x, cp.y, cp.z, cp.yaw, cvx, cvz);
+    if (knocked) { car.knock(0.92 ** knocked); poleHits += knocked; }
+    if (traffic.step(cp, car.speed())) car.addBoost(15); // quasi-incidente
     const run = EVENTS.find((e) => e.ev.running())?.ev; // un evento alla volta
     for (const { ev } of EVENTS) {
       if (run && ev !== run) continue;
-      if (ev === trial) trial.step(car.pose());
-      else { const b = (ev as typeof race).step(car.pose(), car.speed(), car.impact()); if (b) { car.addBoost(b); car.forgive(0.7); } } // takedown
+      if (ev === trial) trial.step(cp);
+      else { const b = (ev as typeof race).step(cp, car.speed(), car.impact()); if (b) { car.addBoost(b); car.forgive(0.7); } } // takedown
     }
+    const nowRunning = EVENTS.some((e) => e.ev.running());
+    if (wasRunning && !nowRunning) city.resetProps(); // a gara finita i pali tornano su (ticket 26)
+    wasRunning = nowRunning;
     simTime += h;
   });
   car.sync(alpha);
@@ -157,6 +164,7 @@ renderer.setAnimationLoop((now) => {
     }
     dmg.zones.forEach((v, i) => (lastZones[i] = v));
   }
+  if (poleHits) { audio.pole(); fx.hit(0, 0.12, car.mesh); poleHits = 0; }
   if (car.wrecked() && !wasWrecked) fx.wreck();
   wasWrecked = car.wrecked();
   lastHealth = car.health();
@@ -205,6 +213,7 @@ function play(i: number) {
   current = i; started = true;
   if (i >= 0) {
     for (const { ev } of EVENTS) ev.stop();
+    city.resetProps(); wasRunning = false;
     const [p, d] = pointAt(EVENTS[i].route, -40);
     car.place(p[0], p[1], Math.atan2(d[0], d[1]));
   }
@@ -216,7 +225,7 @@ list.addEventListener('click', (e) => {
 });
 document.getElementById('opt-resume')!.addEventListener('click', () => openMenu(false));
 document.getElementById('opt-restart')!.addEventListener('click', () => play(current));
-document.getElementById('opt-exit')!.addEventListener('click', () => { for (const { ev } of EVENTS) ev.stop(); current = -1; started = false; openMenu(true); });
+document.getElementById('opt-exit')!.addEventListener('click', () => { for (const { ev } of EVENTS) ev.stop(); city.resetProps(); wasRunning = false; current = -1; started = false; openMenu(true); });
 const gyroBtn = document.getElementById('opt-gyro') as HTMLButtonElement;
 let gyroOn = false;
 const showGyro = (msg?: string) => (gyroBtn.textContent = `${t.gyro}: ${msg ?? (gyroOn ? t.on : t.off)}`);

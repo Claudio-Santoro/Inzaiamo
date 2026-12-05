@@ -144,7 +144,7 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
   scene.add(split(details.geometry, detailMaterial(null, true), 600, false));
   world.createStaticMeshQueued({ key: 'marciapiedi', positions: details.solid, indices: Uint32Array.from({ length: details.solid.length / 3 }, (_, i) => i), x: 0, y: 0, z: 0 });
 
-  // Arredo: lampioni e auto in sosta, una InstancedMesh ciascuno; contro entrambi ci si schianta.
+  // Arredo: lampioni (distruttibili nel passo fisso, ticket 26) e auto in sosta (corpi statici).
   // ponytail: auto in sosta statiche (sono muri), dinamiche quando ci saranno i danni (ticket 05).
   const yq = (a: number) => ({ x: 0, y: Math.sin(a / 2), z: 0, w: Math.cos(a / 2) });
   const lampGeo = mergeGeometries([
@@ -154,16 +154,17 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
   ])!;
   // sul marciapiede (o dove finisce, nelle curve); mai sull'asfalto (marciapiede che entra in un'altra strada)
   const lamps = details.lamps.filter(([x, z]) => [[0, 0], [0.3, 0], [-0.3, 0], [0, 0.3], [0, -0.3]].every(([dx, dz]) => !drive.all(x + dx, z + dz).length)).map(([x, z, a]) => [x, z, a, level(x, z)]);
-  scene.add(instances(lampGeo, new THREE.MeshStandardMaterial({ color: '#3d4245', roughness: 0.6, metalness: 0.5 }), lamps));
+  const lampRefs: { mesh: THREE.InstancedMesh; idx: number }[] = [];
+  scene.add(instances(lampGeo, new THREE.MeshStandardMaterial({ color: '#3d4245', roughness: 0.6, metalness: 0.5 }), lamps, undefined, lampRefs));
+  const props = breakableProps(lamps, lampRefs);
   const carGeo = bakeCar().translate(0, 0.6, 0); // la stessa auto del traffico, ruote a terra
   const PARKED = ['#d9d6cf', '#8c9196', '#2c3036', '#6d2a2a', '#2f4a63', '#b9b4a6', '#54606b', '#f0eee8'];
   const cars = instances(carGeo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.3 }), parked, (i) => PARKED[(i * 37) % PARKED.length]);
   cars.traverse((o) => (o.castShadow = true));
   scene.add(cars);
-  world.createStaticCompound([
-    ...lamps.map(([x, z, , y]) => ({ x, y: y + 3.5, z, hx: 0.12, hy: 3.5, hz: 0.12 })),
-    ...parked.map(([x, z, a, y]) => ({ x, y: y + 0.75, z, hx: 0.88, hy: 0.7, hz: 2.05, rotation: yq(a) })),
-  ]);
+  if (parked.length) world.createStaticCompound(
+    parked.map(([x, z, a, y]) => ({ x, y: y + 0.75, z, hx: 0.88, hy: 0.7, hz: 2.05, rotation: yq(a) })),
+  );
 
   // Edifici: ExtrudeGeometry triangola anche il tetto; il colore per-edificio sta nei vertici.
   const parts: THREE.BufferGeometry[] = [];
@@ -245,7 +246,7 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
   const [x0, z0] = fardella.pts[m], [x1, z1] = fardella.pts[m + 1];
   const treeY = trees.map(([x, z]): [number, number, number] => [x, z, level(x, z)]);
   // debug: tutto quello che serve alla verifica della rete (tests/rete.ts)
-  return { x: x0, z: z0, heading: Math.atan2(-(z1 - z0), x1 - x0), level, salita, debug: { net, parts: details.parts, soft, chains: details.chains, lamps: lamps as [number, number, number, number][], trees: treeY, hillSolid, H: terrain.H, land: polys, data } };
+  return { x: x0, z: z0, heading: Math.atan2(-(z1 - z0), x1 - x0), level, salita, stepProps: props.step, resetProps: props.reset, brokenProps: props.broken, debug: { net, parts: details.parts, soft, chains: details.chains, lamps: lamps as [number, number, number, number][], trees: treeY, hillSolid, H: terrain.H, land: polys, data } };
 }
 
 const concat = (...a: ArrayLike<number>[]) => { const out = new Float32Array(a.reduce((s, x) => s + x.length, 0)); let o = 0; for (const x of a) { out.set(x, o); o += x.length; } return out; };
@@ -308,7 +309,7 @@ function split(geo: THREE.BufferGeometry, mat: THREE.Material, near: number, sha
   geo.dispose();
   return group;
 }
-function instances(geo: THREE.BufferGeometry, mat: THREE.Material, at: number[][], color?: (i: number) => string) {
+function instances(geo: THREE.BufferGeometry, mat: THREE.Material, at: number[][], color?: (i: number) => string, out?: { mesh: THREE.InstancedMesh; idx: number }[]) {
   const group = new THREE.Group(), byCell = new Map<string, number[]>();
   at.forEach(([x, z], i) => { const k = `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`; byCell.set(k, [...(byCell.get(k) ?? []), i]); });
   const m = new THREE.Matrix4(), c = new THREE.Color();
@@ -318,12 +319,86 @@ function instances(geo: THREE.BufferGeometry, mat: THREE.Material, at: number[][
       const [x, z, a, y = 0] = at[i];
       mesh.setMatrixAt(j, m.makeRotationY(a).setPosition(x, y, z));
       if (color) mesh.setColorAt(j, c.set(color(i)));
+      if (out) out[i] = { mesh, idx: j };
     });
     mesh.computeBoundingSphere();
     mesh.receiveShadow = true;
     group.add(mesh); cells.push({ o: mesh, c: mesh.boundingSphere!.center, near: NEAR });
   }
   return group;
+}
+
+// Arredo distruttibile nel passo fisso (ticket 26): griglia a celle di 20 m per cercare i pali vicini all'auto,
+// caduta deterministica (matrice dell'istanza aggiornata solo sui pali che stanno cadendo) e ripristino a fine gara.
+type Prop = { x: number; y: number; z: number; a: number; mesh: THREE.InstancedMesh; idx: number; state: 0 | 1 | 2; ux: number; uz: number; tilt: number; av: number; slide: number; sv: number };
+function breakableProps(at: number[][], refs: { mesh: THREE.InstancedMesh; idx: number }[]) {
+  const G = 20, grid = new Map<number, Prop[]>(), key = (cx: number, cz: number) => (cx + 4096) * 8192 + cz + 4096;
+  const props: Prop[] = at.map(([x, z, a, y = 0], i) => {
+    const p: Prop = { x, y, z, a, mesh: refs[i].mesh, idx: refs[i].idx, state: 0, ux: 0, uz: 1, tilt: 0, av: 0, slide: 0, sv: 0 };
+    const k = key(Math.floor(x / G), Math.floor(z / G));
+    (grid.get(k) ?? grid.set(k, []).get(k)!).push(p);
+    return p;
+  });
+  const active: Prop[] = [], broken: Prop[] = [], dirty = new Set<THREE.InstancedMesh>();
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), qy = new THREE.Quaternion(), pos = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
+  const up = new THREE.Vector3(0, 1, 0), axis = new THREE.Vector3();
+  const FLAT = 1.52; // ~87°: il lampione posa a terra senza affondare
+
+  return {
+    /** Passo fisso: controlla urto con l'auto (ingombro orientato 1,15 × 2,25 m), anima i pali che cadono. Restituisce quanti pali ha abbattuto ora. */
+    step(h: number, x: number, y: number, z: number, yaw: number, vx: number, vz: number) {
+      let hits = 0;
+      const sp = Math.hypot(vx, vz);
+      if (sp > 0.5) {
+        const sy = Math.sin(yaw), cy = Math.cos(yaw), gx = Math.floor(x / G), gz = Math.floor(z / G);
+        for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+          const list = grid.get(key(gx + dx, gz + dz));
+          if (!list) continue;
+          for (const p of list) {
+            if (p.state !== 0 || Math.abs(p.y - y) > 2.5) continue;
+            const rx = p.x - x, rz = p.z - z;
+            const lx = rx * cy - rz * sy, lz = rx * sy + rz * cy; // nel riferimento dell'auto (+z avanti)
+            if (Math.abs(lx) > 1.15 || Math.abs(lz) > 2.25) continue;
+            p.state = 1; p.ux = vx / sp; p.uz = vz / sp; p.tilt = 0.08;
+            p.av = Math.min(11, 2.2 + sp * 0.24);
+            p.slide = 0; p.sv = Math.min(4.5, sp * 0.16);
+            active.push(p); broken.push(p); hits++;
+          }
+        }
+      }
+      for (let i = active.length - 1; i >= 0; i--) {
+        const p = active[i];
+        p.av += 14 * Math.sin(Math.max(0.25, p.tilt)) * h;
+        p.tilt += p.av * h;
+        p.slide += p.sv * h;
+        p.sv = Math.max(0, p.sv - 9 * h);
+        if (p.tilt >= FLAT) {
+          p.tilt = FLAT; p.sv *= 0.35;
+          if (Math.abs(p.av) < 0.7) { p.av = 0; p.state = 2; active.splice(i, 1); }
+          else p.av = -p.av * 0.25;
+        }
+        q.setFromAxisAngle(axis.set(p.uz, 0, -p.ux), p.tilt).multiply(qy.setFromAxisAngle(up, p.a));
+        pos.set(p.x + p.ux * p.slide, p.y + 0.1 * Math.sin(p.tilt), p.z + p.uz * p.slide);
+        p.mesh.setMatrixAt(p.idx, m.compose(pos, q, one));
+        dirty.add(p.mesh);
+      }
+      if (dirty.size) { for (const mesh of dirty) mesh.instanceMatrix.needsUpdate = true; dirty.clear(); }
+      return hits;
+    },
+    /** Rimette in piedi tutti i pali abbattuti (fine gara o ripartenza). */
+    reset() {
+      if (!broken.length) return;
+      for (const p of broken) {
+        p.state = 0; p.tilt = 0; p.av = 0; p.slide = 0; p.sv = 0;
+        p.mesh.setMatrixAt(p.idx, m.makeRotationY(p.a).setPosition(p.x, p.y, p.z));
+        dirty.add(p.mesh);
+      }
+      for (const mesh of dirty) mesh.instanceMatrix.needsUpdate = true;
+      dirty.clear(); broken.length = 0; active.length = 0;
+    },
+    broken: () => broken.length,
+    total: () => props.length,
+  };
 }
 
 /** Ogni frame: accende solo le celle entro la loro distanza dalla camera. */

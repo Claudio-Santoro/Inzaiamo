@@ -45,6 +45,22 @@ test('i palazzi fermano l\'auto', async ({ page }) => {
   expect(r.speed).toBeLessThan(2);
 });
 
+test('a 60 km/h un lampione cade e la salute non scende', async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.goto('/fonts/OFL-Saira.txt'); // stessa origine senza avviare il gioco né prova.html
+  const r = (await page.evaluate("import('/tests/palo.page.ts').then((m) => m.knockLamp())")) as {
+    hitTick: number; hitKmh: number; afterKmh: number; brokenBeforeReset: number; brokenAfterReset: number; healthBefore: number; health: number;
+  };
+  expect(r.hitTick, JSON.stringify(r)).toBeGreaterThan(0);
+  expect(r.hitKmh, 'velocità all\'urto ≥ 60 km/h').toBeGreaterThanOrEqual(60);
+  expect(r.afterKmh, 'l\'urto rallenta un po\' ma non ferma').toBeLessThan(r.hitKmh);
+  expect(r.afterKmh).toBeGreaterThan(45);
+  expect(r.brokenBeforeReset, 'il palo cade').toBeGreaterThanOrEqual(1);
+  expect(r.health, 'l\'urto del palo non toglie salute').toBe(r.healthBefore);
+  expect(r.health, 'la salute resta piena (10/10 tacche)').toBeGreaterThan(95);
+  expect(r.brokenAfterReset, 'resetProps rialza i pali').toBe(0);
+});
+
 test('fuori strada in salita l\'auto resta sul terreno', async ({ page }) => {
   test.setTimeout(180_000);
   await page.goto('/prova.html');

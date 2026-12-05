@@ -26,7 +26,10 @@ export async function drive() {
     world.step(1 / 60, (h) => {
       const i = at(tick.n / 60);
       car.step({ gas: 0, brake: 0, steer: 0, handbrake: false, reset: false, ...i }, h);
-      if (traffic.step(car.pose(), car.speed())) car.addBoost(15);
+      const cp = car.pose(), [cvx, cvz] = car.vel();
+      const knocked = city.stepProps(h, cp.x, cp.y, cp.z, cp.yaw, cvx, cvz);
+      if (knocked) car.knock(0.92 ** knocked);
+      if (traffic.step(cp, car.speed())) car.addBoost(15);
       tick.n++;
     });
     if (tick.n % 60 === 0) { car.sync(1); const m = car.mesh; pose.push(m.position.x, m.position.y, m.position.z, m.quaternion.x, m.quaternion.y, m.quaternion.z, m.quaternion.w); }

@@ -65,5 +65,13 @@ export function createAudio() {
       tg.gain.setValueAtTime(0.6 * Math.min(1, k + 0.2), now); tg.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
       thump.connect(tg).connect(master); thump.start(now); thump.stop(now + 0.4);
     },
+    /** Lampione abbattuto: schiocco metallico leggero, distinto dallo schianto. */
+    pole() {
+      if (!ctx || muted) return;
+      const now = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = 'triangle'; o.frequency.setValueAtTime(340, now); o.frequency.exponentialRampToValueAtTime(110, now + 0.16);
+      g.gain.setValueAtTime(0.32, now); g.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+      o.connect(g).connect(master); o.start(now); o.stop(now + 0.2);
+    },
   };
 }
