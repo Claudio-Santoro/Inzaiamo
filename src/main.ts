@@ -8,7 +8,7 @@ import { t } from './i18n';
 import { createMinimap } from './minimap';
 import { createBackdrop } from './backdrop';
 import { loadTerrain } from './terrain';
-import { dentCar } from './carModel';
+import { dentCar, CARS, loadCarModel, type CarId } from './carModel';
 import { buildRoute, ANELLO_FARDELLA, ANELLO_LUNGOMARE, ANELLO_CENTRO, pointAt } from './route';
 import { createTimeTrial } from './timetrial';
 import { createAudio } from './audio';
@@ -197,7 +197,28 @@ renderer.setAnimationLoop((now) => {
 
 // Menu (ticket 25): all'avvio e dal pulsante MENU (o Esc) mette in pausa; un evento porta l'auto 40 m prima del suo
 // portale, ferma e nuova: la partenza è lanciata come in guida libera. GUIDA LIBERA riprende da dove si era.
-const menu = document.getElementById('menu')!, list = document.getElementById('events')!;
+const menu = document.getElementById('menu')!, list = document.getElementById('events')!, carsEl = document.getElementById('cars')!;
+// Selettore auto (ticket 23: Fuat / Masuki): carica il GLB su richiesta e aggiorna l'auto dal vivo dietro al menu.
+const CAR_KEY = 'inzaiamo.car';
+let carId: CarId = (localStorage.getItem(CAR_KEY) === 'masuki' ? 'masuki' : 'fuat');
+for (const c of CARS) {
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'opt'; b.dataset.car = c.id; b.textContent = c.name;
+  b.setAttribute('aria-pressed', String(c.id === carId));
+  carsEl.append(b);
+}
+async function selectCar(id: CarId) {
+  carId = id;
+  try { localStorage.setItem(CAR_KEY, id); } catch { /* modalità privata */ }
+  for (const b of carsEl.querySelectorAll<HTMLButtonElement>('[data-car]')) b.setAttribute('aria-pressed', String(b.dataset.car === id));
+  const model = await loadCarModel(id);
+  if (carId === id) car.setModel(model);
+}
+if (carId !== 'fuat') selectCar(carId);
+carsEl.addEventListener('click', (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-car]');
+  if (b && b.dataset.car !== carId) selectCar(b.dataset.car as CarId);
+});
 list.innerHTML = EVENTS.map((e, i) => `<button type="button" class="ev" data-ev="${i}"><span>${e.title}</span><b>${e.where}</b><small>${(e.route.length / 1000).toLocaleString(document.documentElement.lang, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} km · ${e.info}</small></button>`).join('')
   + `<button type="button" class="ev" data-ev="-1"><span>${t.freeRide}</span><b>Trapani</b><small>${t.freeHint}</small></button>`;
 // Opzioni a partita in corso: RIPRENDI; in un evento anche RICOMINCIA (di nuovo alla partenza) ed ESCI (evento chiuso,

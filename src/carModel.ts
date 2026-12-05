@@ -5,6 +5,13 @@ import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import fuatUrl from './models/fuat.glb?url';
+import masukiUrl from './models/masuki.glb?url';
+
+export type CarId = 'fuat' | 'masuki';
+export const CARS: { id: CarId; name: string }[] = [
+  { id: 'fuat', name: 'Fuat' },
+  { id: 'masuki', name: 'Masuki' },
+];
 
 const W = 1.84; // larghezza della scocca
 
@@ -23,12 +30,22 @@ function profile(pts: [number, number][], w: number, bevel: number, densify = tr
 
 // Fuat (ticket 23): utilitaria verde acqua da GLB (scocca + passaruota + ruota in lega separata, ottimizzata in Blender
 // per mobile). Caricata una volta all'avvio (top-level await) e copiata: chi la usa resta sincrono.
-const fuat = (await new GLTFLoader().loadAsync(fuatUrl)).scene;
-const fuatWheel = fuat.getObjectByName('FuatWheel');
-if (fuatWheel) fuatWheel.removeFromParent();
+// Masuki (4x4 off-road): caricata su richiesta la prima volta che il giocatore la sceglie, così non pesa all'avvio.
+type CarAsset = { body: THREE.Group; wheel: THREE.Object3D | null };
+const cache: Partial<Record<CarId, Promise<CarAsset>>> = {};
 
-export function buildCarMesh(_paint?: string) {
-  const mesh = fuat.clone(true);
+async function loadGlb(url: string, wheelName: string): Promise<CarAsset> {
+  const scene = (await new GLTFLoader().loadAsync(url)).scene;
+  const wheel = scene.getObjectByName(wheelName) ?? null;
+  if (wheel) wheel.removeFromParent();
+  return { body: scene, wheel };
+}
+
+const fuatAsset = await loadGlb(fuatUrl, 'FuatWheel');
+cache.fuat = Promise.resolve(fuatAsset);
+
+function cloneBody(src: THREE.Group) {
+  const mesh = src.clone(true);
   mesh.traverse((o) => {
     if (!(o instanceof THREE.Mesh)) return;
     o.geometry = o.geometry.clone(); // dentCar sposta i vertici: ogni auto i suoi
@@ -38,15 +55,32 @@ export function buildCarMesh(_paint?: string) {
   return mesh;
 }
 
-/** Ruota in lega della Fuat (estratta dal GLB): asse lungo x, cerchio verso l'esterno (+x a sinistra, -x a destra). */
-export function buildFuatWheel(right: boolean) {
-  if (!fuatWheel) return buildWheel(0.36, 0.26);
+function cloneWheel(src: THREE.Object3D | null, right: boolean) {
+  if (!src) return buildWheel(0.36, 0.26);
   const g = new THREE.Group();
-  const w = fuatWheel.clone(true);
+  const w = src.clone(true);
   if (right) w.rotation.y = Math.PI;
   w.traverse((o) => { if (o instanceof THREE.Mesh) o.castShadow = true; });
   g.add(w);
   return g;
+}
+
+export function buildCarMesh(_paint?: string) {
+  return cloneBody(fuatAsset.body);
+}
+
+/** Ruota in lega della Fuat (estratta dal GLB): asse lungo x, cerchio verso l'esterno (+x a sinistra, -x a destra). */
+export function buildFuatWheel(right: boolean) {
+  return cloneWheel(fuatAsset.wheel, right);
+}
+
+/** Carica (una sola volta, lazy per Masuki) e clona scocca + generatore delle 4 ruote sterzanti per l'auto scelta. */
+export async function loadCarModel(id: CarId) {
+  const asset = await (cache[id] ??= loadGlb(id === 'masuki' ? masukiUrl : fuatUrl, id === 'masuki' ? 'MasukiWheel' : 'FuatWheel'));
+  return {
+    body: cloneBody(asset.body),
+    wheel: (right: boolean) => cloneWheel(asset.wheel, right),
+  };
 }
 
 /** Berlinetta procedurale di prima: resta per il traffico (versione leggera, una draw call per tutte). */

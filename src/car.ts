@@ -4,7 +4,7 @@ import * as THREE from 'three/webgpu';
 import { WheeledVehicle } from './physics/jolt-vehicle.js';
 import type { Input } from './input';
 import { SEA_Y } from './city';
-import { buildCarMesh, buildFuatWheel } from './carModel';
+import { buildCarMesh, buildFuatWheel, dentCar } from './carModel';
 
 // Auto: 1200 kg, 4WD (con le gomme di Jolt la sola trazione posteriore pattina), ~62 m/s di punta.
 // Velocità massima = maxRPM·2π/60 / (gearRatio·3.42) · wheelRadius. 0-100 in 3,6 s.
@@ -87,11 +87,18 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
     bi.SetLinearVelocity(id, sv);
   }
 
-  // Aspetto: Fuat da GLB (carModel.ts); le 4 ruote in lega le posa e fa girare/sterzare il kit nel mondo.
-  const mesh = buildCarMesh('#7cc8a8') /* verde acqua, come la Fuat dell'utente */;
-  const wheels = [0, 1, 2, 3].map((i) => buildFuatWheel(i % 2 === 0));
+  // Aspetto: contenitori stabili per scocca e 4 ruote sterzanti (di serie Fuat, sostituibili dal menu con setModel).
+  const mesh = new THREE.Group();
+  const wheels = [0, 1, 2, 3].map(() => new THREE.Group());
+  const applyModel = (model: { body: THREE.Group; wheel: (right: boolean) => THREE.Group }) => {
+    mesh.clear();
+    mesh.add(model.body);
+    wheels.forEach((w, i) => { w.clear(); w.add(model.wheel(i % 2 === 0)); });
+    [mesh, ...wheels].forEach((o) => o.traverse((c) => (c.castShadow = true)));
+    if (zones.some((z) => z > 0)) dentCar(mesh, zones);
+  };
+  applyModel({ body: buildCarMesh('#7cc8a8'), wheel: buildFuatWheel });
   scene.add(mesh, ...wheels);
-  [mesh, ...wheels].forEach((o) => o.traverse((c) => (c.castShadow = true)));
 
   const api = {
     mesh,
@@ -197,6 +204,8 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
     wrecked: () => wreck > 0,
     /** Ammaccature per zona (muso, coda, destra, sinistra) e un contatore che cambia a ogni nuovo danno. */
     damage: () => ({ zones, version: dented }),
+    /** Sostituisce il modello visivo di scocca e 4 ruote (selettore auto nel menu, fisica invariata). */
+    setModel: applyModel,
     /** Ogni frame: posa interpolata tra gli ultimi due passi (alpha da world.step). */
     sync(alpha: number) { car.applyPoseTo(mesh, wheels, alpha); },
   };

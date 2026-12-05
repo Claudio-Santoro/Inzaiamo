@@ -1,4 +1,4 @@
-# Auto del gioco: modelli Fuat, Porcedes, Simasuki, Tanky
+# Auto del gioco: modelli Fuat, Porcedes, Masuki, Tanky
 
 Type: task
 Status: claimed
@@ -8,7 +8,7 @@ Status: claimed
 Quattro auto ispirate a modelli reali, con forme proprie, senza loghi e con nomi inventati (decisione dell'utente):
 - Fuat, dalla Panda 4x4 del 1980: la bilanciata;
 - Porcedes, dalla A35: la veloce;
-- Simasuki, dalla Jimny: tank;
+- Masuki, dalla Jimny: tank;
 - Tanky, dalla berlina A4 del 2004: tank.
 
 Modellate in Blender e caricate in GLB. Le ammaccature di `dentCar` devono restare visibili.
@@ -31,4 +31,12 @@ Prima auto: la Fuat (pilota).
   - Il lunotto quasi verticale, guidando contro il sole basso, riflette il disco del sole e sembra grigio: è il
     riflesso, non un errore.
   - Da fare: il traffico usa ancora la berlinetta procedurale (`bakeCar`), ci vorrà una versione leggera per auto;
-    poi Porcedes, Simasuki e Tanky.
+    poi Porcedes e Tanky.
+- 2026-12-05: **Masuki 4x4 integrata nel gioco + selettore auto nel menu (Fuat / Masuki).**
+  - Pipeline riproducibile (`scripts/optimize-masuki.py`, Meshy raw 93 MB / 2,71M tri → Blender 5.2 → `src/models/masuki.glb`):
+    - allineata al passo (`±1,35 m`), carreggiata (`±0,85 m`) e muso (`+Z`) di `TUNE` (`src/car.ts`),
+    - 4 ruote fisse cotte ritagliate nettamente con cilindro ellittico (mantenendo la ruota di scorta MASUKI sul portellone e il portapacchi),
+    - `MasukiBody` (`12,0k` tri) + `MasukiWheel` 4x4 a 5 razze sterzante (`~1,0k` tri) + `WheelWells` sigillati (`~140` tri) = `~13,1k` tri totali (`≤ 15k`),
+    - texture scalate a `1024×1024` (base/normal) e `512×512` (roughness/metallic) JPEG: **`1000 KB`** (93× più leggero del raw).
+  - Caricamento lazy (`loadCarModel` in `src/carModel.ts`): 0 byte aggiunti all'avvio con la Fuat; scelta persistita in `localStorage` (`inzaiamo.car`); scambio dal vivo dietro al menu (`car.setModel`), `dentCar` e fisica `TUNE` invariati.
+  - Verifiche: scatti 4 angoli + menu + Via Fardella (`tmp-vista/masuki3-*.png`, `tmp-vista/masuki-ingame.png`), `npm run build` (`+0,24 KB` gzip su `main`), `npm test` **5/5 verdi**.
