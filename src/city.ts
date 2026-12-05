@@ -23,12 +23,16 @@ export type CityData = {
 
 export const SEA_Y = -0.8; // pelo dell'acqua: sotto la banchina (0) e sopra il fondo della sabbia in discesa
 
-// Centro storico: tufo e intonaci ocra; città nuova: intonaci chiari, bianchi e pastello delle palazzine.
-const FACADES_OLD = ['#d9bf8c', '#cfae78', '#e0c99c', '#c9a46e', '#d8c4a0', '#bfa27a'];
-// Erice: pietra calcarea grigio-beige del borgo medievale.
-const FACADES_ERICE = ['#a8997d', '#9c8e74', '#b3a487', '#928670', '#ad9f84', '#a19378'];
-const ERICE_X = 4200;
+// Palette per quartiere (ticket 17):
+// - Centro storico (x < -1000): tufo dorato, ocra calda e rosa antico;
+// - Città nuova / Via Fardella (-1000..1200): intonaci chiari e pastello delle palazzine;
+// - Casa Santa (1200..4200): intonaci mediterranei caldi (crema, pesca, sabbia);
+// - Erice (x > 4200): pietra calcarea grigio-beige del borgo medievale.
+const FACADES_OLD = ['#d8b982', '#cca66d', '#dec596', '#c89e68', '#d7b488', '#bfa074', '#d4ae84'];
 const FACADES_NEW = ['#eadfc8', '#e3d0ae', '#f0e6d2', '#e6cfa6', '#e8c9b4', '#ddd3bf', '#efdcb4', '#d8c7aa', '#f2ece0'];
+const FACADES_CASA = ['#eddcc0', '#e7c8a6', '#e4d2b4', '#eed8be', '#dfc29e', '#ece2ce', '#e2bba0'];
+const FACADES_ERICE = ['#a8997d', '#9c8e74', '#b3a487', '#928670', '#ad9f84', '#a19378'];
+const CASA_X = 1200, ERICE_X = 4200;
 
 /** pre: public/data/salita.bin (salita.ts); senza, linee della rete e terreno si calcolano da capo, con lo stesso risultato. */
 export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrain: Terrain = flatTerrain(), pre?: Uint8Array) {
@@ -166,7 +170,7 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
   );
 
   // Edifici: ExtrudeGeometry triangola anche il tetto; il colore per-edificio sta nei vertici.
-  const parts: THREE.BufferGeometry[] = [];
+  const parts: THREE.BufferGeometry[] = [], roofParts: THREE.BufferGeometry[] = [];
   const c = new THREE.Color();
   const tanks: [number, number, number, number][] = [], hidden = new Set<THREE.BufferGeometry>();
   data.buildings.forEach((b, i) => {
@@ -186,21 +190,31 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
     const shape = new THREE.Shape(b.pts.map(([x, z]) => new THREE.Vector2(x, -z)));
     const g = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false });
     g.rotateX(-Math.PI / 2).translate(0, y0, 0);
-    const pal = b.pts[0][0] < -1000 ? FACADES_OLD : b.pts[0][0] > ERICE_X ? FACADES_ERICE : FACADES_NEW, r = ((i * 2654435761) >>> 0) / 4294967296;
-    // Erice: seme ≥ 2 = borgo medievale nello shader (conci di pietra, porte al piano terra, niente balconi).
-    tagBuilding(g, c.set(ligny ? '#cdb084' : pal[Math.floor(r * 7919) % pal.length]), depth, ligny ? -1 : pal === FACADES_ERICE ? 2 + r * 0.99 : r);
+    const zone = cx < -1000 ? 1 : cx > ERICE_X ? 2 : cx > CASA_X ? 3 : 0;
+    const pal = zone === 1 ? FACADES_OLD : zone === 2 ? FACADES_ERICE : zone === 3 ? FACADES_CASA : FACADES_NEW;
+    const r = ((i * 2654435761) >>> 0) / 4294967296;
+    const colHex = ligny ? '#cdb084' : pal[Math.floor(r * 7919) % pal.length];
+    const seed = ligny ? -1 : zone + r * 0.99;
+    tagBuilding(g, c.set(colHex), depth, seed);
     parts.push(g);
     if (ligny) hidden.add(g);
+    // Tetti a falde con tegole nel borgo di Erice (solo grafica: la fisica usa bGeo).
+    if (zone === 2 && !ligny) {
+      const roof = pitchedRoof(b.pts, y0 + depth, depth);
+      if (roof) { tagBuilding(roof, c.set(colHex), depth, seed); roofParts.push(roof); }
+    }
   });
   const bGeo = mergeGeometries(parts)!; // collisioni: tutti gli edifici, nello stesso ordine di sempre (determinismo)
-  const shown = hidden.size ? mergeGeometries(parts.filter((g) => !hidden.has(g)))! : bGeo;
+  const visParts = hidden.size ? parts.filter((g) => !hidden.has(g)) : parts;
+  const shown = mergeGeometries(roofParts.length ? visParts.concat(roofParts) : visParts)!;
   const tankGeo = new THREE.CylinderGeometry(0.62, 0.62, 1.3, 10).translate(0, 0.95, 0).toNonIndexed();
   const legs = new THREE.BoxGeometry(1.1, 0.3, 1.1).translate(0, 0.15, 0).toNonIndexed();
   const TANKS = ['#e8e4da', '#cfd6dc', '#d9cdb3', '#9aa4ad'];
   scene.add(instances(mergeGeometries([tankGeo, legs])!, new THREE.MeshStandardMaterial({ roughness: 0.5 }), tanks, (i) => TANKS[tanks[i][2] % TANKS.length]));
   scene.add(landmarks());
   parts.forEach((g) => g.dispose());
-  scene.add(split(shown, facadeMaterial(), Infinity, true, 750));
+  roofParts.forEach((g) => g.dispose());
+  scene.add(split(shown, facadeMaterial(), Infinity, true, 600));
   addLandmarks(scene); // la sagoma della città resta visibile fino alla foschia
 
   // Collisioni edifici: una sola mesh statica con la stessa geometria che si vede.
@@ -451,6 +465,103 @@ function palmTrees(at: Pt[]) {
   const geo = mergeGeometries([trunk, ...fronds])!;
   const r = (i: number) => ((i * 2654435761) >>> 0) / 4294967296;
   return instances(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, flatShading: true }), at.map(([x, z], i) => [x, z, r(i) * 6.28]), undefined, undefined, true);
+}
+
+// Tetto a falde per il borgo di Erice (ticket 17):
+// - poligoni convessi allungati: padiglione con linea di colmo (4 falde);
+// - poligoni stellati attorno al baricentro: padiglione a piramide;
+// - poligoni concavi (L, U, corti): tetto a una falda inclinata + timpani in pietra chiusi fino alla gronda.
+function pitchedRoof(pts: Pt[], yTop: number, depth: number): THREE.BufferGeometry | null {
+  const n = pts.length;
+  if (n < 3) return null;
+  let area2 = 0;
+  for (let i = 0; i < n; i++) { const [ax, az] = pts[i], [bx, bz] = pts[(i + 1) % n]; area2 += ax * bz - bx * az; }
+  if (Math.abs(area2) < 4) return null;
+  const P = area2 < 0 ? pts : [...pts].reverse(); // CCW guardando da +y
+
+  // Asse principale lungo il lato più lungo per orientare il colmo o la falda.
+  let ux = 1, uz = 0, bestL = 0;
+  for (let i = 0; i < n; i++) {
+    const dx = P[(i + 1) % n][0] - P[i][0], dz = P[(i + 1) % n][1] - P[i][1], l = Math.hypot(dx, dz);
+    if (l > bestL) { bestL = l; ux = dx / l; uz = dz / l; }
+  }
+  const vx = -uz, vz = ux;
+  let uMin = Infinity, uMax = -Infinity, vMin = Infinity, vMax = -Infinity, cx = 0, cz = 0;
+  for (const [x, z] of P) {
+    const u = x * ux + z * uz, v = x * vx + z * vz;
+    if (u < uMin) uMin = u; if (u > uMax) uMax = u;
+    if (v < vMin) vMin = v; if (v > vMax) vMax = v;
+    cx += x; cz += z;
+  }
+  cx /= n; cz /= n;
+  const L = uMax - uMin, W = vMax - vMin;
+  if (L < 1.5 || W < 1.5) return null;
+  const uMid = (uMin + uMax) / 2, vMid = (vMin + vMax) / 2;
+
+  const pos: number[] = [], uvs: number[] = [];
+  const pushUp = (ax: number, ay: number, az: number, bx: number, by: number, bz: number, px: number, py: number, pz: number) => {
+    if ((bx - ax) * (pz - az) - (bz - az) * (px - ax) > 0) pos.push(ax, ay, az, px, py, pz, bx, by, bz);
+    else pos.push(ax, ay, az, bx, by, bz, px, py, pz);
+    uvs.push(0, 0, 0, 0, 0, 0);
+  };
+
+  let convex = true, star = true;
+  for (let i = 0; i < n; i++) {
+    const a = P[i], b = P[(i + 1) % n], c = P[(i + 2) % n];
+    if ((b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]) > 1e-4) convex = false;
+    if ((b[0] - a[0]) * (cz - a[1]) - (b[1] - a[1]) * (cx - a[0]) >= -1e-4) star = false;
+  }
+
+  const rise = Math.min(2.5, Math.max(1.0, Math.min(L, W) * 0.22));
+  const halfR = Math.max(0.25, (L - W * 0.85) * 0.5);
+  const r0: Pt = [ux * (uMid - halfR) + vx * vMid, uz * (uMid - halfR) + vz * vMid];
+  const r1: Pt = [ux * (uMid + halfR) + vx * vMid, uz * (uMid + halfR) + vz * vMid];
+
+  if (convex && L > W * 1.15 && inPoly(r0, P) && inPoly(r1, P)) {
+    for (let i = 0; i < n; i++) {
+      const a = P[i], b = P[(i + 1) % n];
+      const uA = a[0] * ux + a[1] * uz, uB = b[0] * ux + b[1] * uz;
+      if (uA <= uMid && uB <= uMid) pushUp(a[0], yTop, a[1], b[0], yTop, b[1], r0[0], yTop + rise, r0[1]);
+      else if (uA >= uMid && uB >= uMid) pushUp(a[0], yTop, a[1], b[0], yTop, b[1], r1[0], yTop + rise, r1[1]);
+      else if (uA < uB) {
+        pushUp(a[0], yTop, a[1], b[0], yTop, b[1], r1[0], yTop + rise, r1[1]);
+        pushUp(a[0], yTop, a[1], r1[0], yTop + rise, r1[1], r0[0], yTop + rise, r0[1]);
+      } else {
+        pushUp(a[0], yTop, a[1], b[0], yTop, b[1], r0[0], yTop + rise, r0[1]);
+        pushUp(a[0], yTop, a[1], r0[0], yTop + rise, r0[1], r1[0], yTop + rise, r1[1]);
+      }
+    }
+  } else if (star) {
+    for (let i = 0; i < n; i++) {
+      const a = P[i], b = P[(i + 1) % n];
+      pushUp(a[0], yTop, a[1], b[0], yTop, b[1], cx, yTop + rise, cz);
+    }
+  } else {
+    const riseShed = Math.min(3.2, Math.max(1.2, W * 0.2));
+    const dy = (p: Pt) => 0.04 + ((p[0] * vx + p[1] * vz - vMin) / W) * riseShed;
+    const tris = THREE.ShapeUtils.triangulateShape(P.map(([x, z]) => new THREE.Vector2(x, -z)), []);
+    for (const [ia, ib, ic] of tris) {
+      const a = P[ia], b = P[ib], c = P[ic];
+      pushUp(a[0], yTop + dy(a), a[1], b[0], yTop + dy(b), b[1], c[0], yTop + dy(c), c[1]);
+    }
+    let uAcc = 0;
+    for (let i = 0; i < n; i++) {
+      const a = P[i], b = P[(i + 1) % n], l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const da = dy(a), db = dy(b);
+      pos.push(a[0], yTop, a[1], b[0], yTop, b[1], b[0], yTop + db, b[1]);
+      uvs.push(uAcc, 1 - depth, uAcc + l, 1 - depth, uAcc + l, 1 - (depth + db));
+      pos.push(a[0], yTop, a[1], b[0], yTop + db, b[1], a[0], yTop + da, a[1]);
+      uvs.push(uAcc, 1 - depth, uAcc + l, 1 - (depth + db), uAcc, 1 - (depth + da));
+      uAcc += l;
+    }
+  }
+
+  if (!pos.length) return null;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  g.computeVertexNormals();
+  return g;
 }
 
 function segDist(x: number, z: number, [ax, az]: Pt, [bx, bz]: Pt) {
