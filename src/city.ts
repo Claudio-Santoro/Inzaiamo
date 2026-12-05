@@ -239,9 +239,6 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
   scene.add(palmTrees(palms));
   const trees = (data.trees ?? []).filter((p) => !nearSea(p));
   world.createStaticCompound(palms.map(([x, z]) => ({ x, y: 1.5, z, hx: 0.25, hy: 1.5, hz: 0.25 })));
-  // Vegetazione mediterranea sui versanti (ticket 19): pineta di Martogna/Erice e macchia/ulivi guidati da ESA WorldCover
-  // in 2 soli BatchedMesh (+2 draw call), sempre fuori da strade, scarpate ed edifici.
-  for (const m of mountainFlora(terrain, segs, builtUp)) scene.add(m);
   if (trees.length) {
     const trunk = new THREE.CylinderGeometry(0.16, 0.22, 2.4, 6).translate(0, 1.2, 0);
     const crown = new THREE.IcosahedronGeometry(1.8, 0).scale(1, 0.85, 1).translate(0, 3.5, 0);
@@ -579,77 +576,6 @@ function pitchedRoof(pts: Pt[], yTop: number, depth: number): THREE.BufferGeomet
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   g.computeVertexNormals();
   return g;
-}
-
-// Vegetazione mediterranea sui versanti di Martogna e Monte Erice (ticket 19):
-// 2 soli BatchedMesh (+2 draw call): pini marittimi a ombrello dove WorldCover indica bosco/pineta, e macchia/ulivi
-// sui pendii erbosi. Griglia deterministica con margine di sicurezza da strade (segs), scarpate, edifici e falesie.
-function mountainFlora(terrain: Terrain, segs: [number, number, number, number, number, number, number][], builtUp: (p: Pt) => boolean) {
-  const RG = 60, roadGrid = new Map<number, [number, number, number, number, number][]>();
-  const rk = (cx: number, cz: number) => (cx + 4096) * 8192 + cz + 4096;
-  for (const [ax, az, , bx, bz, , hw] of segs) {
-    const pad = hw + 11;
-    const x0 = Math.floor((Math.min(ax, bx) - pad) / RG), x1 = Math.floor((Math.max(ax, bx) + pad) / RG);
-    const z0 = Math.floor((Math.min(az, bz) - pad) / RG), z1 = Math.floor((Math.max(az, bz) + pad) / RG);
-    for (let cz = z0; cz <= z1; cz++) for (let cx = x0; cx <= x1; cx++) {
-      const k = rk(cx, cz);
-      (roadGrid.get(k) ?? roadGrid.set(k, []).get(k)!).push([ax, az, bx, bz, pad]);
-    }
-  }
-  const nearRoad = (x: number, z: number) => {
-    const list = roadGrid.get(rk(Math.floor(x / RG), Math.floor(z / RG)));
-    if (!list) return false;
-    for (const [ax, az, bx, bz, pad] of list) if (segDist(x, z, [ax, az], [bx, bz]) < pad) return true;
-    return false;
-  };
-  const hash = (ix: number, iz: number, s: number) => ((((ix * 73856093) ^ (iz * 19349663) ^ (s * 83492791)) >>> 0) % 10000) / 10000;
-
-  const pines: number[][] = [], scrub: number[][] = [];
-  // Area del monte e della salita SP31 / Martogna / Erice (x: 1600..7200, z: -4200..400)
-  const STEP = 42;
-  for (let iz = Math.floor(-4200 / STEP); iz <= Math.floor(400 / STEP); iz++) {
-    for (let ix = Math.floor(1600 / STEP); ix <= Math.floor(7200 / STEP); ix++) {
-      const rx = hash(ix, iz, 1), rz = hash(ix, iz, 2), r3 = hash(ix, iz, 3), r4 = hash(ix, iz, 4);
-      const x = (ix + 0.15 + rx * 0.7) * STEP, z = (iz + 0.15 + rz * 0.7) * STEP;
-      const y = terrain.H(x, z);
-      if (y < 14) continue;
-      const [wood, rock, grass] = terrain.biomeAt(x, z);
-      if (wood < 0.12 && grass < 0.45) continue;
-      if (rock > 0.55 || builtUp([x, z]) || nearRoad(x, z)) continue;
-      // Evita falesie verticali: controlla pendenza su 6 m
-      const sl = Math.hypot(terrain.H(x + 6, z) - terrain.H(x - 6, z), terrain.H(x, z + 6) - terrain.H(x, z - 6)) / 12;
-      if (sl > 0.72) continue;
-      if (wood >= 0.30 && r3 < 0.72) {
-        pines.push([x, z, r4 * 6.28, y - 0.4, 0.85 + r3 * 0.65]);
-      } else if ((wood >= 0.14 || grass >= 0.50) && r3 < 0.42) {
-        scrub.push([x, z, r4 * 6.28, y - 0.25, 0.75 + r4 * 0.75]);
-      }
-    }
-  }
-
-  const out: THREE.Object3D[] = [];
-  if (pines.length) {
-    // Pino marittimo siciliano a ombrello (tronco snello + doppia chioma schiacciata)
-    const trunk = new THREE.CylinderGeometry(0.18, 0.32, 6.2, 5).translate(0, 3.1, 0).toNonIndexed();
-    const topA = new THREE.IcosahedronGeometry(2.7, 0).scale(1.2, 0.48, 1.15).translate(0, 6.5, 0);
-    const topB = new THREE.IcosahedronGeometry(2.0, 0).scale(1.15, 0.42, 1.1).translate(0.7, 7.2, -0.5);
-    paint(trunk, '#6e4c36'); paint(topA, '#ffffff'); paint(topB, '#f0f5ea');
-    const geo = mergeGeometries([trunk, topA, topB])!;
-    const PINES = ['#304d2d', '#3a5934', '#294326', '#426139', '#345230'];
-    out.push(instances(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.94, flatShading: true }), pines, (i) => PINES[i % PINES.length], undefined, false, 1400));
-    trunk.dispose(); topA.dispose(); topB.dispose();
-  }
-  if (scrub.length) {
-    // Macchia mediterranea / ulivi bassi (cespuglio doppio con toni salvia e oliva)
-    const a = new THREE.IcosahedronGeometry(1.75, 0).scale(1.25, 0.72, 1.15).translate(0, 1.05, 0);
-    const b = new THREE.IcosahedronGeometry(1.25, 0).scale(1.15, 0.65, 1.1).translate(1.0, 0.75, 0.5);
-    paint(a, '#ffffff'); paint(b, '#e8ece2');
-    const geo = mergeGeometries([a, b])!;
-    const SCRUB = ['#586b43', '#697a4e', '#4c5e3a', '#758258', '#5e7048'];
-    out.push(instances(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96, flatShading: true }), scrub, (i) => SCRUB[i % SCRUB.length], undefined, false, 800));
-    a.dispose(); b.dispose();
-  }
-  return out;
 }
 
 function segDist(x: number, z: number, [ax, az]: Pt, [bx, bz]: Pt) {

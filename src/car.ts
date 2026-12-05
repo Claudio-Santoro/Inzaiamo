@@ -1,6 +1,7 @@
 // L'auto: veicolo Jolt (kit jolt-driving in src/physics/, invariato) + aiuti arcade tarati per guidare
 // come l'auto Rapier che preferiva l'utente (ticket wayfinder 01). Avanti = +Z locale, sterzo +1 = destra.
 import * as THREE from 'three/webgpu';
+import { uv, uniform, float, abs, exp, clamp, smoothstep, length } from 'three/tsl';
 import { WheeledVehicle } from './physics/jolt-vehicle.js';
 import type { Input } from './input';
 import { SEA_Y } from './city';
@@ -90,17 +91,25 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
   // Aspetto: contenitori stabili per scocca, luci e 4 ruote sterzanti (di serie Fuat, sostituibili dal menu con setModel).
   const mesh = new THREE.Group(), bodySlot = new THREE.Group();
   const wheels = [0, 1, 2, 3].map(() => new THREE.Group());
-  // Luci posteriori (stop in frenata + posizione di sera) e coni fari anteriori (solo con atmosfera serale/notturna).
-  const tailMat = new THREE.MeshBasicMaterial({ color: '#ff2418', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
-  const tailGeo = new THREE.PlaneGeometry(0.42, 0.2);
+  // Luci posteriori (stop in frenata + posizione di sera) e coni fari anteriori sfumati (TSL, zero bordi netti).
+  const tailAlpha = uniform(0), headAlpha = uniform(0), beamAlpha = uniform(0);
+  const softGlow = clamp(float(1).sub(length(uv().sub(0.5).mul(2))), 0, 1).pow(1.4);
+  const tailMat = new THREE.MeshBasicNodeMaterial({ color: '#ff2818', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+  tailMat.opacityNode = softGlow.mul(tailAlpha);
+  const tailGeo = new THREE.PlaneGeometry(0.46, 0.22);
   const tailL = new THREE.Mesh(tailGeo, tailMat), tailR = new THREE.Mesh(tailGeo, tailMat);
-  tailL.position.set(-0.66, -0.14, -2.22); tailR.position.set(0.66, -0.14, -2.22);
+  tailL.position.set(-0.66, -0.04, -2.23); tailR.position.set(0.66, -0.04, -2.23);
   tailL.rotation.y = tailR.rotation.y = Math.PI;
-  const beamMat = new THREE.MeshBasicMaterial({ color: '#fff3d6', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
-  const beamGeo = new THREE.PlaneGeometry(3.4, 15).rotateX(-Math.PI / 2).translate(0, -0.68, 9.6);
+  const beamMat = new THREE.MeshBasicNodeMaterial({ color: '#ffefc8', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1 });
+  const bd = float(1).sub(uv().y), bx = uv().x.sub(0.5).mul(2);
+  const cx = float(0.15).add(bd.mul(0.24)), bw = float(0.10).add(bd.mul(0.44));
+  const coneL = exp(bx.add(cx).div(bw).pow(2).negate()), coneR = exp(bx.sub(cx).div(bw).pow(2).negate());
+  beamMat.opacityNode = clamp(coneL.add(coneR), 0, 1.15).mul(smoothstep(0.0, 0.14, bd)).mul(float(1).sub(bd).pow(1.55)).mul(smoothstep(1.0, 0.72, abs(bx))).mul(beamAlpha);
+  const beamGeo = new THREE.PlaneGeometry(8.0, 24).rotateX(-Math.PI / 2).translate(0, -0.50, 14.3);
   const headBeam = new THREE.Mesh(beamGeo, beamMat);
-  const headMat = new THREE.MeshBasicMaterial({ color: '#fff7e0', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
-  const headGeo = new THREE.CircleGeometry(0.22, 10);
+  const headMat = new THREE.MeshBasicNodeMaterial({ color: '#fff7e0', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+  headMat.opacityNode = softGlow.mul(headAlpha);
+  const headGeo = new THREE.PlaneGeometry(0.48, 0.48);
   const headL = new THREE.Mesh(headGeo, headMat), headR = new THREE.Mesh(headGeo, headMat);
   headL.position.set(-0.62, -0.02, 2.24); headR.position.set(0.62, -0.02, 2.24);
   const lights = new THREE.Group();
@@ -224,11 +233,12 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
     /** Aggiorna intensità stop e fari anteriori (frenata, atmosfera serale). */
     updateLights(brake: number, night: number) {
       const stopOn = brake > 0.1 || car.fwdSpeed < -0.5;
-      tailMat.opacity = stopOn ? 0.85 : night * 0.42;
-      tailL.visible = tailR.visible = tailMat.opacity > 0.02;
-      headMat.opacity = night * 0.78;
-      beamMat.opacity = night * 0.26;
-      headBeam.visible = headL.visible = headR.visible = night > 0.05;
+      tailAlpha.value = stopOn ? 0.95 : night * 0.5;
+      tailL.visible = tailR.visible = tailAlpha.value > 0.02;
+      headAlpha.value = night * 0.88;
+      beamAlpha.value = Math.max(0, (night - 0.3) / 0.7) * 0.44;
+      headL.visible = headR.visible = night > 0.05;
+      headBeam.visible = beamAlpha.value > 0.01;
     },
     /** Ammaccature per zona (muso, coda, destra, sinistra) e un contatore che cambia a ogni nuovo danno. */
     damage: () => ({ zones, version: dented }),

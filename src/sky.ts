@@ -34,9 +34,9 @@ const PRESETS: Record<MoodId, Preset> = {
   },
   // Sera dopo la pioggia (ora blu): cielo crepuscolare profondo, asfalto bagnato a specchio, finestre e lampioni accesi.
   night: {
-    elev: -2.2, azim: -82, turb: 6.0, ray: 3.4, mie: 0.012, mieG: 0.82, clouds: 0.42,
-    sunCol: '#84a8de', sunInt: 0.95, envInt: 0.62, haze: '#243044', fogNear: 180, fogFar: 1350,
-    wet: 1.0, night: 1.0, hemiSky: '#3b5278', hemiGnd: '#2b241d', hemiInt: 0.42,
+    elev: 0.9, azim: -82, turb: 2.2, ray: 3.6, mie: 0.005, mieG: 0.82, clouds: 0.38,
+    sunCol: '#90b4e8', sunInt: 1.15, envInt: 0.95, haze: '#2d3f5c', fogNear: 200, fogFar: 1450,
+    wet: 1.0, night: 1.0, hemiSky: '#4a6896', hemiGnd: '#322a22', hemiInt: 0.55,
   },
 };
 
