@@ -1,16 +1,20 @@
-// Cielo, sole e atmosfera siciliana (ticket 15 + 3 modalità: pomeriggio, tramonto sulle Egadi, sera dopo la pioggia):
-// SkyMesh fisico filtrato in PMREM per riflessi veri su carrozzeria, vetri, mare e asfalto bagnato; una sola foschia
-// condivisa (hazeColor uniform) tra città e monte Erice.
+// Cielo, sole e atmosfera siciliana (ticket 15 + 3 modalità: pomeriggio, tramonto sulle Egadi, vera sera notturna bagnata):
+// - Pomeriggio e Tramonto usano SkyMesh fisico;
+// - Sera bagnata usa una cupola notturna TSL dedicata (blu notte profondo, luna, stelle discrete e nuvole velate,
+//   zero sfumature arancio/tramonto), filtrata in PMREM per riflessi blu notte coerenti su auto, mare e pozzanghere;
+// - Una sola foschia condivisa (hazeColor uniform) tra città, mare, Egadi e monte Erice.
 import * as THREE from 'three/webgpu';
 import { SkyMesh } from 'three/addons/objects/SkyMesh.js';
-import { uniform } from 'three/tsl';
+import {
+  uniform, positionLocal, normalize, smoothstep, mix, color, float, dot, vec3, fract, sin, floor, mx_noise_float, max,
+} from 'three/tsl';
 import { wetness } from './ground';
 import { nightMix } from './facades';
 
 export type MoodId = 'day' | 'sunset' | 'night';
 export const MOODS: MoodId[] = ['day', 'sunset', 'night'];
 export const HAZE = '#c3cfd4';
-/** Uniform condiviso con terrain.ts così la foschia del monte segue subito l'atmosfera scelta. */
+/** Uniform condiviso con terrain.ts, backdrop.ts e city.ts così tutta l'atmosfera segue subito il cielo scelto. */
 export const hazeColor = uniform(new THREE.Color(HAZE));
 
 type Preset = {
@@ -32,19 +36,57 @@ const PRESETS: Record<MoodId, Preset> = {
     sunCol: '#ff964a', sunInt: 2.35, envInt: 0.50, haze: '#cfa08e', fogNear: 260, fogFar: 1700,
     wet: 0.28, night: 0.48, hemiSky: '#e8a484', hemiGnd: '#5c4b44', hemiInt: 0.24,
   },
-  // Sera dopo la pioggia (ora blu): cielo crepuscolare profondo, asfalto bagnato a specchio, finestre e lampioni accesi.
+  // Vera sera notturna dopo la pioggia: cielo blu notte profondo con luna e stelle (zero toni tramonto), pozzanghere a specchio.
   night: {
-    elev: 0.9, azim: -82, turb: 2.2, ray: 3.6, mie: 0.005, mieG: 0.82, clouds: 0.38,
-    sunCol: '#90b4e8', sunInt: 1.15, envInt: 0.95, haze: '#2d3f5c', fogNear: 200, fogFar: 1450,
-    wet: 1.0, night: 1.0, hemiSky: '#4a6896', hemiGnd: '#322a22', hemiInt: 0.55,
+    elev: 28, azim: -52, turb: 2.0, ray: 2.0, mie: 0.004, mieG: 0.8, clouds: 0.3,
+    sunCol: '#88aee8', sunInt: 0.95, envInt: 1.05, haze: '#16253d', fogNear: 190, fogFar: 1400,
+    wet: 1.0, night: 1.0, hemiSky: '#2e4a78', hemiGnd: '#1e1d22', hemiInt: 0.50,
   },
 };
+
+/** Cupola notturna TSL pura (blu notte profondo + luna + stelle + nuvole velate, mai tonalità arancio da tramonto). */
+function createNightDome() {
+  const mat = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, fog: false, depthWrite: false });
+  const dir = normalize(positionLocal);
+  const y = max(float(0), dir.y);
+  // Gradiente verticale puro blu notte: indaco scuro all'orizzonte → blu mezzanotte allo zenit.
+  const horizCol = color('#192c49');
+  const midCol = color('#0c1a33');
+  const zenithCol = color('#050b18');
+  let skyCol: any = mix(horizCol, midCol, smoothstep(0.0, 0.26, y));
+  skyCol = mix(skyCol, zenithCol, smoothstep(0.22, 0.78, y));
+
+  // Velature nuvolose notturne leggere (blu-ardesia, illuminate leggermente dalla luna)
+  const cloudUV = dir.xz.div(y.add(0.28)).mul(1.8);
+  const cl = smoothstep(0.15, 0.72, mx_noise_float(vec3(cloudUV.x, cloudUV.y, 1.3)).mul(0.65).add(mx_noise_float(vec3(cloudUV.x.mul(2.4), cloudUV.y.mul(2.4), 3.7)).mul(0.35)));
+  skyCol = mix(skyCol, color('#253b5e'), cl.mul(0.28).mul(smoothstep(0.02, 0.25, y)));
+
+  // Luna piena alta verso ovest-nord-ovest + alone argenteo soffuso
+  const moonDir = normalize(vec3(-0.62, 0.44, -0.65));
+  const mDot = max(float(0), dot(dir, moonDir));
+  const moonHalo = mDot.pow(24).mul(0.28).add(mDot.pow(180).mul(0.45));
+  const moonDisc = smoothstep(0.99935, 0.99965, mDot);
+  skyCol = skyCol.add(color('#9fc2f5').mul(moonHalo)).add(color('#eef4ff').mul(moonDisc).mul(1.4));
+
+  // Stelle discrete nella volta scura (sopra y > 0.12, attenuate dalle nuvole)
+  const cell = floor(dir.mul(210));
+  const h = fract(sin(dot(cell, vec3(12.9898, 78.233, 37.719))).mul(43758.5453));
+  const star = smoothstep(0.9945, 0.9995, h).mul(smoothstep(0.10, 0.35, y)).mul(float(1).sub(cl.mul(0.75)));
+  skyCol = skyCol.add(color('#dceaff').mul(star).mul(0.95));
+
+  mat.colorNode = skyCol;
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(3800, 24, 16), mat);
+  dome.renderOrder = -10;
+  dome.visible = false;
+  return dome;
+}
 
 export function setupSky(renderer: THREE.WebGPURenderer, scene: THREE.Scene) {
   renderer.toneMapping = THREE.NeutralToneMapping;
   const sky = new SkyMesh();
   sky.scale.setScalar(4000);
   sky.renderOrder = -10; // prima dei fondali (backdrop.ts), che non scrivono profondità
+  const nightDome = createNightDome();
 
   const sunDir = new THREE.Vector3();
   const fog = new THREE.Fog(HAZE, 300, 1800);
@@ -57,7 +99,7 @@ export function setupSky(renderer: THREE.WebGPURenderer, scene: THREE.Scene) {
   sun.shadow.normalBias = 0.03;
   Object.assign(sun.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, near: 1, far: 400 });
   const hemi = new THREE.HemisphereLight('#bcd8f0', '#8a7e68', 0.12);
-  scene.add(sky, sun, sun.target, hemi);
+  scene.add(sky, nightDome, sun, sun.target, hemi);
 
   let envRT: THREE.RenderTarget | null = null;
   let currentMood: MoodId = 'day';
@@ -66,20 +108,27 @@ export function setupSky(renderer: THREE.WebGPURenderer, scene: THREE.Scene) {
   function setMood(id: MoodId) {
     currentMood = id;
     const p = PRESETS[id];
+    const isNight = id === 'night';
     sunDir.setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - p.elev), THREE.MathUtils.degToRad(p.azim));
-    sky.turbidity.value = p.turb;
-    sky.rayleigh.value = p.ray;
-    sky.mieCoefficient.value = p.mie;
-    sky.mieDirectionalG.value = p.mieG;
-    sky.cloudCoverage.value = p.clouds;
-    sky.sunPosition.value.copy(sunDir);
+    sky.visible = !isNight;
+    nightDome.visible = isNight;
 
-    // Rigenera la mappa d'ambiente PMREM dal cielo attuale (riflessi coerenti su auto, mare e pozzanghere).
+    if (!isNight) {
+      sky.turbidity.value = p.turb;
+      sky.rayleigh.value = p.ray;
+      sky.mieCoefficient.value = p.mie;
+      sky.mieDirectionalG.value = p.mieG;
+      sky.cloudCoverage.value = p.clouds;
+      sky.sunPosition.value.copy(sunDir);
+    }
+
+    // Rigenera la mappa d'ambiente PMREM dal cielo attivo (SkyMesh di giorno/tramonto, cupola notturna blu di notte).
+    const activeSky: THREE.Object3D = isNight ? nightDome : sky;
     const envScene = new THREE.Scene();
-    const prevParent = sky.parent;
-    const prevPos = sky.position.clone();
-    sky.position.set(0, 0, 0);
-    envScene.add(sky);
+    const prevParent = activeSky.parent;
+    const prevPos = activeSky.position.clone();
+    activeSky.position.set(0, 0, 0);
+    envScene.add(activeSky);
     const pmrem = new THREE.PMREMGenerator(renderer);
     const nextRT = pmrem.fromScene(envScene, 0.02);
     if (envRT) envRT.dispose();
@@ -87,8 +136,8 @@ export function setupSky(renderer: THREE.WebGPURenderer, scene: THREE.Scene) {
     scene.environment = nextRT.texture;
     scene.environmentIntensity = p.envInt;
     pmrem.dispose();
-    sky.position.copy(prevPos);
-    if (prevParent) prevParent.add(sky); else scene.add(sky);
+    activeSky.position.copy(prevPos);
+    if (prevParent) prevParent.add(activeSky); else scene.add(activeSky);
 
     sun.color.set(p.sunCol);
     sun.intensity = p.sunInt;
@@ -102,14 +151,13 @@ export function setupSky(renderer: THREE.WebGPURenderer, scene: THREE.Scene) {
     wetness.value = p.wet;
     nightMix.value = p.night;
 
-    // Aggiorna subito la posizione del sole per evitare ombre da sotto l'orizzonte di notte (luna/crepuscolo alto).
     follow(lastPos);
   }
 
   function follow(p: THREE.Vector3) {
     lastPos.copy(p);
     sky.position.copy(p);
-    // Di notte la luce direzionale lunare arriva dall'alto (elevazione minima 22°), mai da sotto terra.
+    nightDome.position.copy(p);
     const lx = sunDir.x, ly = Math.max(0.38, sunDir.y), lz = sunDir.z, l = Math.hypot(lx, ly, lz) || 1;
     sun.position.set(p.x + (lx / l) * 150, p.y + (ly / l) * 150, p.z + (lz / l) * 150);
     sun.target.position.copy(p);
@@ -118,15 +166,20 @@ export function setupSky(renderer: THREE.WebGPURenderer, scene: THREE.Scene) {
   setMood('day');
   return {
     sun,
-    /** Aggiorna risoluzione e raggio della mappa d'ombra dal preset grafico attivo (graphics.ts). */
-    setShadow(size: number, range: number) {
-      sun.shadow.mapSize.set(size, size);
-      Object.assign(sun.shadow.camera, { left: -range, right: range, top: range, bottom: -range });
-      sun.shadow.camera.updateProjectionMatrix();
-    },
     follow,
     setMood,
     mood: () => currentMood,
     night: () => PRESETS[currentMood].night,
+    wet: () => PRESETS[currentMood].wet,
+    /** Regola dimensione e raggio della mappa d'ombra in base al preset grafico (graphics.ts). */
+    setShadow(size: number, range: number) {
+      if (sun.shadow.mapSize.x !== size) {
+        sun.shadow.mapSize.set(size, size);
+        sun.shadow.map?.dispose();
+        sun.shadow.map = null;
+      }
+      Object.assign(sun.shadow.camera, { left: -range, right: range, top: range, bottom: -range });
+      sun.shadow.camera.updateProjectionMatrix();
+    },
   };
 }

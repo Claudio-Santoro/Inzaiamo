@@ -18,14 +18,13 @@ export const TUNE = {
   maxHandBrakeTorque: 1500, handbrakeDecel: 1,
 };
 
-// Aiuti arcade, tarati misurando (vedi ticket 01): sterzata entro il 5% dalla vecchia auto Rapier,
-// derapata col freno a mano a 60 km/h ≈ 47° di traverso, 88° di rotazione, esce a 39 km/h, niente testacoda.
-//   yaw: quanto della differenza di rotazione si corregge a ogni passo (0 = spento)
+// Aiuti arcade, tarati misurando (vedi ticket 01 + sterzata smooth):
+//   yaw: quanto della differenza di rotazione si corregge a ogni passo (più morbido = sterzata fluida senza scatti)
 //   aMax: tetto di accelerazione laterale (m/s²): quanto stringe la curva ad alta velocità
 //   grip: quanto la velocità viene ruotata verso il muso a ogni passo (l'auto va dove punta)
 //   drift / driftGrip / driftDecel: col freno a mano, rotazione (×), aderenza residua, velocità persa al massimo (m/s²)
 //   steerLow / steerHigh / L: angolo di sterzo da fermo e a velocità massima (rad), passo (m)
-export const ASSIST = { yaw: 0.25, aMax: 48, grip: 0.25, drift: 0.85, driftGrip: 0.03, driftDecel: 3, steerLow: 0.5, steerHigh: 0.16, L: 2.7 };
+export const ASSIST = { yaw: 0.19, aMax: 48, grip: 0.24, drift: 0.85, driftGrip: 0.035, driftDecel: 3, steerLow: 0.48, steerHigh: 0.14, L: 2.7 };
 
 export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x: number; z: number; heading: number; level?: (x: number, z: number) => number }) {
   const heightAt = spawn.level ?? (() => 0); // quota stradale (città piatta, salita a Erice): rete e ripartenze del kit
@@ -60,30 +59,35 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
   const safe: { x: number; z: number; yaw: number }[] = [];
   const bi = world.bodyInterface, id = car.bodyId, sv = new Jolt.Vec3(0, 0, 0);
   let driftSpeed = 0; // velocità da mantenere durante la derapata (0 = non in derapata)
+  let smoothSteer = 0, driftMix = 0; // filtri deterministici nel passo fisso (60 Hz) per sterzata e derapata morbide
 
-  function assist(i: Input, h: number) {
+  function assist(steerVal: number, handbrake: boolean, h: number) {
     const a = ASSIST, v = car.fwdSpeed as number;
     if (Math.abs(v) < 1 || car.airborne) return;
     const q = car.body.GetRotation(), qx = q.GetX(), qy = q.GetY(), qz = q.GetZ(), qw = q.GetW();
     const fx = 2 * (qx * qz + qw * qy), fz = 1 - 2 * (qx * qx + qy * qy), fl = Math.hypot(fx, fz) || 1; // muso sul piano
 
-    // Sterzata: la rotazione tende a quella "da binario" (v·tan δ / L), con un tetto di aderenza laterale.
+    // Transizione morbida in ingresso/uscita derapata (elimina lo strappo quando si rilascia il freno a mano).
+    const dmRate = handbrake ? 7.5 : 4.2;
+    driftMix += ((handbrake ? 1 : 0) - driftMix) * Math.min(1, dmRate * h);
+
+    // Sterzata: curva progressiva verso la velocità angolare "da binario" (v·tan δ / L), con tetto di aderenza laterale.
     const k = Math.min(1, Math.abs(v) / TUNE.topSpeed);
-    const delta = car._steer * (a.steerLow + (a.steerHigh - a.steerLow) * k);
-    const cap = (a.aMax * (i.handbrake ? a.drift : 1)) / Math.abs(v);
+    const delta = steerVal * (a.steerLow + (a.steerHigh - a.steerLow) * Math.pow(k, 0.85));
+    const cap = (a.aMax * (1 + (a.drift - 1) * driftMix)) / Math.abs(v);
     const w = Math.max(-cap, Math.min(cap, (v * Math.tan(delta)) / a.L));
     const av = bi.GetAngularVelocity(id), wy = av.GetY();
-    sv.Set(av.GetX(), wy + (-w - wy) * a.yaw, av.GetZ()); // destra = rotazione oraria vista dall'alto = -Y
+    const yawResp = a.yaw * (1 - k * 0.22); // più vellutata ad alta velocità
+    sv.Set(av.GetX(), wy + (-w - wy) * yawResp, av.GetZ()); // destra = rotazione oraria vista dall'alto = -Y
     bi.SetAngularVelocity(id, sv);
 
-    // Aderenza: ruota la velocità verso il muso conservandone il modulo; in derapata quasi niente aderenza,
-    // e la velocità cala al massimo di driftDecel m/s² (l'auto scivola invece di frenare sul fianco).
-    const grip = i.handbrake ? a.driftGrip : a.grip;
+    // Aderenza: ruota la velocità verso il muso conservandone il modulo; in derapata scivola con rientro graduale.
+    const grip = a.grip + (a.driftGrip - a.grip) * driftMix;
     const lv = bi.GetLinearVelocity(id), vx = lv.GetX(), vz = lv.GetZ();
     const nx = fx / fl, nz = fz / fl, sp = Math.hypot(vx, vz), dir = Math.sign(vx * nx + vz * nz) || 1;
     const tx = vx + (dir * nx * sp - vx) * grip, tz = vz + (dir * nz * sp - vz) * grip, tl = Math.hypot(tx, tz) || 1;
-    driftSpeed = i.handbrake ? Math.max(sp, (driftSpeed || sp) - a.driftDecel * h) : 0;
-    const out = i.handbrake ? driftSpeed : sp;
+    driftSpeed = handbrake ? Math.max(sp, (driftSpeed || sp) - a.driftDecel * h) : 0;
+    const out = handbrake ? driftSpeed : sp;
     sv.Set((tx / tl) * out, lv.GetY(), (tz / tl) * out);
     bi.SetLinearVelocity(id, sv);
   }
@@ -134,7 +138,7 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
     step(input: Input, h: number) {
       if (placeAt) { // dal menu: auto nuova, ferma, alla partenza scelta (nel passo fisso: deterministico)
         car.reset({ x: placeAt.x, z: placeAt.z }, placeAt.yaw); placeAt = null;
-        wet = 0; driftSpeed = 0; safe.length = 0; env.waterLevelAt = undefined; env.heightAt = heightAt;
+        wet = 0; driftSpeed = 0; smoothSteer = 0; driftMix = 0; safe.length = 0; env.waterLevelAt = undefined; env.heightAt = heightAt;
         wreck = 0; health = 100; zones.fill(0); dented++; lvx = lvz = 0;
         return;
       }
@@ -146,7 +150,7 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
       if ((wet && ++wet > SPLASH) || (wreck && ++wreck > WRECK)) {
         const s = safe[0] ?? { x: p.GetX(), z: p.GetZ(), yaw: 0 };
         car.reset({ x: s.x, z: s.z }, s.yaw);
-        wet = 0; driftSpeed = 0; safe.length = 0; env.waterLevelAt = undefined; env.heightAt = heightAt;
+        wet = 0; driftSpeed = 0; smoothSteer = 0; driftMix = 0; safe.length = 0; env.waterLevelAt = undefined; env.heightAt = heightAt;
         wreck = 0; health = 100; zones.fill(0); dented++; lvx = lvz = 0; // auto nuova
         return;
       }
@@ -174,8 +178,19 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
         safe.push({ x: p.GetX(), z: p.GetZ(), yaw: Math.atan2(2 * (qx * qz + qw * qy), 1 - 2 * (qx * qx + qy * qy)) });
         if (safe.length > 2) safe.shift();
       }
-      car.update(h, { throttle: input.gas, brake: input.brake, steer: input.steer, handbrake: input.handbrake }, env);
-      assist(input, h);
+      // Sterzata smooth speed-sensitive nel passo fisso (deterministica su touch, tastiera e gamepad):
+      // attacco morbido e progressivo, ritorno al centro pulito, controsterzo reattivo e curva dolce vicino allo zero.
+      const vk = Math.min(1, Math.abs(car.fwdSpeed as number) / TUNE.topSpeed);
+      const targetSteer = input.steer;
+      const counter = targetSteer * smoothSteer < -0.01;
+      const returning = Math.abs(targetSteer) < Math.abs(smoothSteer);
+      const steerRate = counter ? 10.5 : returning ? 9.0 : (5.4 - vk * 2.3);
+      const maxDelta = steerRate * h;
+      const diff = targetSteer - smoothSteer;
+      smoothSteer += Math.abs(diff) <= maxDelta ? diff : Math.sign(diff) * maxDelta;
+      const curvedSteer = Math.sign(smoothSteer) * (0.55 * Math.abs(smoothSteer) + 0.45 * smoothSteer * smoothSteer);
+      car.update(h, { throttle: input.gas, brake: input.brake, steer: curvedSteer, handbrake: input.handbrake }, env);
+      assist(curvedSteer, input.handbrake, h);
       const fv = car.fwdSpeed as number;
       if (!wreck && !wet && Math.abs(fv) > 10 && api.slip() > 4) boost = Math.min(100, boost + 25 * h);
       const was = boosting;

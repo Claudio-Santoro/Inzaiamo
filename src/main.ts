@@ -80,19 +80,22 @@ const pickEvent = (): Ev => {
 };
 minimap.setRoute(anello.pts);
 
-// Camera d'inseguimento: segue solo l'imbardata (niente mal di mare), FOV che si apre con la velocità.
-const back = new THREE.Vector3(), look = new THREE.Vector3(), fwd = new THREE.Vector3();
+// Camera d'inseguimento: segue solo l'imbardata con smorzamento morbido di posizione e punto guardato, FOV dinamico.
+const back = new THREE.Vector3(), look = new THREE.Vector3(), smoothLook = new THREE.Vector3(), fwd = new THREE.Vector3();
+let lookInit = false;
 // Sul telefono lo schermo è piccolo: camera più vicina e più bassa, l'auto si legge meglio.
 // ly: altezza del punto guardato; più bassa = l'auto sale nell'inquadratura e lascia libero il tachimetro.
 const CAM = matchMedia('(pointer: coarse)').matches ? { d: 5.8, h: 2.3, ly: 0.4 } : { d: 7.5, h: 2.8, ly: 1 };
 function chase(dt: number) {
   fwd.set(0, 0, 1).applyQuaternion(car.mesh.quaternion).setY(0).normalize();
   back.copy(car.mesh.position).addScaledVector(fwd, -CAM.d).setY(car.mesh.position.y + CAM.h);
-  camera.position.lerp(back, 1 - Math.exp(-dt * 6));
+  camera.position.lerp(back, 1 - Math.exp(-dt * 5.2));
   // mai sotto il terreno: su un pendio che sale alle spalle la camera ci finiva dentro e sembrava di cadere sotto
   camera.position.y = Math.max(camera.position.y, level(camera.position.x, camera.position.z) + 1.2);
-  look.copy(car.mesh.position).addScaledVector(fwd, 4).setY(car.mesh.position.y + CAM.ly);
-  camera.lookAt(look);
+  look.copy(car.mesh.position).addScaledVector(fwd, 4.2).setY(car.mesh.position.y + CAM.ly);
+  if (!lookInit || dt > 1) { smoothLook.copy(look); lookInit = true; }
+  else smoothLook.lerp(look, 1 - Math.exp(-dt * 10));
+  camera.lookAt(smoothLook);
   const boostFov = car.boosting() ? (car.fullBoost() ? 10 : 6) : 0;
   camera.fov = THREE.MathUtils.lerp(camera.fov, 62 + Math.min(Math.abs(car.speed()), 60) * 0.35 + boostFov, 1 - Math.exp(-dt * 4));
   camera.updateProjectionMatrix();
@@ -180,7 +183,7 @@ renderer.setAnimationLoop((now) => {
   boostEl.classList.toggle('full', b >= 100 || car.fullBoost()); boostEl.classList.toggle('on', car.boosting());
   bvEl.textContent = b >= 100 || car.fullBoost() ? `BOOST ${t.boostMax}` : 'BOOST';
   const inp = readInput();
-  audio.update(car.speed(), inp.gas, car.slip());
+  audio.update(car.speed(), inp.gas, car.slip(), car.boosting(), sky.wet());
   car.updateLights(inp.brake, sky.night());
   if (!paused) fx.drive(dt, car.mesh, car.speed(), car.slip(), inp.handbrake, inp.brake, car.boosting(), car.grounded(), level);
   const on = Math.ceil(car.health() / 10);
@@ -245,10 +248,12 @@ for (const c of CARS) {
 async function selectCar(id: CarId) {
   carId = id;
   storage.set(CAR_KEY, id);
+  audio.setCar(id);
   for (const b of carsEl.querySelectorAll<HTMLButtonElement>('[data-car]')) b.setAttribute('aria-pressed', String(b.dataset.car === id));
   const model = await loadCarModel(id);
   if (carId === id) car.setModel(model);
 }
+audio.setCar(carId);
 if (carId !== 'fuat') selectCar(carId);
 carsEl.addEventListener('click', (e) => {
   const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-car]');
