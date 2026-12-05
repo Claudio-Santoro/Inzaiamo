@@ -5,6 +5,7 @@ import * as THREE from 'three/webgpu';
 import type { Route } from './route';
 import { buildCarMesh } from './carModel';
 import { t } from './i18n';
+import { storage } from './platform';
 
 const LAPS = 2, PASS = 13, LOST = 320, GHOST_EVERY = 3; // m per passare una porta, m per perdersi, passi per campione
 type Pose = { x: number; y: number; z: number; yaw: number };
@@ -13,7 +14,7 @@ type Best = { steps: number; ghost: number[] };
 export function createTimeTrial(route: Route, id: string, scene: THREE.Scene, level: (x: number, z: number) => number = () => 0) {
   const KEY = `inzaiamo.tt.${id}`;
   let best: Best | null = null;
-  try { best = JSON.parse(localStorage.getItem(KEY) ?? 'null'); } catch { /* record illeggibile: si riparte */ }
+  try { best = JSON.parse(storage.get(KEY) ?? 'null'); } catch { /* record illeggibile: si riparte */ }
   // Medaglie dalla lunghezza: media di 95 / 82 / 70 km/h (da ritarare guidando).
   const total = route.length * LAPS, medals = [26.4, 22.8, 19.4].map((v) => Math.round((total / v) * 60));
 
@@ -52,7 +53,7 @@ export function createTimeTrial(route: Route, id: string, scene: THREE.Scene, le
         if (next === 0) {
           if (lap === LAPS) { // traguardo
             const record = !best || steps < best.steps;
-            if (record) { best = { steps, ghost: rec }; try { localStorage.setItem(KEY, JSON.stringify(best)); } catch { /* pieno: il record vale per questa sessione */ } }
+            if (record) { best = { steps, ghost: rec }; storage.set(KEY, JSON.stringify(best)); }
             result = { medal: medals.findIndex((m) => steps <= m), steps, record };
             state = 'cool'; cool = 0;
             return;

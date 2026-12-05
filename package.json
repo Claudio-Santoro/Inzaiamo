@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite --host",
     "build": "tsc && vite build",
+    "build:hd": "tsc && VITE_ASSET_TIER=hd vite build",
     "preview": "vite preview --host",
     "test": "playwright test",
     "osm": "node scripts/fetch-osm.mjs",

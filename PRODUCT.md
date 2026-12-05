@@ -4,7 +4,7 @@
 
 ## Platform
 
-web
+web (PWA mobile-first) → APK Android HD (Capacitor sulla stessa codebase, vedi `docs/apk-hd-plan.md`)
 
 ## Stack
 Three.js (WebGPURenderer con fallback WebGL2) + Jolt Physics (WASM) + Vite + TypeScript, PWA con manifest e service worker scritti a mano, hosting su Cloudflare (solo asset statici). Jolt scelto nel ticket wayfinder 01 (più leggero e veloce di Rapier, tarato per la stessa guida arcade).
@@ -29,7 +29,7 @@ Si guida in circuiti cittadini **reali** di città italiane (Trapani, poi Palerm
 - Scheletro attuale: guida libera su Via Fardella (Trapani), auto segnaposto.
 - Dati OSM con licenza ODbL: attribuzione "© OpenStreetMap contributors" sempre visibile.
 - Vietati Google 3D Tiles / Google Earth come asset; vietati marchi e modelli di auto reali senza licenza.
-- Aperto: modalità di gioco della v1, sistema danni, grafica "AAA" su mobile, pipeline città via Blender (vedi la mappa wayfinder).
+- Aperto: modalità di gioco della v1, sistema danni, grafica "AAA" su mobile, pipeline città via Blender, versione APK HD via Capacitor dopo la v1 web (vedi la mappa wayfinder e `docs/apk-hd-plan.md`).
 
 ## Brand Commitments
 - Nome definitivo: **Inzaiamo**.

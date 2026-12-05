@@ -9,7 +9,8 @@ const STRINGS = {
     menu: 'MENU', play: 'Scegli dove guidare', freeRide: 'GUIDA LIBERA', freeHint: 'Trapani aperta: i portali a scacchi fanno partire gare e prove', car: 'Auto',
     lungomare: 'Lungomare Dante Alighieri', centro: 'Centro storico', fardella: 'Via Fardella', rivalsLaps: '5 rivali · 2 giri', ghostLaps: '2 giri · fantasma del record',
     takedown: 'TAKEDOWN!', raceLost: 'GARA ANNULLATA', places: ['1° POSTO', '2° POSTO', '3° POSTO', '4° POSTO', '5° POSTO', '6° POSTO'],
-    lidarCredit: 'Rilievo LiDAR: MASE, Piano Straordinario di Telerilevamento (CC BY 4.0), modificato' },
+    lidarCredit: 'Rilievo LiDAR: MASE, Piano Straordinario di Telerilevamento (CC BY 4.0), modificato',
+    quality: 'QUALITÀ', qAuto: 'AUTO', qLow: 'BASSO', qMed: 'MEDIO', qHigh: 'ALTO', qUltra: 'ULTRA' },
   en: { help: 'WASD / arrows · Space handbrake · R reset · Shift boost · M sound', gyro: 'TILT STEERING', on: 'ON', off: 'OFF', gyroNo: 'Permission denied', resume: 'RESUME', restart: 'RESTART', exit: 'QUIT RACE', options: 'Options', boostMax: 'MAX',
     left: 'LEFT', right: 'RIGHT', gas: 'GAS', brake: 'BRAKE', handbrake: 'HANDBRAKE', map: 'Map: the arrow is your car, up is ahead', health: 'HEALTH', crash: 'WRECKED!', crashSub: 'NEW CAR INCOMING',
     timeTrial: 'TIME TRIAL', ttHint: 'Via Fardella loop: follow the orange line to the checkered gate', lap: 'LAP', record: 'RECORD', noRecord: 'no record yet',
@@ -19,7 +20,8 @@ const STRINGS = {
     menu: 'MENU', play: 'Pick where to drive', freeRide: 'FREE RIDE', freeHint: 'Trapani wide open: checkered gates start races and trials', car: 'Car',
     lungomare: 'Lungomare Dante Alighieri', centro: 'Old town', fardella: 'Via Fardella', rivalsLaps: '5 rivals · 2 laps', ghostLaps: '2 laps · record ghost',
     takedown: 'TAKEDOWN!', raceLost: 'RACE CANCELLED', places: ['1ST PLACE', '2ND PLACE', '3RD PLACE', '4TH PLACE', '5TH PLACE', '6TH PLACE'],
-    lidarCredit: 'LiDAR survey: Italian Ministry of Environment (MASE), PST (CC BY 4.0), modified' },
+    lidarCredit: 'LiDAR survey: Italian Ministry of Environment (MASE), PST (CC BY 4.0), modified',
+    quality: 'QUALITY', qAuto: 'AUTO', qLow: 'LOW', qMed: 'MEDIUM', qHigh: 'HIGH', qUltra: 'ULTRA' },
 };
 const lang = navigator.language.toLowerCase().startsWith('it') ? 'it' : 'en';
 export const t = STRINGS[lang];

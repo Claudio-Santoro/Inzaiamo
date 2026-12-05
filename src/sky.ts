@@ -42,6 +42,12 @@ export function setupSky(renderer: THREE.WebGPURenderer, scene: THREE.Scene) {
 
   return {
     sun,
+    /** Aggiorna risoluzione e raggio della mappa d'ombra dal preset grafico attivo (graphics.ts). */
+    setShadow(size: number, range: number) {
+      sun.shadow.mapSize.set(size, size);
+      Object.assign(sun.shadow.camera, { left: -range, right: range, top: range, bottom: -range });
+      sun.shadow.camera.updateProjectionMatrix();
+    },
     /** Il sole (e la sua mappa d'ombra) segue l'auto, sempre dalla stessa direzione; il cielo (un cubo di 4 km) le sta
      *  centrato attorno, se no salendo a Erice se ne esce. */
     follow(p: THREE.Vector3) {

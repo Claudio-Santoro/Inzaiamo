@@ -1,11 +1,12 @@
 // Suono sintetizzato con Web Audio, niente file da scaricare: motore (due oscillatori con marce simulate), stridio delle
 // gomme e vento (rumore filtrato), botto degli urti. Parte al primo tasto o tocco (i browser lo esigono); M = muto.
 // ponytail: suoni procedurali segnaposto; campioni veri (es. Sonniss GDC, licenza libera) quando ci saranno le 3 auto.
+import { storage } from './platform';
 
 const GEARS = [0, 11, 20, 29, 39, 50, 64]; // m/s a cui cambia marcia
 
 export function createAudio() {
-  let ctx: AudioContext | null = null, muted = localStorage.getItem('inzaiamo.muto') === '1';
+  let ctx: AudioContext | null = null, muted = storage.get('inzaiamo.muto') === '1';
   let master: GainNode, engA: OscillatorNode, engB: OscillatorNode, engGain: GainNode, engFilter: BiquadFilterNode;
   let skidGain: GainNode, windGain: GainNode, windFilter: BiquadFilterNode, noise: AudioBuffer;
 
@@ -34,7 +35,7 @@ export function createAudio() {
   for (const ev of ['keydown', 'pointerdown']) addEventListener(ev, start, { once: true });
   addEventListener('keydown', (e) => {
     if (e.code !== 'KeyM') return;
-    muted = !muted; localStorage.setItem('inzaiamo.muto', muted ? '1' : '0');
+    muted = !muted; storage.set('inzaiamo.muto', muted ? '1' : '0');
     if (ctx) master.gain.setTargetAtTime(muted ? 0 : 0.6, ctx.currentTime, 0.05);
   });
 

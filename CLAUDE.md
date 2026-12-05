@@ -9,6 +9,7 @@ Rispondi in italiano. Prodotto e vincoli in `PRODUCT.md`; brief originale in `PR
   La guida è tarata su misure (ticket 01: sterzata, spinta, derapata): se si cambia `TUNE`/`ASSIST`, rimisurare. Il banco di misura è sul branch `wayfinder/01-rapier-vs-jolt`.
 - Jolt: ogni oggetto WASM temporaneo va distrutto (`Jolt.destroy`), vedi le insidie nella skill `jolt-driving`.
 - Mobile-first: ogni aggiunta va misurata su telefono medio (fps nell'HUD, `threejs-performance`).
+- Strategia APK HD (ticket 27, piano completo in `docs/apk-hd-plan.md`): prima si completa il gioco su browser/PWA, poi si impacchetta l'APK Android HD con Capacitor sulla **stessa codebase** (build `npm run build:hd` con `VITE_ASSET_TIER=hd`). Usare sempre `storage`, `haptic`, `onAppPause` e `assetUrl` da `src/platform.ts` (mai `localStorage` diretto), scalare la grafica tramite `src/graphics.ts` (WebGPU + WebGL2) e tenere i sorgenti HD in `assets/master/`.
 - Città da OpenStreetMap (ODbL, attribuzione sempre visibile). Vietati Google 3D Tiles e marchi di auto reali senza licenza.
 - Testi sempre IT + EN (`src/i18n.ts`); nessuna informazione affidata solo al colore; comandi rimappabili.
 - Hosting Cloudflare (`wrangler.toml`, solo asset). Deploy e commit solo su richiesta.

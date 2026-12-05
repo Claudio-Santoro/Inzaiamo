@@ -417,10 +417,10 @@ function breakableProps(at: number[][], refs: { mesh: THREE.BatchedMesh; idx: nu
   };
 }
 
-/** Ogni frame: accende solo le celle entro la loro distanza dalla camera. */
-export function cullCity(p: THREE.Vector3) {
+/** Ogni frame: accende solo le celle entro la loro distanza dalla camera (scalata dal preset grafico). */
+export function cullCity(p: THREE.Vector3, scale = 1) {
   for (const k of cullBatches) {
-    const show = k.c.distanceTo(p) < k.r;
+    const show = k.c.distanceTo(p) < k.r * scale;
     if (show === k.vis) continue;
     k.vis = show;
     for (const id of k.ids) k.bm.setVisibleAt(id, show);

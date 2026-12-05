@@ -16,6 +16,8 @@ import { createTraffic } from './traffic';
 import { createCrashFx } from './crashfx';
 import { createRace } from './race';
 import { setupSky } from './sky';
+import { ASSET_TIER, haptic, isNative, onAppPause, registerServiceWorker, storage } from './platform';
+import { applyQuality, isWebGPU, loadQualityChoice, nextQualityChoice, resolveQuality, saveQualityChoice, type QualityChoice, type QualityLevel } from './graphics';
 
 // WebGPU dove c'è, altrimenti three passa da solo a WebGL2.
 const renderer = new THREE.WebGPURenderer({ antialias: true });
@@ -28,8 +30,6 @@ const [Jolt, data, , terrain, salita] = await Promise.all([
   loadTerrain(), // rilievo di Erice (TINITALY)
   fetch('/data/salita.bin').then(async (r) => (r.ok ? new Uint8Array(await r.arrayBuffer()) : undefined)), // precalcolo (salita.ts)
 ]);
-renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5)); // mobile-first: oltre 1.5 il costo cresce più della resa
-renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
 document.getElementById('game')!.append(renderer.domElement);
 
@@ -38,9 +38,12 @@ const sky = setupSky(renderer, scene);
 const backdrop = createBackdrop(scene, terrain.backdrop());
 
 const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.3, 2500);
+let qualityChoice: QualityChoice = loadQualityChoice();
+let quality = applyQuality(resolveQuality(qualityChoice, renderer), { renderer, sky, scene, camera });
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
+  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, quality.maxPixelRatio));
   renderer.setSize(innerWidth, innerHeight);
 });
 
@@ -93,14 +96,14 @@ function chase(dt: number) {
   camera.fov = THREE.MathUtils.lerp(camera.fov, 62 + Math.min(Math.abs(car.speed()), 60) * 0.35, 1 - Math.exp(-dt * 3));
   camera.updateProjectionMatrix();
   sky.follow(car.mesh.position);
-  cullCity(camera.position);
+  cullCity(camera.position, quality.cullScale);
   terrain.update(camera.position);
   backdrop.update(camera.position);
   minimap.update(car.mesh.position, fwd, car.speed(), shown.target(), 'rivals' in shown ? shown.rivals() : []);
 }
 
 const saluteEl = document.getElementById('salute')!, hpEl = document.getElementById('hp')!, segs = [...saluteEl.querySelectorAll('i')], crashEl = document.getElementById('crash')!;
-let dentVersion = 0, shownSegs = -1, lastHealth = 100, wasWrecked = false;
+let dentVersion = 0, shownSegs = -1, lastHealth = 100, wasWrecked = false, wasBoosting = false;
 const lastZones = [0, 0, 0, 0], fx = createCrashFx(scene);
 let poleHits = 0, wasRunning = false;
 const audio = createAudio();
@@ -159,14 +162,17 @@ renderer.setAnimationLoop((now) => {
     if (car.health() < lastHealth) {
       const k = Math.min(1, (lastHealth - car.health()) / 50);
       audio.crash(k);
+      haptic('crash', k);
       const d = dmg.zones.map((v, i) => v - lastZones[i]);
       fx.hit(d.indexOf(Math.max(...d)), k, car.mesh);
     }
     dmg.zones.forEach((v, i) => (lastZones[i] = v));
   }
-  if (poleHits) { audio.pole(); fx.hit(0, 0.12, car.mesh); poleHits = 0; }
-  if (car.wrecked() && !wasWrecked) fx.wreck();
+  if (poleHits) { audio.pole(); haptic('pole'); fx.hit(0, 0.12, car.mesh); poleHits = 0; }
+  if (car.wrecked() && !wasWrecked) { fx.wreck(); haptic('wreck'); }
   wasWrecked = car.wrecked();
+  if (car.boosting() && !wasBoosting) haptic('boost');
+  wasBoosting = car.boosting();
   lastHealth = car.health();
   const b = Math.round(car.boost());
   bring.style.strokeDashoffset = String(100 - b);
@@ -200,7 +206,7 @@ renderer.setAnimationLoop((now) => {
 const menu = document.getElementById('menu')!, list = document.getElementById('events')!, carsEl = document.getElementById('cars')!;
 // Selettore auto (ticket 23: Fuat / Masuki): carica il GLB su richiesta e aggiorna l'auto dal vivo dietro al menu.
 const CAR_KEY = 'inzaiamo.car';
-let carId: CarId = (localStorage.getItem(CAR_KEY) === 'masuki' ? 'masuki' : 'fuat');
+let carId: CarId = (storage.get(CAR_KEY) === 'masuki' ? 'masuki' : 'fuat');
 for (const c of CARS) {
   const b = document.createElement('button');
   b.type = 'button'; b.className = 'opt'; b.dataset.car = c.id; b.textContent = c.name;
@@ -209,7 +215,7 @@ for (const c of CARS) {
 }
 async function selectCar(id: CarId) {
   carId = id;
-  try { localStorage.setItem(CAR_KEY, id); } catch { /* modalità privata */ }
+  storage.set(CAR_KEY, id);
   for (const b of carsEl.querySelectorAll<HTMLButtonElement>('[data-car]')) b.setAttribute('aria-pressed', String(b.dataset.car === id));
   const model = await loadCarModel(id);
   if (carId === id) car.setModel(model);
@@ -247,6 +253,21 @@ list.addEventListener('click', (e) => {
 document.getElementById('opt-resume')!.addEventListener('click', () => openMenu(false));
 document.getElementById('opt-restart')!.addEventListener('click', () => play(current));
 document.getElementById('opt-exit')!.addEventListener('click', () => { for (const { ev } of EVENTS) ev.stop(); city.resetProps(); wasRunning = false; current = -1; started = false; openMenu(true); });
+const qualityBtn = document.getElementById('opt-quality') as HTMLButtonElement;
+const qLabels: Record<QualityLevel, string> = { low: t.qLow, medium: t.qMed, high: t.qHigh, ultra: t.qUltra };
+const showQuality = () => {
+  const active = qLabels[quality.level];
+  qualityBtn.textContent = qualityChoice === 'auto' ? `${t.quality}: ${t.qAuto} (${active})` : `${t.quality}: ${active}`;
+};
+showQuality();
+qualityBtn.addEventListener('click', () => {
+  qualityChoice = nextQualityChoice(qualityChoice);
+  saveQualityChoice(qualityChoice);
+  quality = applyQuality(resolveQuality(qualityChoice, renderer), { renderer, sky, scene, camera });
+  cullCity(camera.position, quality.cullScale);
+  showQuality();
+  haptic('ui');
+});
 const gyroBtn = document.getElementById('opt-gyro') as HTMLButtonElement;
 let gyroOn = false;
 const showGyro = (msg?: string) => (gyroBtn.textContent = `${t.gyro}: ${msg ?? (gyroOn ? t.on : t.off)}`);
@@ -258,10 +279,11 @@ gyroBtn.addEventListener('click', async () => {
 });
 document.getElementById('menu-btn')!.addEventListener('click', () => openMenu(true));
 addEventListener('keydown', (e) => { if (e.code === 'Escape') openMenu(!paused); });
+onAppPause(() => { clearTouch(); if (started && !paused) openMenu(true); });
 openMenu(true);
 
 
-if (import.meta.env.PROD && 'serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');
+registerServiceWorker('/sw.js');
 
 // Aggancio per i test automatici (Playwright).
 Object.assign(window, {
@@ -272,5 +294,9 @@ Object.assign(window, {
     triangles: () => renderer.info.render.triangles,
     traffic: () => traffic.positions(),
     simTime: () => simTime, // secondi simulati: i test non dipendono dagli fps
+    quality: () => quality.level,
+    backend: () => (isWebGPU(renderer) ? 'webgpu' : 'webgl2'),
+    tier: () => ASSET_TIER,
+    native: () => isNative,
   },
 });
