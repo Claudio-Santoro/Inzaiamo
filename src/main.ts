@@ -15,7 +15,7 @@ import { createAudio } from './audio';
 import { createTraffic } from './traffic';
 import { createCrashFx } from './crashfx';
 import { createRace } from './race';
-import { setupSky } from './sky';
+import { setupSky, MOODS, type MoodId } from './sky';
 import { ASSET_TIER, haptic, isNative, onAppPause, registerServiceWorker, storage } from './platform';
 import { applyQuality, isWebGPU, loadQualityChoice, nextQualityChoice, resolveQuality, saveQualityChoice, type QualityChoice, type QualityLevel } from './graphics';
 
@@ -93,7 +93,8 @@ function chase(dt: number) {
   camera.position.y = Math.max(camera.position.y, level(camera.position.x, camera.position.z) + 1.2);
   look.copy(car.mesh.position).addScaledVector(fwd, 4).setY(car.mesh.position.y + CAM.ly);
   camera.lookAt(look);
-  camera.fov = THREE.MathUtils.lerp(camera.fov, 62 + Math.min(Math.abs(car.speed()), 60) * 0.35, 1 - Math.exp(-dt * 3));
+  const boostFov = car.boosting() ? (car.fullBoost() ? 10 : 6) : 0;
+  camera.fov = THREE.MathUtils.lerp(camera.fov, 62 + Math.min(Math.abs(car.speed()), 60) * 0.35 + boostFov, 1 - Math.exp(-dt * 4));
   camera.updateProjectionMatrix();
   sky.follow(car.mesh.position);
   cullCity(camera.position, quality.cullScale);
@@ -178,7 +179,10 @@ renderer.setAnimationLoop((now) => {
   bring.style.strokeDashoffset = String(100 - b);
   boostEl.classList.toggle('full', b >= 100 || car.fullBoost()); boostEl.classList.toggle('on', car.boosting());
   bvEl.textContent = b >= 100 || car.fullBoost() ? `BOOST ${t.boostMax}` : 'BOOST';
-  audio.update(car.speed(), readInput().gas, car.slip());
+  const inp = readInput();
+  audio.update(car.speed(), inp.gas, car.slip());
+  car.updateLights(inp.brake, sky.night());
+  if (!paused) fx.drive(dt, car.mesh, car.speed(), car.slip(), inp.handbrake, inp.brake, car.boosting(), car.grounded(), level);
   const on = Math.ceil(car.health() / 10);
   if (on !== shownSegs) {
     shownSegs = on;
@@ -203,7 +207,31 @@ renderer.setAnimationLoop((now) => {
 
 // Menu (ticket 25): all'avvio e dal pulsante MENU (o Esc) mette in pausa; un evento porta l'auto 40 m prima del suo
 // portale, ferma e nuova: la partenza è lanciata come in guida libera. GUIDA LIBERA riprende da dove si era.
-const menu = document.getElementById('menu')!, list = document.getElementById('events')!, carsEl = document.getElementById('cars')!;
+const menu = document.getElementById('menu')!, list = document.getElementById('events')!, carsEl = document.getElementById('cars')!, moodsEl = document.getElementById('moods')!;
+// Selettore atmosfera (Pomeriggio / Tramonto / Sera bagnata): cambia cielo, PMREM, bagnato asfalto e luci in tempo reale.
+const MOOD_KEY = 'inzaiamo.mood';
+const moodLabel: Record<MoodId, string> = { day: t.moodDay, sunset: t.moodSunset, night: t.moodNight };
+const savedMood = storage.get(MOOD_KEY) as MoodId | null;
+let moodId: MoodId = savedMood && MOODS.includes(savedMood) ? savedMood : 'day';
+for (const m of MOODS) {
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'opt'; b.dataset.mood = m; b.textContent = moodLabel[m];
+  b.setAttribute('aria-pressed', String(m === moodId));
+  moodsEl.append(b);
+}
+function selectMood(id: MoodId) {
+  moodId = id;
+  storage.set(MOOD_KEY, id);
+  for (const b of moodsEl.querySelectorAll<HTMLButtonElement>('[data-mood]')) b.setAttribute('aria-pressed', String(b.dataset.mood === id));
+  sky.setMood(id);
+  city.setLampGlow(sky.night());
+  car.updateLights(0, sky.night());
+}
+if (moodId !== 'day') selectMood(moodId);
+moodsEl.addEventListener('click', (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-mood]');
+  if (b && b.dataset.mood !== moodId) selectMood(b.dataset.mood as MoodId);
+});
 // Selettore auto (ticket 23: Fuat / Masuki): carica il GLB su richiesta e aggiorna l'auto dal vivo dietro al menu.
 const CAR_KEY = 'inzaiamo.car';
 let carId: CarId = (storage.get(CAR_KEY) === 'masuki' ? 'masuki' : 'fuat');

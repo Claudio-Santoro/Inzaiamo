@@ -87,15 +87,33 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
     bi.SetLinearVelocity(id, sv);
   }
 
-  // Aspetto: contenitori stabili per scocca e 4 ruote sterzanti (di serie Fuat, sostituibili dal menu con setModel).
-  const mesh = new THREE.Group();
+  // Aspetto: contenitori stabili per scocca, luci e 4 ruote sterzanti (di serie Fuat, sostituibili dal menu con setModel).
+  const mesh = new THREE.Group(), bodySlot = new THREE.Group();
   const wheels = [0, 1, 2, 3].map(() => new THREE.Group());
+  // Luci posteriori (stop in frenata + posizione di sera) e coni fari anteriori (solo con atmosfera serale/notturna).
+  const tailMat = new THREE.MeshBasicMaterial({ color: '#ff2418', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
+  const tailGeo = new THREE.PlaneGeometry(0.42, 0.2);
+  const tailL = new THREE.Mesh(tailGeo, tailMat), tailR = new THREE.Mesh(tailGeo, tailMat);
+  tailL.position.set(-0.66, -0.14, -2.22); tailR.position.set(0.66, -0.14, -2.22);
+  tailL.rotation.y = tailR.rotation.y = Math.PI;
+  const beamMat = new THREE.MeshBasicMaterial({ color: '#fff3d6', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+  const beamGeo = new THREE.PlaneGeometry(3.4, 15).rotateX(-Math.PI / 2).translate(0, -0.68, 9.6);
+  const headBeam = new THREE.Mesh(beamGeo, beamMat);
+  const headMat = new THREE.MeshBasicMaterial({ color: '#fff7e0', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
+  const headGeo = new THREE.CircleGeometry(0.22, 10);
+  const headL = new THREE.Mesh(headGeo, headMat), headR = new THREE.Mesh(headGeo, headMat);
+  headL.position.set(-0.62, -0.02, 2.24); headR.position.set(0.62, -0.02, 2.24);
+  const lights = new THREE.Group();
+  lights.add(tailL, tailR, headBeam, headL, headR);
+  lights.traverse((o) => (o.userData.noDent = true));
+  mesh.add(bodySlot, lights);
+
   const applyModel = (model: { body: THREE.Group; wheel: (right: boolean) => THREE.Group }) => {
-    mesh.clear();
-    mesh.add(model.body);
+    bodySlot.clear();
+    bodySlot.add(model.body);
     wheels.forEach((w, i) => { w.clear(); w.add(model.wheel(i % 2 === 0)); });
-    [mesh, ...wheels].forEach((o) => o.traverse((c) => (c.castShadow = true)));
-    if (zones.some((z) => z > 0)) dentCar(mesh, zones);
+    [bodySlot, ...wheels].forEach((o) => o.traverse((c) => (c.castShadow = true)));
+    if (zones.some((z) => z > 0)) dentCar(bodySlot, zones);
   };
   applyModel({ body: buildCarMesh('#7cc8a8'), wheel: buildFuatWheel });
   scene.add(mesh, ...wheels);
@@ -202,6 +220,16 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
     /** Boost a carica piena in corso (spinta più forte). */
     fullBoost: () => full,
     wrecked: () => wreck > 0,
+    grounded: () => !car.airborne && !wet,
+    /** Aggiorna intensità stop e fari anteriori (frenata, atmosfera serale). */
+    updateLights(brake: number, night: number) {
+      const stopOn = brake > 0.1 || car.fwdSpeed < -0.5;
+      tailMat.opacity = stopOn ? 0.85 : night * 0.42;
+      tailL.visible = tailR.visible = tailMat.opacity > 0.02;
+      headMat.opacity = night * 0.78;
+      beamMat.opacity = night * 0.26;
+      headBeam.visible = headL.visible = headR.visible = night > 0.05;
+    },
     /** Ammaccature per zona (muso, coda, destra, sinistra) e un contatore che cambia a ogni nuovo danno. */
     damage: () => ({ zones, version: dented }),
     /** Sostituisce il modello visivo di scocca e 4 ruote (selettore auto nel menu, fisica invariata). */

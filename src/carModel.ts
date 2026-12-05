@@ -47,7 +47,7 @@ cache.fuat = Promise.resolve(fuatAsset);
 function cloneBody(src: THREE.Group) {
   const mesh = src.clone(true);
   mesh.traverse((o) => {
-    if (!(o instanceof THREE.Mesh)) return;
+    if (!(o instanceof THREE.Mesh) || o.userData.noDent) return;
     o.geometry = o.geometry.clone(); // dentCar sposta i vertici: ogni auto i suoi
     o.material = (o.material as THREE.MeshStandardMaterial).clone();
     o.castShadow = true;
@@ -135,7 +135,7 @@ const DEPTH = 0.5; // m di rientro a danno pieno
 export function dentCar(mesh: THREE.Object3D, zones: number[]) {
   const v = new THREE.Vector3();
   mesh.traverse((o) => {
-    if (!(o instanceof THREE.Mesh)) return;
+    if (!(o instanceof THREE.Mesh) || o.userData.noDent) return;
     const pos = o.geometry.getAttribute('position') as THREE.BufferAttribute;
     const orig: Float32Array = (o.userData.orig ??= (pos.array as Float32Array).slice());
     for (let i = 0; i < pos.count; i++) {

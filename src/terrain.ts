@@ -9,11 +9,12 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { vertexColor, mix, smoothstep, positionLocal, cameraPosition, distance, color, texture, vec2, float } from 'three/tsl';
-import { groundDetail } from './ground';
-import { HAZE } from './sky';
+import { groundSurface } from './ground';
+import { hazeColor } from './sky';
 
 type Meta = { x0: number; z0: number; step: number; nx: number; nz: number; unit: number; sea: number; attribution: string };
-type Maps = { s2: THREE.Texture; wc: THREE.Texture; s2Data?: { w: number; h: number; px: Uint8ClampedArray } };
+type PixelGrid = { w: number; h: number; px: Uint8ClampedArray };
+type Maps = { s2: THREE.Texture; wc: THREE.Texture; s2Data?: PixelGrid; wcData?: PixelGrid };
 const S2_GAIN = 0.56; // porta la riflettanza Sentinel-2 nell'albedo PBR reale sotto il sole intenso di sky.ts
 
 // Foschia del monte sulla distanza vera (anche nel fondale scalato: positionLocal è la posizione non scalata), al posto
@@ -29,7 +30,9 @@ export function hazeMaterial(maps?: Maps, bounds?: { x0: number; z0: number; sx:
     base = texture(maps.s2, uv).rgb.mul(S2_GAIN);
     wcNode = texture(maps.wc, uv).rgb;
   }
-  m.colorNode = mix(groundDetail(base, false, wcNode), color(HAZE), smoothstep(400, 9000, distance(positionLocal, cameraPosition)).mul(0.6));
+  const s = groundSurface(base, false, wcNode);
+  m.colorNode = mix(s.colorNode, hazeColor, smoothstep(400, 9000, distance(positionLocal, cameraPosition)).mul(0.6));
+  m.roughnessNode = s.roughnessNode;
   return m;
 }
 
@@ -66,7 +69,7 @@ export async function loadTerrain() {
     loadTex('/data/terreno-s2.jpg', true),
     loadTex('/data/terreno-wc.png', false),
   ]);
-  const maps: Maps | undefined = s2 && wc ? { s2: s2.tex, wc: wc.tex, s2Data: samplePixels(s2.img) } : undefined;
+  const maps: Maps | undefined = s2 && wc ? { s2: s2.tex, wc: wc.tex, s2Data: samplePixels(s2.img), wcData: samplePixels(wc.img, wc.img.width, wc.img.height) } : undefined;
   return makeTerrain(meta, new Int16Array(buf), maps);
 }
 
@@ -120,11 +123,28 @@ export function makeTerrain(m: Meta, raw: Int16Array, maps?: Maps) {
     pick(i, j, q0); pick(i + 1, j, q1); pick(i, j + 1, q2); pick(i + 1, j + 1, q3);
     return c.copy(q0.lerp(q1, tx)).lerp(q2.lerp(q3, tx), tz).multiplyScalar(S2_GAIN);
   };
+  const biomeAt = (x: number, z: number): [number, number, number] => {
+    const d = maps?.wcData;
+    if (!d) return [0, 0, 0];
+    const i = Math.min(d.w - 1, Math.max(0, Math.round(((x - x0) / bounds.sx) * (d.w - 1))));
+    const j = Math.min(d.h - 1, Math.max(0, Math.round(((z - z0) / bounds.sz) * (d.h - 1))));
+    const p = (j * d.w + i) * 4;
+    return [d.px[p] / 255, d.px[p + 1] / 255, d.px[p + 2] / 255];
+  };
   const colorAt = (x: number, z: number, c: THREE.Color) => {
     if (maps?.s2Data) return s2Sample(x, z, c);
     const fx = Math.min(nx - 1.001, Math.max(0, (x - x0) / step)), fz = Math.min(nz - 1.001, Math.max(0, (z - z0) / step)), i = Math.floor(fx), j = Math.floor(fz), tx = fx - i, tz = fz - j;
     nodeColor(i, j, q0); nodeColor(i + 1, j, q1); nodeColor(i, j + 1, q2); nodeColor(i + 1, j + 1, q3);
     return c.copy(q0.lerp(q1, tx)).lerp(q2.lerp(q3, tx), tz);
+  };
+  /** Biomi WorldCover a (x, z): [bosco/macchia, roccia/nudo/urbano, coltivi/erba] in 0..1 (ticket 19). */
+  const wcAt = (x: number, z: number): [number, number, number] => {
+    const d = maps?.wcData;
+    if (!d) return [0, 0, 0];
+    const u = Math.max(0, Math.min(1, (x - x0) / bounds.sx)) * (d.w - 1);
+    const v = Math.max(0, Math.min(1, (z - z0) / bounds.sz)) * (d.h - 1);
+    const p = (Math.round(v) * d.w + Math.round(u)) * 4;
+    return [d.px[p] / 255, d.px[p + 1] / 255, d.px[p + 2] / 255];
   };
   // low: la mesh rada vicina (oltre FINE_NEAR) sta 1,5 m sotto quella vera, così nelle conche non copre le strade.
   const cellGeo = (ci: number, cj: number, k: number, low = false) => {
@@ -241,9 +261,13 @@ export function makeTerrain(m: Meta, raw: Int16Array, maps?: Maps) {
         world.createHeightfieldChunk({ x: x0 + i0 * step, z: z0 + j0 * step, size: C * step, cells: C, heights });
       }
     },
-    /** Rilievo naturale (prima che le strade adattino il terreno) e suo colore, per le scarpate. */
+    /** Rilievo naturale (prima che le strade adattino il terreno), suo colore e biomi WorldCover. */
     Hn,
     colorAt,
+    biomeAt,
+    /** Biomi ESA WorldCover e riquadro del terreno per la vegetazione sui versanti (ticket 19). */
+    wcAt,
+    bounds,
     /** Una regola sola, da chiamare prima di build() e colliders(): il terreno resta 40 cm sotto le superfici dure
      *  delle strade (carreggiate, incroci, marciapiedi, banchine) e 10 cm sotto scarpate e raccordi. Vincoli su campioni
      *  ogni 1,25 m; dove il terreno li supera, i tre nodi del suo triangolo (diagonale di Jolt) scendono quanto basta,

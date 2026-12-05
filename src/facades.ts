@@ -7,8 +7,12 @@
 import * as THREE from 'three/webgpu';
 import {
   attribute, uv, float, vec2, vec3, color, floor, fract, sin, dot, step, mix, abs,
-  normalLocal, positionWorld, cameraPosition, distance, smoothstep, max, normalize, mx_noise_float,
+  normalLocal, positionWorld, cameraPosition, distance, smoothstep, max, normalize, mx_noise_float, uniform,
 } from 'three/tsl';
+import { wetness } from './ground';
+
+/** Intensità luci notturne nelle finestre e negozi (0 = giorno, 0.45 = tramonto, 1 = sera/notte). */
+export const nightMix = uniform(0);
 
 type N = any; // nodi TSL: i tipi di three/tsl non aiutano qui
 const rnd = (v: N) => fract(sin(dot(v, vec2(12.9898, 78.233))).mul(43758.5453));
@@ -89,6 +93,8 @@ export function facadeMaterial() {
   const groundWin = ground.mul(float(1).sub(hasShop)).mul(float(1).sub(isCentro)).mul(float(1).sub(woodDoor));
   const winMask = upper.add(groundWin).min(1);
   const win = winMask.mul(inside(p, wx0, wx1, wy0, wy1));
+  // Imbotte/recesso scuro attorno alle finestre: dà profondità reale alle aperture sotto la luce radente.
+  const winReveal = win.mul(float(1).sub(inside(p, wx0.add(0.07), wx1.sub(0.07), wy0.add(0.06), wy1.sub(0.11))));
   const winFrame = winMask.mul(max(isCentro, isBorgo)).mul(inside(p, wx0.sub(0.12), wx1.add(0.12), wy0.sub(0.1), wy1.add(0.16))).mul(float(1).sub(win));
   const sill = upper.mul(float(1).sub(balc)).mul(inside(p, wx0.sub(0.14), wx1.add(0.14), wy0.sub(0.14), wy0));
 
@@ -99,12 +105,15 @@ export function facadeMaterial() {
   let shutter: N = mix(shGreen, shBrown, step(52, id));
   shutter = mix(shutter, shSlate, isCentro.mul(step(78, id)));
   shutter = mix(shutter, color('#4a3322'), isBorgo);
-  const louver = float(0.84).add(step(0.5, fract(p.y.mul(14))).mul(0.16)); // lamelle delle persiane
-  const glass = color('#1a222b');
-  const winCol = mix(glass, shutter.mul(louver).mul(float(0.86).add(r.mul(0.28))), step(0.46, r));
-  const roll = color('#868887').mul(float(0.8).add(step(0.5, fract(p.y.mul(7))).mul(0.2)));
-  const shopCol = mix(glass, roll, step(0.55, r));
-  const portalCol = mix(color('#3d2a1c'), glass, step(0.6, r)); // portone in legno o vetrina scura
+  const louver = float(0.80).add(step(0.5, fract(p.y.mul(14))).mul(0.20)); // lamelle delle persiane più scolpite
+  const glass = color('#16202a');
+  const winClosed = step(0.46, r);
+  const winCol = mix(glass, shutter.mul(louver).mul(float(0.86).add(r.mul(0.28))), winClosed).mul(mix(float(1), float(0.55), winReveal));
+  const shopClosed = step(0.55, r);
+  const roll = color('#868887').mul(float(0.78).add(step(0.5, fract(p.y.mul(7))).mul(0.22)));
+  const shopCol = mix(glass, roll, shopClosed);
+  const portalGlass = step(0.6, r);
+  const portalCol = mix(color('#3d2a1c'), glass, portalGlass); // portone in legno o vetrina scura
 
   const tufoLight = color('#dfd2b6');
   wallCol = mix(wallCol, base.mul(0.72), plinth);
@@ -151,13 +160,34 @@ export function facadeMaterial() {
   const roofCol = mix(flatRoofCol, tileCol, pitched);
 
   // seed < 0: monumento in pietra, niente finestre né negozi (Torre di Ligny)
-  wallCol = mix(wallCol, base, step(seed, -0.5));
+  const isMon = step(seed, -0.5);
+  wallCol = mix(wallCol, base, isMon);
   // Occlusione cotta (ticket 15): il piede del muro, dove arriva meno cielo e rimbalza l'asfalto, è più scuro.
   wallCol = wallCol.mul(mix(float(0.6), float(1), smoothstep(0, 1.6, h))).mul(mix(float(0.86), float(1), smoothstep(0, 12, h)));
   const m = new THREE.MeshStandardNodeMaterial({ metalness: 0 });
   m.colorNode = mix(roofCol, wallCol, wall);
-  const isGlass = wall.mul(win.mul(step(r, 0.46)).add(shop.mul(step(r, 0.55))).add(portal.mul(step(0.6, r))));
-  m.roughnessNode = mix(mix(float(0.9), float(0.86), pitched), float(0.28), isGlass);
+
+  // Roughness & metalness PBR differenziate: vetri lucidi, persiane satinate, saracinesche/ringhiere metalliche, intonaco opaco.
+  const isGlass = wall.mul(float(1).sub(isMon)).mul(win.mul(float(1).sub(winClosed)).add(shop.mul(float(1).sub(shopClosed))).add(portal.mul(portalGlass))).min(1);
+  const isShutter = wall.mul(float(1).sub(isMon)).mul(win.mul(winClosed));
+  const isMetal = wall.mul(float(1).sub(isMon)).mul(shop.mul(shopClosed).mul(0.55).add(railBar.mul(0.75))).min(0.8);
+  const wallRough = float(0.90).add(grain.mul(0.06)).clamp(0.80, 0.96);
+  const tileRough = mix(float(0.84), float(0.38), wetness.mul(0.75)).sub(ridgeWave.mul(0.08));
+  let surfR: N = mix(mix(float(0.92).sub(wetness.mul(0.35)), tileRough, pitched), wallRough, wall);
+  surfR = mix(surfR, float(0.56), isShutter);
+  surfR = mix(surfR, float(0.42), wall.mul(shop.mul(shopClosed).add(railBar).min(1)));
+  surfR = mix(surfR, float(0.14), isGlass);
+  m.roughnessNode = surfR;
+  m.metalnessNode = isMetal;
+
+  // Finestre e vetrine illuminate di sera/tramonto (pilotate da nightMix, costo ~0 di giorno).
+  const rLit = rnd(vec2(bay.add(id.mul(19)), level.mul(7).add(id.mul(3))));
+  const winLit = isGlass.mul(step(0.54, rLit));
+  const warmLamp = mix(color('#ffae52'), color('#ffe0a6'), fract(rLit.mul(13)));
+  const coolTv = color('#9ec5ff');
+  const lampCol = mix(warmLamp, coolTv, step(0.90, rLit));
+  const roomGrad = float(0.72).add(smoothstep(0.2, 2.4, p.y).mul(0.45));
+  m.emissiveNode = lampCol.mul(winLit).mul(roomGrad).mul(nightMix).mul(1.6);
   return m;
 }
 

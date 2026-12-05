@@ -10,6 +10,7 @@ import { bakeCar } from './carModel';
 import { encodeSalita, decodeSalita } from './salita';
 import { detailMaterial } from './ground';
 import { addLandmarks } from './landmarks';
+import { buildVegetation, type Vegetation } from './vegetation';
 import { positionWorld, time, mx_noise_vec3, vec3, normalize, transformNormalToView } from 'three/tsl';
 
 type Pt = [number, number];
@@ -37,6 +38,7 @@ const CASA_X = 1200, ERICE_X = 4200;
 /** pre: public/data/salita.bin (salita.ts); senza, linee della rete e terreno si calcolano da capo, con lo stesso risultato. */
 export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrain: Terrain = flatTerrain(), pre?: Uint8Array) {
   cullBatches.length = 0;
+  veg = null;
   // Terreno: Trapani è piatta. La terraferma viene dalla costa OSM, con una banchina di pietra lungo la riva; sotto c'è
   // il mare, senza fondo: chi esce dalla banchina cade in acqua (car.ts lo fa galleggiare e poi lo riporta in strada).
   const polys = data.land ?? [[[-3000, -3000], [3000, -3000], [3000, 3000], [-3000, 3000]]];
@@ -161,6 +163,12 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
   const lamps = details.lamps.filter(([x, z]) => [[0, 0], [0.3, 0], [-0.3, 0], [0, 0.3], [0, -0.3]].every(([dx, dz]) => !drive.all(x + dx, z + dz).length)).map(([x, z, a]) => [x, z, a, level(x, z)]);
   const lampRefs: { mesh: THREE.BatchedMesh; idx: number }[] = [];
   scene.add(instances(lampGeo, new THREE.MeshStandardMaterial({ color: '#3d4245', roughness: 0.6, metalness: 0.5 }), lamps, undefined, lampRefs));
+  // Aloni caldi dei lampioni accesi solo al tramonto/sera (0 draw call di giorno, 1 BatchedMesh di sera).
+  const glowGeo = new THREE.SphereGeometry(0.42, 6, 5).translate(1.4, 6.72, 0).toNonIndexed();
+  const glowMat = new THREE.MeshBasicMaterial({ color: '#ffcf7d', transparent: true, opacity: 0.72, depthWrite: false, blending: THREE.AdditiveBlending });
+  const lampGlow = instances(glowGeo, glowMat, lamps, undefined, undefined, false, 450);
+  lampGlow.visible = false;
+  scene.add(lampGlow);
   const props = breakableProps(lamps, lampRefs);
   const carGeo = bakeCar().translate(0, 0.6, 0); // la stessa auto del traffico, ruote a terra
   const PARKED = ['#d9d6cf', '#8c9196', '#2c3036', '#6d2a2a', '#2f4a63', '#b9b4a6', '#54606b', '#f0eee8'];
@@ -231,6 +239,9 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
   scene.add(palmTrees(palms));
   const trees = (data.trees ?? []).filter((p) => !nearSea(p));
   world.createStaticCompound(palms.map(([x, z]) => ({ x, y: 1.5, z, hx: 0.25, hy: 1.5, hz: 0.25 })));
+  // Vegetazione mediterranea sui versanti (ticket 19): pineta di Martogna/Erice e macchia/ulivi guidati da ESA WorldCover
+  // in 2 soli BatchedMesh (+2 draw call), sempre fuori da strade, scarpate ed edifici.
+  for (const m of mountainFlora(terrain, segs, builtUp)) scene.add(m);
   if (trees.length) {
     const trunk = new THREE.CylinderGeometry(0.16, 0.22, 2.4, 6).translate(0, 1.2, 0);
     const crown = new THREE.IcosahedronGeometry(1.8, 0).scale(1, 0.85, 1).translate(0, 3.5, 0);
@@ -252,6 +263,10 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
     world.createStaticCompound(trees.map(([x, z]) => ({ x, y: level(x, z) + 1.5, z, hx: 0.25, hy: 1.5, hz: 0.25 })));
   }
 
+  // Vegetazione mediterranea sui versanti (ticket 19): pini, cipressi, ulivi, macchia e agavi da WorldCover + Sentinel-2.
+  // Esclude carreggiate, incroci e marciapiedi (`hard`), lasciando crescere macchia e agavi sul lato esterno delle scarpate (`level`).
+  veg = buildVegetation(scene, terrain, segs, data.buildings, (x, z) => hard.top(x, z) !== null || details.solid.length > 0 && surface.top(x, z) !== null && terrain.H(x, z) === 0, level);
+
   // Partenza: a metà del tratto più lungo di Via Fardella, rivolti lungo la strada.
   const fardella = data.roads.filter((r) => r.name.includes('Fardella') && r.pts.length > 1)
     .sort((a, b) => b.pts.length - a.pts.length)[0] ?? data.roads[0];
@@ -259,7 +274,7 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
   const [x0, z0] = fardella.pts[m], [x1, z1] = fardella.pts[m + 1];
   const treeY = trees.map(([x, z]): [number, number, number] => [x, z, level(x, z)]);
   // debug: tutto quello che serve alla verifica della rete (tests/rete.ts)
-  return { x: x0, z: z0, heading: Math.atan2(-(z1 - z0), x1 - x0), level, salita, stepProps: props.step, resetProps: props.reset, brokenProps: props.broken, debug: { net, parts: details.parts, soft, chains: details.chains, lamps: lamps as [number, number, number, number][], trees: treeY, hillSolid, H: terrain.H, land: polys, data } };
+  return { x: x0, z: z0, heading: Math.atan2(-(z1 - z0), x1 - x0), level, salita, stepProps: props.step, resetProps: props.reset, brokenProps: props.broken, setLampGlow: (n: number) => { lampGlow.visible = n > 0.15; glowMat.opacity = Math.min(0.85, n * 0.8); }, debug: { net, parts: details.parts, soft, chains: details.chains, lamps: lamps as [number, number, number, number][], trees: treeY, hillSolid, H: terrain.H, land: polys, data } };
 }
 
 const concat = (...a: ArrayLike<number>[]) => { const out = new Float32Array(a.reduce((s, x) => s + x.length, 0)); let o = 0; for (const x of a) { out.set(x, o); o += x.length; } return out; };
@@ -297,6 +312,7 @@ function inPoly([x, z]: Pt, poly: Pt[]) {
 // WebGL2 (multi-draw) e WebGPU (celle più larghe + istanze unite in una chiamata sola).
 const CELL = 250, NEAR = 350;
 const cullBatches: { bm: THREE.BatchedMesh; ids: number[]; c: THREE.Vector3; r: number; vis: boolean }[] = [];
+let veg: Vegetation | null = null;
 
 // Geometria non indicizzata → un BatchedMesh a riquadri di `cellSize` metri (triangoli assegnati per baricentro).
 function split(geo: THREE.BufferGeometry, mat: THREE.Material, near: number, shadow: boolean, cellSize = CELL) {
@@ -324,16 +340,16 @@ function split(geo: THREE.BufferGeometry, mat: THREE.Material, near: number, sha
   geo.dispose();
   return bm;
 }
-function instances(geo: THREE.BufferGeometry, mat: THREE.Material, at: number[][], color?: (i: number) => string, out?: { mesh: THREE.BatchedMesh; idx: number }[], shadow = false) {
+function instances(geo: THREE.BufferGeometry, mat: THREE.Material, at: number[][], color?: (i: number) => string, out?: { mesh: THREE.BatchedMesh; idx: number }[], shadow = false, near = NEAR) {
   if (!at.length) return new THREE.Group();
   geo.computeBoundingSphere();
   const bm = new THREE.BatchedMesh(at.length, geo.getAttribute('position').count, geo.index ? geo.index.count : 0, mat);
   bm.castShadow = shadow; bm.receiveShadow = true; bm.frustumCulled = false; bm.sortObjects = false;
-  const gid = bm.addGeometry(geo), m = new THREE.Matrix4(), c = new THREE.Color();
+  const gid = bm.addGeometry(geo), m = new THREE.Matrix4(), c = new THREE.Color(), q = new THREE.Quaternion(), sv = new THREE.Vector3(), pv = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
   const byCell = new Map<string, { ids: number[]; sx: number; sy: number; sz: number }>();
-  at.forEach(([x, z, a, y = 0], i) => {
+  at.forEach(([x, z, a, y = 0, sc = 1], i) => {
     const iid = bm.addInstance(gid);
-    bm.setMatrixAt(iid, m.makeRotationY(a).setPosition(x, y, z));
+    bm.setMatrixAt(iid, m.compose(pv.set(x, y, z), q.setFromAxisAngle(up, a), sv.setScalar(sc)));
     if (color) bm.setColorAt(iid, c.set(color(i)));
     if (out) out[i] = { mesh: bm, idx: iid };
     const k = `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`;
@@ -343,7 +359,7 @@ function instances(geo: THREE.BufferGeometry, mat: THREE.Material, at: number[][
   });
   for (const b of byCell.values()) {
     const n = b.ids.length;
-    cullBatches.push({ bm, ids: b.ids, c: new THREE.Vector3(b.sx / n, b.sy / n, b.sz / n), r: NEAR + CELL * 0.71, vis: true });
+    cullBatches.push({ bm, ids: b.ids, c: new THREE.Vector3(b.sx / n, b.sy / n, b.sz / n), r: near + CELL * 0.71, vis: true });
   }
   return bm;
 }
@@ -425,6 +441,7 @@ export function cullCity(p: THREE.Vector3, scale = 1) {
     k.vis = show;
     for (const id of k.ids) k.bm.setVisibleAt(id, show);
   }
+  veg?.update(p, scale);
 }
 
 // Monumenti del porto: la Torre di Ligny è un modello (landmarks.ts); qui il Castello della Colombaia sul suo isolotto
@@ -562,6 +579,77 @@ function pitchedRoof(pts: Pt[], yTop: number, depth: number): THREE.BufferGeomet
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   g.computeVertexNormals();
   return g;
+}
+
+// Vegetazione mediterranea sui versanti di Martogna e Monte Erice (ticket 19):
+// 2 soli BatchedMesh (+2 draw call): pini marittimi a ombrello dove WorldCover indica bosco/pineta, e macchia/ulivi
+// sui pendii erbosi. Griglia deterministica con margine di sicurezza da strade (segs), scarpate, edifici e falesie.
+function mountainFlora(terrain: Terrain, segs: [number, number, number, number, number, number, number][], builtUp: (p: Pt) => boolean) {
+  const RG = 60, roadGrid = new Map<number, [number, number, number, number, number][]>();
+  const rk = (cx: number, cz: number) => (cx + 4096) * 8192 + cz + 4096;
+  for (const [ax, az, , bx, bz, , hw] of segs) {
+    const pad = hw + 11;
+    const x0 = Math.floor((Math.min(ax, bx) - pad) / RG), x1 = Math.floor((Math.max(ax, bx) + pad) / RG);
+    const z0 = Math.floor((Math.min(az, bz) - pad) / RG), z1 = Math.floor((Math.max(az, bz) + pad) / RG);
+    for (let cz = z0; cz <= z1; cz++) for (let cx = x0; cx <= x1; cx++) {
+      const k = rk(cx, cz);
+      (roadGrid.get(k) ?? roadGrid.set(k, []).get(k)!).push([ax, az, bx, bz, pad]);
+    }
+  }
+  const nearRoad = (x: number, z: number) => {
+    const list = roadGrid.get(rk(Math.floor(x / RG), Math.floor(z / RG)));
+    if (!list) return false;
+    for (const [ax, az, bx, bz, pad] of list) if (segDist(x, z, [ax, az], [bx, bz]) < pad) return true;
+    return false;
+  };
+  const hash = (ix: number, iz: number, s: number) => ((((ix * 73856093) ^ (iz * 19349663) ^ (s * 83492791)) >>> 0) % 10000) / 10000;
+
+  const pines: number[][] = [], scrub: number[][] = [];
+  // Area del monte e della salita SP31 / Martogna / Erice (x: 1600..7200, z: -4200..400)
+  const STEP = 42;
+  for (let iz = Math.floor(-4200 / STEP); iz <= Math.floor(400 / STEP); iz++) {
+    for (let ix = Math.floor(1600 / STEP); ix <= Math.floor(7200 / STEP); ix++) {
+      const rx = hash(ix, iz, 1), rz = hash(ix, iz, 2), r3 = hash(ix, iz, 3), r4 = hash(ix, iz, 4);
+      const x = (ix + 0.15 + rx * 0.7) * STEP, z = (iz + 0.15 + rz * 0.7) * STEP;
+      const y = terrain.H(x, z);
+      if (y < 14) continue;
+      const [wood, rock, grass] = terrain.biomeAt(x, z);
+      if (wood < 0.12 && grass < 0.45) continue;
+      if (rock > 0.55 || builtUp([x, z]) || nearRoad(x, z)) continue;
+      // Evita falesie verticali: controlla pendenza su 6 m
+      const sl = Math.hypot(terrain.H(x + 6, z) - terrain.H(x - 6, z), terrain.H(x, z + 6) - terrain.H(x, z - 6)) / 12;
+      if (sl > 0.72) continue;
+      if (wood >= 0.30 && r3 < 0.72) {
+        pines.push([x, z, r4 * 6.28, y - 0.4, 0.85 + r3 * 0.65]);
+      } else if ((wood >= 0.14 || grass >= 0.50) && r3 < 0.42) {
+        scrub.push([x, z, r4 * 6.28, y - 0.25, 0.75 + r4 * 0.75]);
+      }
+    }
+  }
+
+  const out: THREE.Object3D[] = [];
+  if (pines.length) {
+    // Pino marittimo siciliano a ombrello (tronco snello + doppia chioma schiacciata)
+    const trunk = new THREE.CylinderGeometry(0.18, 0.32, 6.2, 5).translate(0, 3.1, 0).toNonIndexed();
+    const topA = new THREE.IcosahedronGeometry(2.7, 0).scale(1.2, 0.48, 1.15).translate(0, 6.5, 0);
+    const topB = new THREE.IcosahedronGeometry(2.0, 0).scale(1.15, 0.42, 1.1).translate(0.7, 7.2, -0.5);
+    paint(trunk, '#6e4c36'); paint(topA, '#ffffff'); paint(topB, '#f0f5ea');
+    const geo = mergeGeometries([trunk, topA, topB])!;
+    const PINES = ['#304d2d', '#3a5934', '#294326', '#426139', '#345230'];
+    out.push(instances(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.94, flatShading: true }), pines, (i) => PINES[i % PINES.length], undefined, false, 1400));
+    trunk.dispose(); topA.dispose(); topB.dispose();
+  }
+  if (scrub.length) {
+    // Macchia mediterranea / ulivi bassi (cespuglio doppio con toni salvia e oliva)
+    const a = new THREE.IcosahedronGeometry(1.75, 0).scale(1.25, 0.72, 1.15).translate(0, 1.05, 0);
+    const b = new THREE.IcosahedronGeometry(1.25, 0).scale(1.15, 0.65, 1.1).translate(1.0, 0.75, 0.5);
+    paint(a, '#ffffff'); paint(b, '#e8ece2');
+    const geo = mergeGeometries([a, b])!;
+    const SCRUB = ['#586b43', '#697a4e', '#4c5e3a', '#758258', '#5e7048'];
+    out.push(instances(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96, flatShading: true }), scrub, (i) => SCRUB[i % SCRUB.length], undefined, false, 800));
+    a.dispose(); b.dispose();
+  }
+  return out;
 }
 
 function segDist(x: number, z: number, [ax, az]: Pt, [bx, bz]: Pt) {
