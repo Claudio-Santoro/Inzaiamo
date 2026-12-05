@@ -35,7 +35,7 @@ document.getElementById('game')!.append(renderer.domElement);
 
 const scene = new THREE.Scene();
 const sky = setupSky(renderer, scene);
-const backdrop = createBackdrop(scene, terrain.backdrop());
+const backdrop = createBackdrop(scene, terrain.backdrop(), data);
 
 const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.3, 2500);
 let qualityChoice: QualityChoice = loadQualityChoice();

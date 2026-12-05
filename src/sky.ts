@@ -44,7 +44,7 @@ export function setupSky(renderer: THREE.WebGPURenderer, scene: THREE.Scene) {
   renderer.toneMapping = THREE.NeutralToneMapping;
   const sky = new SkyMesh();
   sky.scale.setScalar(4000);
-  sky.renderOrder = -2; // prima dei fondali (backdrop.ts), che non scrivono profondità
+  sky.renderOrder = -10; // prima dei fondali (backdrop.ts), che non scrivono profondità
 
   const sunDir = new THREE.Vector3();
   const fog = new THREE.Fog(HAZE, 300, 1800);

@@ -12,7 +12,8 @@ import { detailMaterial } from './ground';
 import { addLandmarks } from './landmarks';
 import { buildVegetation, type Vegetation } from './vegetation';
 import { buildGuardrails, buildSignGeometries, createStreetHardwareMaterial, mapToSteelUV, placeItalianSigns, type SignKind } from './signage';
-import { positionWorld, time, mx_noise_vec3, vec3, normalize, transformNormalToView } from 'three/tsl';
+import { hazeColor } from './sky';
+import { positionWorld, cameraPosition, distance, smoothstep, mix, color, float, time, mx_noise_vec3, mx_noise_float, vec2, vec3, normalize, transformNormalToView } from 'three/tsl';
 
 type Pt = [number, number];
 export type CityData = {
@@ -328,13 +329,28 @@ function paint(g: THREE.BufferGeometry, color: string) {
   g.setAttribute('color', new THREE.Float32BufferAttribute(new Array(n).fill(0).flatMap(() => [c.r, c.g, c.b]), 3));
 }
 
-// Mare: un piano grande appena sotto la banchina, liscio e scuro, con onde leggere nella normale (rumore che scorre):
-// il colore lo fanno soprattutto i riflessi del cielo (mappa d'ambiente di sky.ts).
+// Mare (ticket 20): onde TSL multi-scala, gradiente turchese costiero → blu Tirreno al largo, leggera schiuma sulle
+// increspature e foschia atmosferica verso hazeColor (fog: false) per raccordarsi senza stacchi al mare lontano da Erice.
 function sea() {
-  const m = new THREE.MeshStandardNodeMaterial({ color: '#174a5e', roughness: 0.08, metalness: 0 });
-  const p = positionWorld.xz.mul(0.06);
-  const n = mx_noise_vec3(vec3(p.x, p.y, time.mul(0.25)));
-  m.normalNode = transformNormalToView(normalize(vec3(n.x.mul(0.12), 1, n.y.mul(0.12))));
+  const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.09, metalness: 0.04, fog: false });
+  const p = positionWorld.xz;
+  const dist = distance(positionWorld, cameraPosition);
+  const nearFade = float(1).sub(smoothstep(120, 1400, dist));
+  // Due strati di onde direzionali in deriva opposta (onde lunghe di maestrale + increspature fini)
+  const w1 = mx_noise_vec3(vec3(p.x.mul(0.055).add(time.mul(0.32)), p.y.mul(0.07).sub(time.mul(0.18)), time.mul(0.16)));
+  const w2 = mx_noise_vec3(vec3(p.x.mul(0.19).sub(time.mul(0.45)), p.y.mul(0.16).add(time.mul(0.38)), time.mul(0.28)));
+  const amp = float(0.055).add(nearFade.mul(0.085));
+  const nx = w1.x.mul(0.75).add(w2.x.mul(0.25)).mul(amp);
+  const nz = w1.y.mul(0.75).add(w2.y.mul(0.25)).mul(amp);
+  m.normalNode = transformNormalToView(normalize(vec3(nx, 1, nz)));
+  // Acqua più turchese attorno alla penisola di Trapani e costa, blu profondo verso il largo/Egadi + leggere creste chiare
+  const coastDist = distance(p, vec2(-400, 100));
+  const shallow = float(1).sub(smoothstep(1800, 5200, coastDist));
+  const crest = smoothstep(0.55, 0.92, mx_noise_float(p.mul(0.09).add(vec2(time.mul(0.25), time.mul(-0.15))))).mul(nearFade).mul(0.18);
+  const waterCol = mix(color('#0f3d59'), color('#1b667a'), shallow).add(vec3(crest, crest, crest));
+  const hazeAmt = smoothstep(800, 18000, dist).mul(0.72);
+  m.colorNode = mix(waterCol, hazeColor, hazeAmt);
+  m.roughnessNode = mix(float(0.08), float(0.22), crest.mul(3));
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(30000, 30000).rotateX(-Math.PI / 2), m);
   mesh.position.y = SEA_Y;
   mesh.receiveShadow = true;
