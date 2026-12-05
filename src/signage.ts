@@ -1,0 +1,691 @@
+// Segnaletica stradale italiana e guardrail SP31 (ticket 21):
+// - Atlante 1024x1024 (4x4 celle) con figure conformi al Codice della Strada italiano (D.P.R. 495/1992, pubblico
+//   dominio art. 5 L. 633/1941), disegnato su CanvasTexture (0 KB di asset immagine extra, fallback trasparente in Node).
+// - La cella (0,0) è il grigio acciaio dei lampioni e dei pali: lampioni e cartelli condividono UN SOLO BatchedMesh
+//   e UN SOLO MeshStandardNodeMaterial (+0 draw call).
+// - I guardrail metallici W-beam sui tratti esposti a valle della SP31 escono come posizione+colore da unire alla sola
+//   mesh grafica delle strade in salita (+0 draw call, fisica/salita.bin invariati).
+import * as THREE from 'three/webgpu';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { uv, texture, float, step, mix } from 'three/tsl';
+import { nightMix } from './facades';
+
+export const SIGN = {
+  STEEL: 0,
+  LIMIT50: 1,
+  NO_ENTRY: 2,
+  STOP: 3,
+  CURVE_R: 4,
+  CURVE_L: 5,
+  HAIRPINS: 6,
+  PED_WARN: 7,
+  PED_BLUE: 8,
+  ONEWAY: 9,
+  YIELD: 10,
+  LIMIT30: 11,
+  CHEVRON: 12,
+  TOWN_ERICE: 13,
+  TOWN_TRAPANI: 14,
+  DIR_ERICE: 15,
+} as const;
+
+export type SignKind = (typeof SIGN)[keyof typeof SIGN];
+export type SignPlacement = { x: number; z: number; yaw: number; y: number; kind: SignKind };
+export type GuardSpan = { pts: [number, number, number][]; ns: [number, number][]; side: number; hw: number; sideW: number };
+
+const GRID = 4;
+const CELL_PX = 256;
+const ATLAS_PX = GRID * CELL_PX;
+const PAD = 0.008; // margine UV per evitare bleeding tra celle nei mipmap
+
+function cellUV(kind: SignKind) {
+  const col = kind % GRID, row = Math.floor(kind / GRID);
+  const u0 = col / GRID + PAD, u1 = (col + 1) / GRID - PAD;
+  const v0 = 1 - (row + 1) / GRID + PAD, v1 = 1 - row / GRID - PAD;
+  return { u0, u1, v0, v1 };
+}
+
+/** Mappa tutte le UV di una geometria sul centro della cella acciaio (0,0) dell'atlante. */
+export function mapToSteelUV(geo: THREE.BufferGeometry) {
+  const n = geo.getAttribute('position').count;
+  const out = new Float32Array(n * 2);
+  for (let i = 0; i < n; i++) { out[i * 2] = 0.125; out[i * 2 + 1] = 0.875; }
+  geo.setAttribute('uv', new THREE.BufferAttribute(out, 2));
+  return geo;
+}
+
+/** Atlante segnaletica italiana 1024x1024 (D.P.R. 495/1992, art. 5 L. 633/1941). */
+function buildSignAtlas(): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = ATLAS_PX;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  const RED = '#c81d25', BLUE = '#0e52a0', INK = '#16181c', WHITE = '#f4f4ef', STEEL = '#4a5055';
+
+  const cell = (kind: SignKind, draw: (c: CanvasRenderingContext2D, s: number) => void) => {
+    const col = kind % GRID, row = Math.floor(kind / GRID);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(col * CELL_PX, row * CELL_PX, CELL_PX, CELL_PX);
+    ctx.clip();
+    ctx.translate(col * CELL_PX, row * CELL_PX);
+    draw(ctx, CELL_PX);
+    ctx.restore();
+  };
+
+  const disc = (c: CanvasRenderingContext2D, s: number, fill: string, ring?: string) => {
+    c.fillStyle = ring ?? fill;
+    c.fillRect(0, 0, s, s);
+    if (ring) {
+      c.fillStyle = fill;
+      c.beginPath(); c.arc(s / 2, s / 2, s * 0.36, 0, Math.PI * 2); c.fill();
+    }
+  };
+
+  const triangle = (c: CanvasRenderingContext2D, s: number, down = false) => {
+    c.fillStyle = RED;
+    c.fillRect(0, 0, s, s);
+    c.fillStyle = WHITE;
+    c.beginPath();
+    if (!down) {
+      c.moveTo(s * 0.5, s * 0.23);
+      c.lineTo(s * 0.81, s * 0.80);
+      c.lineTo(s * 0.19, s * 0.80);
+    } else {
+      c.moveTo(s * 0.19, s * 0.20);
+      c.lineTo(s * 0.81, s * 0.20);
+      c.lineTo(s * 0.5, s * 0.77);
+    }
+    c.closePath();
+    c.fill();
+  };
+
+  // (0,0) Acciaio pali lampioni, sostegni e retro cartelli
+  cell(SIGN.STEEL, (c, s) => { c.fillStyle = STEEL; c.fillRect(0, 0, s, s); });
+
+  // (1,0) Limite 50 km/h (Fig. II 50)
+  cell(SIGN.LIMIT50, (c, s) => {
+    disc(c, s, WHITE, RED);
+    c.fillStyle = INK;
+    c.font = '800 112px sans-serif';
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText('50', s / 2, s * 0.53);
+  });
+
+  // (2,0) Divieto di accesso (Fig. II 47)
+  cell(SIGN.NO_ENTRY, (c, s) => {
+    disc(c, s, RED);
+    c.fillStyle = WHITE;
+    c.fillRect(s * 0.17, s * 0.42, s * 0.66, s * 0.16);
+  });
+
+  // (3,0) STOP (Fig. II 37)
+  cell(SIGN.STOP, (c, s) => {
+    c.fillStyle = RED; c.fillRect(0, 0, s, s);
+    c.strokeStyle = WHITE; c.lineWidth = 10;
+    c.beginPath();
+    for (let i = 0; i < 8; i++) {
+      const a = (i * Math.PI) / 4 + Math.PI / 8;
+      const x = s / 2 + Math.cos(a) * s * 0.44, y = s / 2 + Math.sin(a) * s * 0.44;
+      if (i === 0) c.moveTo(x, y); else c.lineTo(x, y);
+    }
+    c.closePath(); c.stroke();
+    c.fillStyle = WHITE;
+    c.font = '800 72px sans-serif';
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText('STOP', s / 2, s * 0.52);
+  });
+
+  // (0,1) Curva pericolosa a destra (Fig. II 4)
+  cell(SIGN.CURVE_R, (c, s) => {
+    triangle(c, s);
+    c.strokeStyle = INK; c.fillStyle = INK; c.lineWidth = 16; c.lineCap = 'round'; c.lineJoin = 'round';
+    c.beginPath(); c.moveTo(s * 0.44, s * 0.74); c.lineTo(s * 0.44, s * 0.55); c.quadraticCurveTo(s * 0.44, s * 0.45, s * 0.58, s * 0.45); c.stroke();
+    c.beginPath(); c.moveTo(s * 0.65, s * 0.45); c.lineTo(s * 0.53, s * 0.36); c.lineTo(s * 0.53, s * 0.54); c.closePath(); c.fill();
+  });
+
+  // (1,1) Curva pericolosa a sinistra (Fig. II 5)
+  cell(SIGN.CURVE_L, (c, s) => {
+    triangle(c, s);
+    c.strokeStyle = INK; c.fillStyle = INK; c.lineWidth = 16; c.lineCap = 'round'; c.lineJoin = 'round';
+    c.beginPath(); c.moveTo(s * 0.56, s * 0.74); c.lineTo(s * 0.56, s * 0.55); c.quadraticCurveTo(s * 0.56, s * 0.45, s * 0.42, s * 0.45); c.stroke();
+    c.beginPath(); c.moveTo(s * 0.35, s * 0.45); c.lineTo(s * 0.47, s * 0.36); c.lineTo(s * 0.47, s * 0.54); c.closePath(); c.fill();
+  });
+
+  // (2,1) Doppia curva / tornanti (Fig. II 6)
+  cell(SIGN.HAIRPINS, (c, s) => {
+    triangle(c, s);
+    c.strokeStyle = INK; c.fillStyle = INK; c.lineWidth = 14; c.lineCap = 'round'; c.lineJoin = 'round';
+    c.beginPath();
+    c.moveTo(s * 0.43, s * 0.75);
+    c.lineTo(s * 0.43, s * 0.63);
+    c.lineTo(s * 0.57, s * 0.55);
+    c.lineTo(s * 0.45, s * 0.45);
+    c.lineTo(s * 0.53, s * 0.37);
+    c.stroke();
+  });
+
+  // (3,1) Pericolo attraversamento pedonale (Fig. II 13)
+  cell(SIGN.PED_WARN, (c, s) => {
+    triangle(c, s);
+    c.fillStyle = INK;
+    for (let i = 0; i < 4; i++) c.fillRect(s * (0.31 + i * 0.11), s * 0.71, s * 0.06, s * 0.06);
+    c.beginPath(); c.arc(s * 0.51, s * 0.44, 10, 0, Math.PI * 2); c.fill();
+    c.strokeStyle = INK; c.lineWidth = 9; c.lineCap = 'round';
+    c.beginPath();
+    c.moveTo(s * 0.51, s * 0.50); c.lineTo(s * 0.50, s * 0.62);
+    c.moveTo(s * 0.43, s * 0.57); c.lineTo(s * 0.59, s * 0.55);
+    c.moveTo(s * 0.50, s * 0.62); c.lineTo(s * 0.43, s * 0.70);
+    c.moveTo(s * 0.50, s * 0.62); c.lineTo(s * 0.57, s * 0.70);
+    c.stroke();
+  });
+
+  // (0,2) Attraversamento pedonale blu (Fig. II 303)
+  cell(SIGN.PED_BLUE, (c, s) => {
+    c.fillStyle = BLUE; c.fillRect(0, 0, s, s);
+    c.strokeStyle = WHITE; c.lineWidth = 8; c.strokeRect(12, 12, s - 24, s - 24);
+    c.fillStyle = WHITE;
+    c.beginPath(); c.moveTo(s * 0.5, s * 0.16); c.lineTo(s * 0.85, s * 0.83); c.lineTo(s * 0.15, s * 0.83); c.closePath(); c.fill();
+    c.fillStyle = INK;
+    for (let i = 0; i < 4; i++) c.fillRect(s * (0.29 + i * 0.12), s * 0.72, s * 0.07, s * 0.08);
+    c.beginPath(); c.arc(s * 0.51, s * 0.40, 12, 0, Math.PI * 2); c.fill();
+    c.strokeStyle = INK; c.lineWidth = 10; c.lineCap = 'round';
+    c.beginPath();
+    c.moveTo(s * 0.51, s * 0.47); c.lineTo(s * 0.49, s * 0.61);
+    c.moveTo(s * 0.41, s * 0.55); c.lineTo(s * 0.61, s * 0.53);
+    c.moveTo(s * 0.49, s * 0.61); c.lineTo(s * 0.41, s * 0.71);
+    c.moveTo(s * 0.49, s * 0.61); c.lineTo(s * 0.58, s * 0.71);
+    c.stroke();
+  });
+
+  // (1,2) Senso unico parallelo (Fig. II 348)
+  cell(SIGN.ONEWAY, (c, s) => {
+    c.fillStyle = BLUE; c.fillRect(0, 0, s, s);
+    c.strokeStyle = WHITE; c.lineWidth = 8; c.strokeRect(12, 12, s - 24, s - 24);
+    c.fillStyle = WHITE;
+    c.fillRect(s * 0.18, s * 0.42, s * 0.42, s * 0.16);
+    c.beginPath(); c.moveTo(s * 0.84, s * 0.50); c.lineTo(s * 0.56, s * 0.25); c.lineTo(s * 0.56, s * 0.75); c.closePath(); c.fill();
+  });
+
+  // (2,2) Dare precedenza (Fig. II 36)
+  cell(SIGN.YIELD, (c, s) => { triangle(c, s, true); });
+
+  // (3,2) Limite 30 km/h (centro storico / Erice)
+  cell(SIGN.LIMIT30, (c, s) => {
+    disc(c, s, WHITE, RED);
+    c.fillStyle = INK;
+    c.font = '800 112px sans-serif';
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText('30', s / 2, s * 0.53);
+  });
+
+  // (0,3) Delineatore curva stretta / tornante >>> (Fig. II 463)
+  cell(SIGN.CHEVRON, (c, s) => {
+    c.fillStyle = INK; c.fillRect(0, 0, s, s);
+    c.fillStyle = WHITE;
+    for (let i = 0; i < 3; i++) {
+      const ox = s * (0.04 + i * 0.31);
+      c.beginPath();
+      c.moveTo(ox + s * 0.04, s * 0.12);
+      c.lineTo(ox + s * 0.18, s * 0.12);
+      c.lineTo(ox + s * 0.30, s * 0.50);
+      c.lineTo(ox + s * 0.18, s * 0.88);
+      c.lineTo(ox + s * 0.04, s * 0.88);
+      c.lineTo(ox + s * 0.16, s * 0.50);
+      c.closePath();
+      c.fill();
+    }
+  });
+
+  // (1,3) Inizio centro abitato ERICE (Fig. II 273)
+  cell(SIGN.TOWN_ERICE, (c, s) => {
+    c.fillStyle = WHITE; c.fillRect(0, 0, s, s);
+    c.strokeStyle = INK; c.lineWidth = 10; c.strokeRect(12, 12, s - 24, s - 24);
+    c.fillStyle = INK;
+    c.font = '800 66px sans-serif';
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText('ERICE', s / 2, s * 0.42);
+    c.font = '700 32px sans-serif';
+    c.fillText('m 751 s.l.m.', s / 2, s * 0.72);
+  });
+
+  // (2,3) Inizio centro abitato TRAPANI (Fig. II 273)
+  cell(SIGN.TOWN_TRAPANI, (c, s) => {
+    c.fillStyle = WHITE; c.fillRect(0, 0, s, s);
+    c.strokeStyle = INK; c.lineWidth = 10; c.strokeRect(12, 12, s - 24, s - 24);
+    c.fillStyle = INK;
+    c.font = '800 48px sans-serif';
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText('TRAPANI', s / 2, s * 0.50);
+  });
+
+  // (3,3) Indicazione ERICE SP31 (blu extraurbano italiano)
+  cell(SIGN.DIR_ERICE, (c, s) => {
+    c.fillStyle = BLUE; c.fillRect(0, 0, s, s);
+    c.strokeStyle = WHITE; c.lineWidth = 8; c.strokeRect(12, 12, s - 24, s - 24);
+    c.fillStyle = WHITE;
+    c.font = '800 54px sans-serif';
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText('ERICE ↑', s / 2, s * 0.38);
+    c.fillStyle = '#f4c430';
+    c.font = '800 34px sans-serif';
+    c.fillText('SP 31', s / 2, s * 0.72);
+  });
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** Unico materiale condiviso tra lampioni e cartelli stradali (+0 draw call): pali metallici, facce cartelli retroriflettenti. */
+export function createStreetHardwareMaterial() {
+  const tex = buildSignAtlas();
+  const mat = new THREE.MeshStandardNodeMaterial({ roughness: 0.5, metalness: 0.25 });
+  const u = uv();
+  // Cella acciaio (0,0): u < 0.25 && v > 0.75
+  const isSteel = step(u.x, 0.25).mul(step(0.75, u.y));
+  if (tex) mat.colorNode = texture(tex, u);
+  else mat.color = new THREE.Color('#4a5055');
+  mat.roughnessNode = mix(float(0.36), float(0.60), isSteel);
+  mat.metalnessNode = mix(float(0.06), float(0.48), isSteel);
+  // Pellicola retroriflettente leggera di sera/notte sui cartelli (zero sui pali).
+  if (tex) mat.emissiveNode = texture(tex, u).rgb.mul(float(1).sub(isSteel)).mul(nightMix).mul(0.28);
+  return mat;
+}
+
+/** Geometria poligonale 3D per ogni tipo di cartello (+ palo in acciaio, faccia frontale verso +Z, retro acciaio verso -Z). */
+export function buildSignGeometries(): Map<SignKind, THREE.BufferGeometry> {
+  const map = new Map<SignKind, THREE.BufferGeometry>();
+
+  const makeFace = (shape: 'disc' | 'tri' | 'triDown' | 'oct' | 'sq' | 'wide', kind: SignKind, yCenter: number, w: number, h: number) => {
+    const { u0, u1, v0, v1 } = cellUV(kind);
+    const mapU = (nx: number) => u0 + nx * (u1 - u0);
+    const mapV = (ny: number) => v0 + ny * (v1 - v0);
+
+    let pts2: [number, number][] = [];
+    if (shape === 'disc') {
+      const N = 12;
+      for (let i = 0; i < N; i++) {
+        const a = (i / N) * Math.PI * 2;
+        pts2.push([Math.cos(a) * 0.5, Math.sin(a) * 0.5]);
+      }
+    } else if (shape === 'oct') {
+      for (let i = 0; i < 8; i++) {
+        const a = (i * Math.PI) / 4 + Math.PI / 8;
+        pts2.push([Math.cos(a) * 0.5, Math.sin(a) * 0.5]);
+      }
+    } else if (shape === 'tri') {
+      pts2 = [[0, 0.5], [-0.5, -0.44], [0.5, -0.44]];
+    } else if (shape === 'triDown') {
+      pts2 = [[-0.5, 0.44], [0.5, 0.44], [0, -0.5]];
+    } else {
+      pts2 = [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]];
+    }
+
+    const pos: number[] = [], uvs: number[] = [];
+    const pushFront = (ax: number, ay: number, bx: number, by: number, cx: number, cy: number) => {
+      pos.push(ax * w, yCenter + ay * h, 0.04, bx * w, yCenter + by * h, 0.04, cx * w, yCenter + cy * h, 0.04);
+      uvs.push(mapU(ax + 0.5), mapV(ay + 0.5), mapU(bx + 0.5), mapV(by + 0.5), mapU(cx + 0.5), mapV(cy + 0.5));
+    };
+    const pushBack = (ax: number, ay: number, bx: number, by: number, cx: number, cy: number) => {
+      pos.push(ax * w, yCenter + ay * h, 0.025, cx * w, yCenter + cy * h, 0.025, bx * w, yCenter + by * h, 0.025);
+      uvs.push(0.125, 0.875, 0.125, 0.875, 0.125, 0.875);
+    };
+
+    // Assicura avvolgimento CCW su +Z (triangolazione a ventaglio attorno al centro).
+    let area = 0;
+    for (let i = 0; i < pts2.length; i++) {
+      const a = pts2[i], b = pts2[(i + 1) % pts2.length];
+      area += a[0] * b[1] - b[0] * a[1];
+    }
+    const ring = area >= 0 ? pts2 : [...pts2].reverse();
+    for (let i = 1; i + 1 < ring.length; i++) {
+      pushFront(ring[0][0], ring[0][1], ring[i][0], ring[i][1], ring[i + 1][0], ring[i + 1][1]);
+      pushBack(ring[0][0], ring[0][1], ring[i][0], ring[i][1], ring[i + 1][0], ring[i + 1][1]);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    g.computeVertexNormals();
+    return g;
+  };
+
+  const makeSign = (kind: SignKind, shape: 'disc' | 'tri' | 'triDown' | 'oct' | 'sq' | 'wide', w: number, h: number, poleH = 2.65, twinPole = false) => {
+    const parts: THREE.BufferGeometry[] = [];
+    if (twinPole) {
+      parts.push(mapToSteelUV(new THREE.CylinderGeometry(0.032, 0.036, poleH, 5).translate(-w * 0.34, poleH / 2, 0).toNonIndexed()));
+      parts.push(mapToSteelUV(new THREE.CylinderGeometry(0.032, 0.036, poleH, 5).translate(w * 0.34, poleH / 2, 0).toNonIndexed()));
+    } else {
+      parts.push(mapToSteelUV(new THREE.CylinderGeometry(0.032, 0.038, poleH, 5).translate(0, poleH / 2, 0).toNonIndexed()));
+    }
+    parts.push(makeFace(shape, kind, poleH - h * 0.35, w, h));
+    const merged = mergeGeometries(parts)!;
+    parts.forEach((p) => p.dispose());
+    map.set(kind, merged);
+  };
+
+  makeSign(SIGN.LIMIT50, 'disc', 0.88, 0.88, 2.55);
+  makeSign(SIGN.LIMIT30, 'disc', 0.88, 0.88, 2.55);
+  makeSign(SIGN.NO_ENTRY, 'disc', 0.88, 0.88, 2.55);
+  makeSign(SIGN.STOP, 'oct', 0.92, 0.92, 2.55);
+  makeSign(SIGN.CURVE_R, 'tri', 1.02, 0.96, 2.60);
+  makeSign(SIGN.CURVE_L, 'tri', 1.02, 0.96, 2.60);
+  makeSign(SIGN.HAIRPINS, 'tri', 1.02, 0.96, 2.60);
+  makeSign(SIGN.PED_WARN, 'tri', 1.02, 0.96, 2.60);
+  makeSign(SIGN.PED_BLUE, 'sq', 0.86, 0.86, 2.55);
+  makeSign(SIGN.ONEWAY, 'wide', 1.05, 0.42, 2.50);
+  makeSign(SIGN.YIELD, 'triDown', 1.02, 0.96, 2.60);
+  makeSign(SIGN.CHEVRON, 'wide', 1.85, 0.60, 1.65, true);
+  makeSign(SIGN.TOWN_ERICE, 'wide', 1.80, 0.80, 2.65, true);
+  makeSign(SIGN.TOWN_TRAPANI, 'wide', 1.70, 0.72, 2.65, true);
+  makeSign(SIGN.DIR_ERICE, 'wide', 1.80, 0.84, 2.85, true);
+
+  return map;
+}
+
+/** Genera i guardrail metallici W-beam sui tratti esposti a valle delle strade provinciali/regionali in salita (+0 draw call). */
+export function buildGuardrails(
+  spans: GuardSpan[],
+  terrainH: (x: number, z: number) => number,
+  onDrive: (x: number, z: number) => boolean,
+): { pos: Float32Array; col: Float32Array } {
+  const pos: number[] = [], col: number[] = [];
+  const C_FACE = new THREE.Color('#b6bec4').toArray();
+  const C_TOP = new THREE.Color('#d2d8de').toArray();
+  const C_BACK = new THREE.Color('#7c848b').toArray();
+  const C_POST = new THREE.Color('#5a6268').toArray();
+  const C_REF_W = new THREE.Color('#f4eedb').toArray();
+  const C_REF_R = new THREE.Color('#e03b28').toArray();
+
+  const quad = (a: number[], b: number[], c: number[], d: number[], rgb: number[]) => {
+    pos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2], a[0], a[1], a[2], c[0], c[1], c[2], d[0], d[1], d[2]);
+    for (let i = 0; i < 6; i++) col.push(rgb[0], rgb[1], rgb[2]);
+  };
+
+  for (const sp of spans) {
+    const { pts, ns, side, hw, sideW } = sp;
+    const offRail = hw + sideW - 0.36;
+    const offOut = hw + sideW + 6.0;
+    let distAcc = 0, refAcc = 0;
+
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const a = pts[i], b = pts[i + 1], na = ns[i], nb = ns[i + 1];
+      const mx = (a[0] + b[0]) * 0.5, mz = (a[1] + b[1]) * 0.5, my = (a[2] + b[2]) * 0.5;
+      const nmx = (na[0] + nb[0]) * 0.5, nmz = (na[1] + nb[1]) * 0.5, nml = Math.hypot(nmx, nmz) || 1;
+      const ox = (nmx / nml) * side, oz = (nmz / nml) * side;
+
+      // Metti il guardrail solo sul lato a valle (dove il pendio scende sotto la strada) e mai sopra altre carreggiate.
+      const hOut = terrainH(mx + ox * offOut, mz + oz * offOut);
+      if (hOut > my - 0.85) continue;
+      const ax = a[0] + na[0] * side * offRail, az = a[1] + na[1] * side * offRail, ay = a[2] + 0.01;
+      const bx = b[0] + nb[0] * side * offRail, bz = b[1] + nb[1] * side * offRail, by = b[2] + 0.01;
+      if (onDrive(mx + ox * offRail, mz + oz * offRail) || onDrive(ax, az) || onDrive(bx, bz)) continue;
+      const segLen = Math.hypot(bx - ax, bz - az);
+      if (segLen < 0.5) continue;
+
+      // Spessore lama 9 cm verso l'esterno (in = verso strada, out = verso valle).
+      const T = 0.09, Y0 = 0.45, Y1 = 0.76, YT = 0.79;
+      const aInX = ax - na[0] * side * T * 0.5, aInZ = az - na[1] * side * T * 0.5;
+      const bInX = bx - nb[0] * side * T * 0.5, bInZ = bz - nb[1] * side * T * 0.5;
+      const aOutX = ax + na[0] * side * T * 0.5, aOutZ = az + na[1] * side * T * 0.5;
+      const bOutX = bx + nb[0] * side * T * 0.5, bOutZ = bz + nb[1] * side * T * 0.5;
+
+      // Faccia verso strada, cresta superiore, faccia verso valle
+      quad([aInX, ay + Y0, aInZ], [bInX, by + Y0, bInZ], [bInX, by + Y1, bInZ], [aInX, ay + Y1, aInZ], C_FACE);
+      quad([aInX, ay + Y1, aInZ], [bInX, by + Y1, bInZ], [bOutX, by + YT, bOutZ], [aOutX, ay + YT, aOutZ], C_TOP);
+      quad([bOutX, by + Y0, bOutZ], [aOutX, ay + Y0, aOutZ], [aOutX, ay + Y1, aOutZ], [bOutX, by + Y1, bOutZ], C_BACK);
+
+      // Paletti verticali ogni ~4 m lungo il tratto
+      const tx = (bx - ax) / segLen, tz = (bz - az) / segLen;
+      const nx = ox, nz = oz;
+      for (let d = (4 - (distAcc % 4)) % 4; d < segLen; d += 4) {
+        const f = d / segLen;
+        const px = ax + (bx - ax) * f + nx * 0.02, pz = az + (bz - az) * f + nz * 0.02, py = ay + (by - ay) * f;
+        const pw = 0.045;
+        quad(
+          [px - tx * pw, py - 0.06, pz - tz * pw],
+          [px + tx * pw, py - 0.06, pz + tz * pw],
+          [px + tx * pw, py + Y1, pz + tz * pw],
+          [px - tx * pw, py + Y1, pz - tz * pw],
+          C_POST,
+        );
+        quad(
+          [px - nx * pw, py - 0.06, pz - nz * pw],
+          [px + nx * pw, py - 0.06, pz + nz * pw],
+          [px + nx * pw, py + Y1, pz + nz * pw],
+          [px - nx * pw, py + Y1, pz - nz * pw],
+          C_POST,
+        );
+      }
+
+      // Catadiottri rifrangenti ogni ~12 m (rossi nelle curve più strette, bianchi nei tratti dritti)
+      const turn = Math.abs(na[0] * nb[1] - na[1] * nb[0]);
+      const refCol = turn > 0.16 ? C_REF_R : C_REF_W;
+      for (let d = (12 - (refAcc % 12)) % 12; d < segLen; d += 12) {
+        const f = d / segLen;
+        const rx = aInX + (bInX - aInX) * f - nx * 0.015, rz = aInZ + (bInZ - aInZ) * f - nz * 0.015, ry = ay + (by - ay) * f;
+        const rw = 0.12;
+        quad(
+          [rx - tx * rw, ry + 0.55, rz - tz * rw],
+          [rx + tx * rw, ry + 0.55, rz + tz * rw],
+          [rx + tx * rw, ry + 0.67, rz + tz * rw],
+          [rx - tx * rw, ry + 0.67, rz - tz * rw],
+          refCol,
+        );
+      }
+
+      distAcc += segLen;
+      refAcc += segLen;
+    }
+  }
+  return { pos: Float32Array.from(pos), col: Float32Array.from(col) };
+}
+
+/** Seleziona e posiziona i cartelli italiani su Trapani, SP31 ed Erice (deterministico, mai sull'asfalto né sopra i lampioni). */
+export function placeItalianSigns(
+  roads: { name: string; w: number; pts: [number, number, number][]; oneway?: 1 }[],
+  hill: boolean[],
+  bare: (id: number) => boolean,
+  lamps: number[][],
+  level: (x: number, z: number) => number,
+  onDrive: (x: number, z: number) => boolean,
+): SignPlacement[] {
+  const out: SignPlacement[] = [];
+  // Griglia di prossimità per garantire spaziatura pulita tra cartelli (>= 18 m) e dai lampioni (>= 3.5 m).
+  const G = 20;
+  const occ = new Map<number, [number, number][]>();
+  const lampGrid = new Map<number, [number, number][]>();
+  const key = (x: number, z: number) => (Math.floor(x / G) + 4096) * 8192 + Math.floor(z / G) + 4096;
+  for (const l of lamps) {
+    const k = key(l[0], l[1]);
+    (lampGrid.get(k) ?? lampGrid.set(k, []).get(k)!).push([l[0], l[1]]);
+  }
+
+  const free = (x: number, z: number, minDist = 18) => {
+    const gx = Math.floor(x / G), gz = Math.floor(z / G);
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+      const k = (gx + dx + 4096) * 8192 + gz + dz + 4096;
+      const list = occ.get(k);
+      if (list) for (const [ox, oz] of list) if ((ox - x) ** 2 + (oz - z) ** 2 < minDist * minDist) return false;
+      const ll = lampGrid.get(k);
+      if (ll) for (const [lx, lz] of ll) if ((lx - x) ** 2 + (lz - z) ** 2 < 3.5 * 3.5) return false;
+    }
+    for (const [dx, dz] of [[0, 0], [0.4, 0], [-0.4, 0], [0, 0.4], [0, -0.4]]) if (onDrive(x + dx, z + dz)) return false;
+    return true;
+  };
+
+  const add = (x: number, z: number, yaw: number, kind: SignKind, minDist = 18) => {
+    if (!free(x, z, minDist)) return false;
+    const k = key(x, z);
+    (occ.get(k) ?? occ.set(k, []).get(k)!).push([x, z]);
+    out.push({ x, z, yaw, y: level(x, z), kind });
+    return true;
+  };
+
+  // Mappa incroci (nodi con >= 3 strade) per attraversamenti pedonali e STOP/Dare precedenza.
+  const nodeDeg = new Map<string, { n: number; maxW: number }>();
+  const nk = (p: [number, number, number]) => `${Math.round(p[0])},${Math.round(p[1])}`;
+  for (const r of roads) for (const p of r.pts) {
+    const u = nodeDeg.get(nk(p)) ?? { n: 0, maxW: 0 };
+    u.n++; u.maxW = Math.max(u.maxW, r.w);
+    nodeDeg.set(nk(p), u);
+  }
+
+  // 1) SP31 / strade provinciali in salita: rilevamento curve su corda di ~22 m (le linee di roadnet sono smussate)
+  //    per piazzare delineatori tornanti (>>>) sull'arco esterno, triangoli di pericolo curva e cartelli ERICE.
+  let placedEriceDir = false, placedEriceTown = false, placedTrapaniTown = false;
+
+  roads.forEach((r, id) => {
+    const pts = r.pts;
+    if (pts.length < 2) return;
+    const isHill = !!hill[id], isBare = bare(id);
+    const hw = r.w / 2;
+    const offset = hw + (isBare ? 1.15 : 0.72);
+
+    if (isBare && isHill && pts.length >= 3) {
+      // Ascissa curvilinea lungo la strada
+      const s = [0];
+      for (let i = 1; i < pts.length; i++) s.push(s[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+      const stepAt = (idx: number, delta: number) => {
+        const target = s[idx] + delta;
+        let j = idx;
+        if (delta > 0) while (j + 1 < pts.length && s[j] < target) j++;
+        else while (j > 0 && s[j] > target) j--;
+        return j;
+      };
+      let sPeriodic = 0;
+      for (let i = 1; i + 1 < pts.length; i++) {
+        const b = pts[i];
+        const ia = stepAt(i, -22), ic = stepAt(i, 22);
+        const a = pts[ia], c = pts[ic];
+        const dx1 = b[0] - a[0], dz1 = b[1] - a[1], l1 = Math.hypot(dx1, dz1) || 1;
+        const dx2 = c[0] - b[0], dz2 = c[1] - b[1], l2 = Math.hypot(dx2, dz2) || 1;
+        const ux1 = dx1 / l1, uz1 = dz1 / l1, ux2 = dx2 / l2, uz2 = dz2 / l2;
+        const segL = s[i] - s[i - 1];
+        sPeriodic += segL;
+
+        // Direzione in salita lungo questo punto (verso quote crescenti)
+        const uphill = c[2] >= a[2] ? 1 : -1;
+        const tx = ((ux1 + ux2) * 0.5) * uphill, tz = ((uz1 + uz2) * 0.5) * uphill, tl = Math.hypot(tx, tz) || 1;
+        const fx = tx / tl, fz = tz / tl; // vettore unitario salendo
+        const rx = -fz, rz = fx; // destra salendo
+
+        // All'attacco della SP31 (lato destro salendo): cartello blu ERICE SP31
+        if (!placedEriceDir && b[2] > 28 && b[2] < 120 && b[0] > 2500 && b[0] < 3100) {
+          if (add(b[0] + rx * offset, b[1] + rz * offset, Math.atan2(-fx, -fz), SIGN.DIR_ERICE, 14)) placedEriceDir = true;
+        }
+        // Ingresso borgo di Erice (Porta Trapani, quota > 660 m)
+        if (!placedEriceTown && b[2] > 660 && b[0] > 4800) {
+          if (add(b[0] + rx * offset, b[1] + rz * offset, Math.atan2(-fx, -fz), SIGN.TOWN_ERICE, 14)) placedEriceTown = true;
+        }
+
+        // Misura svolta reale sulla corda di ±22 m
+        const dot = Math.max(-1, Math.min(1, ux1 * ux2 + uz1 * uz2));
+        const ang = Math.acos(dot);
+        const cross = ux1 * uz2 - uz1 * ux2;
+
+        if (ang > 0.55) {
+          // Esterno della curva: opposto al centro di curvatura
+          const ex = (cross > 0 ? uz1 + uz2 : -(uz1 + uz2));
+          const ez = (cross > 0 ? -(ux1 + ux2) : ux1 + ux2);
+          const el = Math.hypot(ex, ez) || 1;
+          const nx = ex / el, nz = ez / el;
+          // Delineatore >>> rivolto verso chi sale (e uno più avanti verso chi scende sui tornanti stretti)
+          add(b[0] + nx * (hw + 1.25), b[1] + nz * (hw + 1.25), Math.atan2(-fx, -fz), SIGN.CHEVRON, 12);
+
+          // Preavviso di curva pericolosa ~35 m prima salendo, sul lato destro
+          const iPre = stepAt(i, -36 * uphill);
+          if (iPre !== i && iPre > 0 && iPre + 1 < pts.length) {
+            const p0 = pts[iPre], p1 = pts[Math.min(pts.length - 1, iPre + uphill)];
+            const pdx = p1[0] - p0[0], pdz = p1[1] - p0[1], pl = Math.hypot(pdx, pdz) || 1;
+            const pux = pdx / pl, puz = pdz / pl;
+            const prx = -puz, prz = pux;
+            const turnUp = cross * uphill;
+            const kind = ang > 1.15 ? SIGN.HAIRPINS : turnUp > 0 ? SIGN.CURVE_R : SIGN.CURVE_L;
+            add(p0[0] + prx * offset, p0[1] + prz * offset, Math.atan2(-pux, -puz), kind, 24);
+          }
+        } else if (sPeriodic > 130) {
+          sPeriodic = 0;
+          // Alterna lato salita e lato discesa (doppio senso!)
+          const dir = (i % 2 === 0) ? 1 : -1;
+          const sx = fx * dir, sz = fz * dir;
+          add(b[0] - sz * offset, b[1] + sx * offset, Math.atan2(-sx, -sz), (id + i) % 2 === 0 ? SIGN.LIMIT50 : SIGN.HAIRPINS, 36);
+        }
+      }
+      return;
+    }
+
+    // 2) Strade urbane (Trapani, Casa Santa, Erice borgo): segnali su entrambi i sensi di marcia sulle vie a doppio senso
+    if (r.w < 6) return;
+    let run = 0;
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const a = pts[i], b = pts[i + 1];
+      const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz);
+      if (l < 8) continue;
+      const ux = dx / l, uz = dz / l;
+      const rx = -uz, rz = ux; // destra andando a -> b
+      const mx = (a[0] + b[0]) * 0.5, mz = (a[1] + b[1]) * 0.5;
+      const isCentro = mx < -1000, isErice = mx > 4200;
+
+      // Incrocio in fondo al segmento (senso a -> b) e all'inizio (senso b -> a se doppio senso)
+      const degB = nodeDeg.get(nk(b));
+      if (degB && degB.n >= 3 && l > 14) {
+        const back = Math.min(10, l * 0.35);
+        const sx = b[0] - ux * back + rx * offset, sz = b[1] - uz * back + rz * offset;
+        const yaw = Math.atan2(-ux, -uz);
+        if (r.w >= 9 && !isErice) add(sx, sz, yaw, SIGN.PED_BLUE, 22);
+        else if (degB.maxW >= r.w + 2) add(sx, sz, yaw, ((id + i) % 3 === 0) ? SIGN.YIELD : SIGN.STOP, 20);
+      }
+      if (!r.oneway) {
+        const degA = nodeDeg.get(nk(a));
+        if (degA && degA.n >= 3 && l > 14) {
+          const back = Math.min(10, l * 0.35);
+          const sx = a[0] + ux * back - rx * offset, sz = a[1] + uz * back - rz * offset;
+          const yaw = Math.atan2(ux, uz);
+          if (r.w >= 9 && !isErice) add(sx, sz, yaw, SIGN.PED_BLUE, 22);
+          else if (degA.maxW >= r.w + 2) add(sx, sz, yaw, ((id + i) % 3 === 0) ? SIGN.YIELD : SIGN.STOP, 20);
+        }
+      }
+
+      // Cartello TRAPANI su Via Fardella vicino al centro
+      if (!placedTrapaniTown && r.name.includes('Fardella') && mx > -100 && mx < 600) {
+        const dir = ux >= 0 ? 1 : -1;
+        const fx = ux * dir, fz = uz * dir;
+        if (add(mx - fz * offset, mz + fx * offset, Math.atan2(-fx, -fz), SIGN.TOWN_TRAPANI, 18)) placedTrapaniTown = true;
+      }
+
+      // Segnali periodici lungo i viali (su entrambi i lati se doppio senso): limite 50/30, attraversamento, senso unico
+      run += l;
+      if (run > (r.w >= 9 ? 55 : 95)) {
+        run = 0;
+        const dirs = r.oneway ? [1] : [1, -1];
+        for (const dir of dirs) {
+          const fx = ux * dir, fz = uz * dir;
+          const px = mx - fz * offset + fx * (dir > 0 ? 3 : -3);
+          const pz = mz + fx * offset + fz * (dir > 0 ? 3 : -3);
+          const yaw = Math.atan2(-fx, -fz);
+          const h = (id * 17 + i * 7 + (dir > 0 ? 0 : 3)) % 5;
+          const kind: SignKind = isErice || isCentro
+            ? (r.oneway && h % 2 === 0 ? SIGN.ONEWAY : SIGN.LIMIT30)
+            : r.oneway && h === 0
+              ? SIGN.ONEWAY
+              : h === 1
+                ? SIGN.PED_BLUE
+                : h === 2
+                  ? SIGN.PED_WARN
+                  : SIGN.LIMIT50;
+          add(px, pz, yaw, kind, 24);
+        }
+        if (r.oneway && (id + i) % 4 === 0) {
+          add(mx - rx * offset, mz - rz * offset, Math.atan2(ux, uz), SIGN.NO_ENTRY, 24);
+        }
+      }
+    }
+  });
+
+  return out;
+}

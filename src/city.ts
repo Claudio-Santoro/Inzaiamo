@@ -11,6 +11,7 @@ import { encodeSalita, decodeSalita } from './salita';
 import { detailMaterial } from './ground';
 import { addLandmarks } from './landmarks';
 import { buildVegetation, type Vegetation } from './vegetation';
+import { buildGuardrails, buildSignGeometries, createStreetHardwareMaterial, mapToSteelUV, placeItalianSigns, type SignKind } from './signage';
 import { positionWorld, time, mx_noise_vec3, vec3, normalize, transformNormalToView } from 'three/tsl';
 
 type Pt = [number, number];
@@ -90,7 +91,8 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
   const roads3 = data.roads.map((r, i) => ({ ...r, pts: net.lines[i] }));
   data.roads.forEach((r, i) => { if (net.hill[i]) r.pts = net.lines[i].map(([x, z]): Pt => [x, z]); }); // pianta per traffico, percorsi, minimappa
   // Le strade che salgono a Erice (provinciali e regionali): niente marciapiedi né sosta.
-  const details = streetDetails(roads3, net.hill, builtUp, (id) => /Strada (Provinciale|Regionale)/.test(data.roads[id].name));
+  const bare = (id: number) => /Strada (Provinciale|Regionale)/.test(data.roads[id].name);
+  const details = streetDetails(roads3, net.hill, builtUp, bare);
   // Le scarpate si fermano sulle superfici dure di tutte le strade.
   const hardTris: number[] = [], hardOwn: number[] = [], driveTris: number[] = [];
   for (const P of details.parts) for (let t = 0; t < P.cat.length; t++) if (P.cat[t] !== CAT.kerb && P.cat[t] !== CAT.paint) {
@@ -124,17 +126,18 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
   const level = (x: number, z: number) => surface.top(x, z) ?? terrain.H(x, z);
 
   // Grafica. In piano: asfalto sempre visibile, dettagli (marciapiedi, segnaletica) vicino. In salita una mesh a celle
-  // con i colori del terreno (strade, marciapiedi, scarpate) che resta visibile fino a 1,5 km.
+  // con i colori del terreno (strade, marciapiedi, scarpate, guardrail SP31) che resta visibile fino a 1,5 km (+0 draw call).
   const asphalt = new THREE.Mesh(details.asphalt, detailMaterial(null));
   asphalt.receiveShadow = true;
   scene.add(asphalt);
-  if (H.pos.length + soft.pos.length) {
+  const guard = buildGuardrails(details.guardSpans, terrain.H, (x, z) => drive.all(x, z).length > 0);
+  if (H.pos.length + soft.pos.length + guard.pos.length) {
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(concat(H.pos, soft.pos), 3));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(concat(H.col, soft.col), 3));
+    g.setAttribute('position', new THREE.Float32BufferAttribute(concat(H.pos, soft.pos, guard.pos), 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(concat(H.col, soft.col, guard.col), 3));
     g.computeVertexNormals();
     const m = hazeMaterial();
-    m.side = THREE.DoubleSide; // pareti dei cordoli e delle testate
+    m.side = THREE.DoubleSide; // pareti dei cordoli, testate e guardrail
     scene.add(split(g, m, 1500, false, 380));
   }
   // A pezzi da 60k triangoli: una mesh unica da centinaia di migliaia Jolt non riesce a costruirla (e il kit la scarta).
@@ -151,18 +154,62 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
   scene.add(split(details.geometry, detailMaterial(null, true), 600, false, 450));
   world.createStaticMeshQueued({ key: 'marciapiedi', positions: details.solid, indices: Uint32Array.from({ length: details.solid.length / 3 }, (_, i) => i), x: 0, y: 0, z: 0 });
 
-  // Arredo: lampioni (distruttibili nel passo fisso, ticket 26) e auto in sosta (corpi statici).
+  // Arredo: lampioni (distruttibili nel passo fisso, ticket 26) + segnaletica stradale italiana in atlante (ticket 21)
+  // uniti in UN SOLO BatchedMesh con materiale condiviso (+0 draw call) e auto in sosta (corpi statici).
   // ponytail: auto in sosta statiche (sono muri), dinamiche quando ci saranno i danni (ticket 05).
   const yq = (a: number) => ({ x: 0, y: Math.sin(a / 2), z: 0, w: Math.cos(a / 2) });
-  const lampGeo = mergeGeometries([
+  const lampGeo = mapToSteelUV(mergeGeometries([
     new THREE.CylinderGeometry(0.07, 0.1, 7, 5).translate(0, 3.5, 0).toNonIndexed(),
     new THREE.BoxGeometry(1.6, 0.08, 0.08).translate(0.75, 6.9, 0).toNonIndexed(),
     new THREE.BoxGeometry(0.5, 0.12, 0.25).translate(1.4, 6.85, 0).toNonIndexed(),
-  ])!;
+  ])!);
   // sul marciapiede (o dove finisce, nelle curve); mai sull'asfalto (marciapiede che entra in un'altra strada)
   const lamps = details.lamps.filter(([x, z]) => [[0, 0], [0.3, 0], [-0.3, 0], [0, 0.3], [0, -0.3]].every(([dx, dz]) => !drive.all(x + dx, z + dz).length)).map(([x, z, a]) => [x, z, a, level(x, z)]);
+  const signs = placeItalianSigns(roads3, net.hill, bare, lamps, level, (x, z) => drive.all(x, z).length > 0);
+  const signGeos = buildSignGeometries();
   const lampRefs: { mesh: THREE.BatchedMesh; idx: number }[] = [];
-  scene.add(instances(lampGeo, new THREE.MeshStandardMaterial({ color: '#3d4245', roughness: 0.6, metalness: 0.5 }), lamps, undefined, lampRefs));
+  if (lamps.length + signs.length) {
+    const usedKinds = new Set<SignKind>(signs.map((s) => s.kind));
+    let maxVerts = lampGeo.getAttribute('position').count;
+    for (const k of usedKinds) maxVerts += signGeos.get(k)!.getAttribute('position').count;
+    const hwMat = createStreetHardwareMaterial();
+    const bm = new THREE.BatchedMesh(lamps.length + signs.length, maxVerts, 0, hwMat);
+    bm.castShadow = false; bm.receiveShadow = true; bm.frustumCulled = false; bm.sortObjects = false;
+    lampGeo.computeBoundingSphere();
+    const lampGid = bm.addGeometry(lampGeo);
+    const signGids = new Map<SignKind, number>();
+    for (const k of usedKinds) {
+      const g = signGeos.get(k)!;
+      g.computeBoundingSphere();
+      signGids.set(k, bm.addGeometry(g));
+    }
+    const m4 = new THREE.Matrix4(), qy = new THREE.Quaternion(), sv = new THREE.Vector3(1, 1, 1), pv = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+    const byCell = new Map<string, { ids: number[]; sx: number; sy: number; sz: number }>();
+    const regCell = (iid: number, x: number, y: number, z: number) => {
+      const k = `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`;
+      let b = byCell.get(k);
+      if (!b) { b = { ids: [], sx: 0, sy: 0, sz: 0 }; byCell.set(k, b); }
+      b.ids.push(iid); b.sx += x; b.sy += y; b.sz += z;
+    };
+    lamps.forEach(([x, z, a, y = 0], i) => {
+      const iid = bm.addInstance(lampGid);
+      bm.setMatrixAt(iid, m4.compose(pv.set(x, y, z), qy.setFromAxisAngle(up, a), sv));
+      lampRefs[i] = { mesh: bm, idx: iid };
+      regCell(iid, x, y, z);
+    });
+    for (const s of signs) {
+      const iid = bm.addInstance(signGids.get(s.kind)!);
+      bm.setMatrixAt(iid, m4.compose(pv.set(s.x, s.y, s.z), qy.setFromAxisAngle(up, s.yaw), sv));
+      regCell(iid, s.x, s.y, s.z);
+    }
+    for (const b of byCell.values()) {
+      const n = b.ids.length;
+      cullBatches.push({ bm, ids: b.ids, c: new THREE.Vector3(b.sx / n, b.sy / n, b.sz / n), r: NEAR + CELL * 0.71, vis: true });
+    }
+    scene.add(bm);
+  }
+  lampGeo.dispose();
+  for (const g of signGeos.values()) g.dispose();
   // Aloni caldi dei lampioni accesi solo al tramonto/sera (0 draw call di giorno, 1 BatchedMesh di sera).
   const glowGeo = new THREE.SphereGeometry(0.42, 6, 5).translate(1.4, 6.72, 0).toNonIndexed();
   const glowMat = new THREE.MeshBasicMaterial({ color: '#ffcf7d', transparent: true, opacity: 0.72, depthWrite: false, blending: THREE.AdditiveBlending });

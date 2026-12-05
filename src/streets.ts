@@ -51,6 +51,7 @@ export function streetDetails(roads: Road[], hill: boolean[] = [], builtUp: (p: 
   const F = builder(), A = builder(), H = builder(); // dettagli in piano, asfalto in piano, tutto in salita
   // Arredo: [x, z, rotazione attorno a y, quota]. Lampione: braccio (+x locale) verso la strada. Auto: muso (+z locale) lungo la strada.
   const lamps: [number, number, number, number][] = [], parked: [number, number, number, number][] = [];
+  const guardSpans: { pts: P3[]; ns: Pt[]; side: number; hw: number; sideW: number }[] = [];
   type End = { p: P3; d: Pt; sn: Pt; src: number; eid: number; side: number; start: boolean; hill: boolean };
   const ends = new Map<string, End[]>(); // per incrocio: gli angoli delle bocche, con la direzione verso il centro
   const chains: Chain[] = [];
@@ -78,8 +79,15 @@ export function streetDetails(roads: Road[], hill: boolean[] = [], builtUp: (p: 
       // e non dove finirebbero sopra un'altra strada (incroci ammucchiati).
       if (node(j).n >= 3 && e.w >= 7 && L > r + 8 && !bare(e.id) && builtUp([j[0], j[1]])) {
         const z = cut(pts, r - 3, r - 0.5), zm = cut(pts, r - 1.75, r - 1.75)[0];
-        if (![-hw + 1, 0, hw - 1].some((o) => onRoad(off(zm, n, o), e.id)))
-          { const ez = edOf(z); for (let o = -hw + 0.6; o + 0.5 <= hw - 0.4; o += 1) strip(B, ez, z.length, o, o + 0.5, PAINT_Y, C_PAINT, CAT.paint, eid); }
+        if (![-hw + 1, 0, hw - 1].some((o) => onRoad(off(zm, n, o), e.id))) {
+          const ez = edOf(z);
+          for (let o = -hw + 0.6; o + 0.5 <= hw - 0.4; o += 1) strip(B, ez, z.length, o, o + 0.5, PAINT_Y, C_PAINT, CAT.paint, eid);
+          // Linea trasversale di arresto prima delle strisce pedonali (solo pianura, non tocca salita.bin).
+          if (!up && L > r + 9) {
+            const sb = cut(pts, r + 0.4, r + 0.85);
+            strip(B, edOf(sb), sb.length, -hw + 0.35, hw - 0.35, PAINT_Y, C_PAINT, CAT.paint, eid);
+          }
+        }
       }
     }
   });
@@ -143,11 +151,19 @@ export function streetDetails(roads: Road[], hill: boolean[] = [], builtUp: (p: 
       }
       flush(t.length - 1);
       if (!up) continue;
-      // Banchine e riga di bordo.
-      for (let i = 0; i + 1 < t.length; i++) if (kind[i] === 2) {
-        shoulder(H, sub(E, i), 2, s * hw, s * (hw + SIDE), eid);
-        strip(H, sub(E, i), 2, s * (hw - 0.45), s * (hw - 0.3), PAINT_Y, C_PAINT, CAT.paint, eid);
+      // Banchine e riga di bordo (e raccolta tratti banchina su provinciali/regionali per i guardrail del ticket 21).
+      let gStart = -1;
+      for (let i = 0; i + 1 < t.length; i++) {
+        if (kind[i] === 2) {
+          shoulder(H, sub(E, i), 2, s * hw, s * (hw + SIDE), eid);
+          strip(H, sub(E, i), 2, s * (hw - 0.45), s * (hw - 0.3), PAINT_Y, C_PAINT, CAT.paint, eid);
+          if (bare(e.id) && gStart < 0) gStart = i;
+        } else if (gStart >= 0) {
+          guardSpans.push({ pts: t.slice(gStart, i + 1), ns: ns.slice(gStart, i + 1), side: s, hw, sideW: SIDE });
+          gStart = -1;
+        }
       }
+      if (gStart >= 0) guardSpans.push({ pts: t.slice(gStart), ns: ns.slice(gStart), side: s, hw, sideW: SIDE });
       // Catene del bordo esterno per le scarpate: un punto per stazione, sul bordo del lato (o della carreggiata, se
       // il lato non c'è) e alla sua quota; due dove il lato cambia.
       let ch: Edge[] = [];
@@ -240,7 +256,7 @@ export function streetDetails(roads: Road[], hill: boolean[] = [], builtUp: (p: 
   // verticale e salgono sul piano; la scocca sta più in alto. Con le pareti erano 3 triangoli su 4 (memoria di Jolt).
   const solid = oneFace([...F.solid, ...H.solid], false);
   return {
-    geometry: geometry(F), asphalt: geometry(A), lamps, parked, solid, chains,
+    geometry: geometry(F), asphalt: geometry(A), lamps, parked, solid, chains, guardSpans,
     /** In salita: geometria (con colori), fisica dell'asfalto e delle banchine, tipo e proprietario di ogni triangolo. */
     hill: { pos: H.pos, col: H.col, road: Float32Array.from(H.road), cat: H.cat, own: H.own },
     /** Tutti i pezzi per la verifica della rete (in piano: dettagli e asfalto). */
