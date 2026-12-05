@@ -6,7 +6,7 @@
 import * as THREE from 'three/webgpu';
 import { SkyMesh } from 'three/addons/objects/SkyMesh.js';
 import {
-  uniform, positionLocal, normalize, smoothstep, mix, color, float, dot, vec3, fract, sin, floor, mx_noise_float, max,
+  uniform, positionLocal, normalize, smoothstep, mix, color, float, dot, vec3, fract, sin, floor, mx_noise_float, max, Fn, modelViewProjection,
 } from 'three/tsl';
 import { wetness } from './ground';
 import { nightMix } from './facades';
@@ -46,7 +46,7 @@ const PRESETS: Record<MoodId, Preset> = {
 
 /** Cupola notturna TSL pura (blu notte profondo + luna + stelle + nuvole velate, mai tonalità arancio da tramonto). */
 function createNightDome() {
-  const mat = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, fog: false, depthWrite: false });
+  const mat = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, fog: false, depthTest: false, depthWrite: false });
   const dir = normalize(positionLocal);
   const y = max(float(0), dir.y);
   // Gradiente verticale puro blu notte: indaco scuro all'orizzonte → blu mezzanotte allo zenit.
@@ -74,9 +74,15 @@ function createNightDome() {
   const star = smoothstep(0.9945, 0.9995, h).mul(smoothstep(0.10, 0.35, y)).mul(float(1).sub(cl.mul(0.75)));
   skyCol = skyCol.add(color('#dceaff').mul(star).mul(0.95));
 
+  mat.vertexNode = Fn(() => {
+    const p = (modelViewProjection as any).toVar();
+    p.z.assign(p.w.mul(0.9999));
+    return p;
+  })();
   mat.colorNode = skyCol;
-  const dome = new THREE.Mesh(new THREE.SphereGeometry(3800, 24, 16), mat);
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(1800, 24, 16), mat);
   dome.renderOrder = -10;
+  dome.frustumCulled = false;
   dome.visible = false;
   return dome;
 }
@@ -84,7 +90,23 @@ function createNightDome() {
 export function setupSky(renderer: THREE.WebGPURenderer, scene: THREE.Scene) {
   renderer.toneMapping = THREE.NeutralToneMapping;
   const sky = new SkyMesh();
-  sky.scale.setScalar(4000);
+  // Fix bug WebGPU mobile (ticket 24): SkyMesh imposta `position.z = position.w` (z_ndc = 1.0 esatto) con depthTest = true.
+  // Su GPU Vulkan/WebGPU (NDC Z in [0, 1]), errori di 1 ULP lungo le facce del cubo portano z > w e clippano/scartano
+  // interi triangoli o tile del cielo lasciando il nero di fondo. Soluzione: z = w * 0.9999, depthTest = false,
+  // frustumCulled = false e scala 1800 (vertici a 1559 m < camera.far 2500).
+  const skyMat = sky.material as THREE.NodeMaterial;
+  const origVert = skyMat.vertexNode;
+  if (origVert) {
+    skyMat.vertexNode = Fn(() => {
+      const p = (origVert as any).toVar();
+      p.z.assign(p.w.mul(0.9999));
+      return p;
+    })();
+  }
+  skyMat.depthTest = false;
+  skyMat.depthWrite = false;
+  sky.scale.setScalar(1800);
+  sky.frustumCulled = false;
   sky.renderOrder = -10; // prima dei fondali (backdrop.ts), che non scrivono profondità
   const nightDome = createNightDome();
 

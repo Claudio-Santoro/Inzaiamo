@@ -99,7 +99,7 @@ function chase(dt: number) {
   const boostFov = car.boosting() ? (car.fullBoost() ? 10 : 6) : 0;
   camera.fov = THREE.MathUtils.lerp(camera.fov, 62 + Math.min(Math.abs(car.speed()), 60) * 0.35 + boostFov, 1 - Math.exp(-dt * 4));
   camera.updateProjectionMatrix();
-  sky.follow(car.mesh.position);
+  sky.follow(camera.position);
   cullCity(camera.position, quality.cullScale);
   terrain.update(camera.position);
   backdrop.update(camera.position);
@@ -236,9 +236,10 @@ moodsEl.addEventListener('click', (e) => {
   const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-mood]');
   if (b && b.dataset.mood !== moodId) selectMood(b.dataset.mood as MoodId);
 });
-// Selettore auto (ticket 23: Fuat / Masuki): carica il GLB su richiesta e aggiorna l'auto dal vivo dietro al menu.
+// Selettore auto (ticket 23: Fuat / Porcedes / Masuki): carica il GLB su richiesta e aggiorna l'auto dal vivo dietro al menu.
 const CAR_KEY = 'inzaiamo.car';
-let carId: CarId = (storage.get(CAR_KEY) === 'masuki' ? 'masuki' : 'fuat');
+const savedCar = storage.get(CAR_KEY) as CarId | null;
+let carId: CarId = savedCar && CARS.some((c) => c.id === savedCar) ? savedCar : 'fuat';
 for (const c of CARS) {
   const b = document.createElement('button');
   b.type = 'button'; b.className = 'opt'; b.dataset.car = c.id; b.textContent = c.name;

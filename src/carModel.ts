@@ -5,11 +5,13 @@ import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import fuatUrl from './models/fuat.glb?url';
+import porcedesUrl from './models/porcedes.glb?url';
 import masukiUrl from './models/masuki.glb?url';
 
-export type CarId = 'fuat' | 'masuki';
+export type CarId = 'fuat' | 'porcedes' | 'masuki';
 export const CARS: { id: CarId; name: string }[] = [
   { id: 'fuat', name: 'Fuat' },
+  { id: 'porcedes', name: 'Porcedes' },
   { id: 'masuki', name: 'Masuki' },
 ];
 
@@ -74,9 +76,16 @@ export function buildFuatWheel(right: boolean) {
   return cloneWheel(fuatAsset.wheel, right);
 }
 
-/** Carica (una sola volta, lazy per Masuki) e clona scocca + generatore delle 4 ruote sterzanti per l'auto scelta. */
+const CAR_ASSETS: Record<CarId, { url: string; wheel: string }> = {
+  fuat: { url: fuatUrl, wheel: 'FuatWheel' },
+  porcedes: { url: porcedesUrl, wheel: 'PorcedesWheel' },
+  masuki: { url: masukiUrl, wheel: 'MasukiWheel' },
+};
+
+/** Carica (una sola volta, lazy per Porcedes e Masuki) e clona scocca + generatore delle 4 ruote sterzanti per l'auto scelta. */
 export async function loadCarModel(id: CarId) {
-  const asset = await (cache[id] ??= loadGlb(id === 'masuki' ? masukiUrl : fuatUrl, id === 'masuki' ? 'MasukiWheel' : 'FuatWheel'));
+  const spec = CAR_ASSETS[id];
+  const asset = await (cache[id] ??= loadGlb(spec.url, spec.wheel));
   return {
     body: cloneBody(asset.body),
     wheel: (right: boolean) => cloneWheel(asset.wheel, right),

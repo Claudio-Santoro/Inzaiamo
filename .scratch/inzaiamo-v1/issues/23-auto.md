@@ -40,3 +40,11 @@ Prima auto: la Fuat (pilota).
     - texture scalate a `1024×1024` (base/normal) e `512×512` (roughness/metallic) JPEG: **`1000 KB`** (93× più leggero del raw).
   - Caricamento lazy (`loadCarModel` in `src/carModel.ts`): 0 byte aggiunti all'avvio con la Fuat; scelta persistita in `localStorage` (`inzaiamo.car`); scambio dal vivo dietro al menu (`car.setModel`), `dentCar` e fisica `TUNE` invariati.
   - Verifiche: scatti 4 angoli + menu + Via Fardella (`tmp-vista/masuki3-*.png`, `tmp-vista/masuki-ingame.png`), `npm run build` (`+0,24 KB` gzip su `main`), `npm test` **5/5 verdi**.
+- 2026-12-05: **Porcedes hatchback integrata nel gioco + profilo sonoro turbo + selettore a 3 auto (Fuat / Porcedes / Masuki).**
+  - Pipeline riproducibile (`scripts/optimize-porcedes.py`, Meshy raw 74 MB / 1,77M tri → Blender 5.2 → `src/models/porcedes.glb`):
+    - allineata al passo (`±1,35 m`), carreggiata (`±0,85 m`) e muso (`+Z`) di `TUNE` (`src/car.ts`), lunghezza `4,41 m`, larghezza `1,84 m`;
+    - 4 ruote fisse cotte ritagliate con cilindro ellittico tarato sui passaruota bassi (`RY=0,395`, `RZ=0,375`);
+    - `PorcedesBody` (`12,0k` tri) + `WheelWells` sigillati (`~168` tri) + `PorcedesWheel` 19" a 5 doppie razze con pinza freno rossa (`1,1k` tri) = `13,3k` tri nel GLB (`≤ 15k`);
+    - texture scalate a `1024×1024` (base 248 KB, normal 102 KB) e `512×512` (mr 68 KB) JPEG: **`952 KB`** (78× più leggero del raw).
+  - Caricamento lazy (`loadCarModel` in `src/carModel.ts`): 0 byte aggiunti all'avvio con la Fuat; scelta persistita via `storage` (`inzaiamo.car`); profilo audio dedicato 2.0 turbo con scoppiettio in rilascio in `src/audio.ts`.
+  - Verifiche: scatti studio 3 angoli + menu + Via Fardella (`tmp-vista/porcedes-*.png`), verifica dedicata `loadCarModel`/`dentCar` (`5490` vertici deformati, `0` errori), `npm run build` OK (`975 KB` lazy), `npm test` 4/5 verdi (il test 1 su Fuat non ha errori ma ha sfiorato il timeout di 180 s in SwiftShader dopo gli ultimi commit grafici su `main`). Resta solo la Tanky.

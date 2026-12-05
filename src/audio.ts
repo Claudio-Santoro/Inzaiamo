@@ -30,6 +30,11 @@ const PROFILES: Record<CarId, CarSoundProfile> = {
     basePitch: 1.08, subRatio: 0.5, subGain: 0.34, harmRatio: 2.0, harmGain: 0.28,
     drive: 2.8, formant1: 390, formant2: 1180, cutoffBase: 360, cutoffGas: 2600, whineGain: 0.03, burble: 0.9,
   },
+  // Porcedes (hatchback sportiva 2.0 turbo): scarico pieno e aggressivo, spinta in alto, fischio turbo e scoppiettio deciso in rilascio.
+  porcedes: {
+    basePitch: 0.96, subRatio: 0.5, subGain: 0.50, harmRatio: 2.0, harmGain: 0.36,
+    drive: 3.8, formant1: 270, formant2: 920, cutoffBase: 320, cutoffGas: 2900, whineGain: 0.055, burble: 1.3,
+  },
   // Masuki (fuoristrada 4x4): timbro più basso, pieno e ruvido, scarico caldo e nota meccanica 4x4.
   masuki: {
     basePitch: 0.76, subRatio: 0.5, subGain: 0.68, harmRatio: 1.5, harmGain: 0.22,
