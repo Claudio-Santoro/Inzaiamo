@@ -9,7 +9,7 @@ import { createMinimap } from './minimap';
 import { createBackdrop } from './backdrop';
 import { loadTerrain } from './terrain';
 import { dentCar, CARS, loadCarModel, type CarId } from './carModel';
-import { buildRoute, ANELLO_FARDELLA, ANELLO_LUNGOMARE, ANELLO_CENTRO, pointAt } from './route';
+import { buildRoute, ANELLO_FARDELLA, ANELLO_LUNGOMARE, ANELLO_CENTRO, SALITA_ERICE, pointAt } from './route';
 import { createTimeTrial } from './timetrial';
 import { createAudio } from './audio';
 import { createTraffic } from './traffic';
@@ -54,16 +54,19 @@ const minimap = createMinimap(data, document.getElementById('minimap') as HTMLCa
 const traffic = createTraffic(Jolt, world, scene, data, level);
 const anello = buildRoute(data, ANELLO_FARDELLA);
 const trial = createTimeTrial(anello, 'anello-fardella', scene, level);
+const salitaRoute = buildRoute(data, SALITA_ERICE, 200, false, 60);
+const climb = createTimeTrial(salitaRoute, 'salita-erice', scene, level, { title: t.hillclimb, hint: t.climbHint, medalSpeeds: [23.9, 20.6, 17.2] });
 const lungomare = buildRoute(data, ANELLO_LUNGOMARE);
-const race = createRace(Jolt, world, scene, lungomare, level);
+const race = createRace(Jolt, world, scene, lungomare, level, t.raceHint, 'lungomare');
 const centro = buildRoute(data, ANELLO_CENTRO);
-const race2 = createRace(Jolt, world, scene, centro, level, t.raceHintCentro);
+const race2 = createRace(Jolt, world, scene, centro, level, t.raceHintCentro, 'centro');
 // Eventi nell'ordine del menu; ognuno parte dal suo portale a scacchi (anche guidandoci dentro in guida libera).
 type Ev = typeof trial | typeof race;
 const EVENTS: { ev: Ev; route: typeof anello; title: string; where: string; info: string }[] = [
   { ev: race, route: lungomare, title: t.race, where: t.lungomare, info: t.rivalsLaps },
   { ev: race2, route: centro, title: t.race, where: t.centro, info: t.rivalsLaps },
   { ev: trial, route: anello, title: t.timeTrial, where: t.fardella, info: t.ghostLaps },
+  { ev: climb, route: salitaRoute, title: t.hillclimb, where: t.ericeClimb, info: t.climbInfo },
 ];
 // Chi c'è addosso nell'urto (entro 6 m): 2 un rivale (takedown subìti), 1 il traffico, 0 niente (muro, palo).
 const within = (x: number, z: number) => ([a, b]: [number, number]) => (a - x) ** 2 + (b - z) ** 2 < 36;
@@ -78,7 +81,7 @@ const pickEvent = (): Ev => {
   const p = car.mesh.position, d = (e: Ev) => Math.hypot(e.target()[0] - p.x, e.target()[1] - p.z);
   return EVENTS.reduce((a, b) => (d(b.ev) < d(a.ev) ? b : a)).ev;
 };
-minimap.setRoute(anello.pts);
+minimap.setRoute(anello.pts, anello.loop);
 
 // Camera d'inseguimento: segue solo l'imbardata con smorzamento morbido di posizione e punto guardato, FOV dinamico.
 const back = new THREE.Vector3(), look = new THREE.Vector3(), smoothLook = new THREE.Vector3(), fwd = new THREE.Vector3();
@@ -147,8 +150,8 @@ renderer.setAnimationLoop((now) => {
     const run = EVENTS.find((e) => e.ev.running())?.ev; // un evento alla volta
     for (const { ev } of EVENTS) {
       if (run && ev !== run) continue;
-      if (ev === trial) trial.step(cp);
-      else { const b = (ev as typeof race).step(cp, car.speed(), car.impact()); if (b) { car.addBoost(b); car.forgive(0.7); } } // takedown
+      if ('rivals' in ev) { const b = ev.step(cp, car.speed(), car.impact()); if (b) { car.addBoost(b); car.forgive(0.7); } } // takedown
+      else ev.step(cp);
     }
     const nowRunning = EVENTS.some((e) => e.ev.running());
     if (wasRunning && !nowRunning) city.resetProps(); // a gara finita i pali tornano su (ticket 26)
@@ -158,7 +161,7 @@ renderer.setAnimationLoop((now) => {
   car.sync(alpha);
   traffic.sync(alpha);
   const ev = pickEvent();
-  if (ev !== shown) { shown = ev; minimap.setRoute(EVENTS.find((e) => e.ev === ev)!.route.pts); }
+  if (ev !== shown) { shown = ev; const r = EVENTS.find((e) => e.ev === ev)!.route; minimap.setRoute(r.pts, r.loop); }
   for (const e of EVENTS) e.ev.frame(e.ev === ev ? ttHud : noHud, alpha);
   const dmg = car.damage();
   if (dmg.version !== dentVersion) {
@@ -260,14 +263,21 @@ carsEl.addEventListener('click', (e) => {
   const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-car]');
   if (b && b.dataset.car !== carId) selectCar(b.dataset.car as CarId);
 });
-list.innerHTML = EVENTS.map((e, i) => `<button type="button" class="ev" data-ev="${i}"><span>${e.title}</span><b>${e.where}</b><small>${(e.route.length / 1000).toLocaleString(document.documentElement.lang, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} km · ${e.info}</small></button>`).join('')
-  + `<button type="button" class="ev" data-ev="-1"><span>${t.freeRide}</span><b>Trapani</b><small>${t.freeHint}</small></button>`;
+function renderEvents() {
+  list.innerHTML = EVENTS.map((e, i) => {
+    const s = e.ev.summary();
+    const badge = s ? `<em class="badge${s.won ? ' won' : ''}">${s.badge}</em>` : '';
+    return `<button type="button" class="ev" data-ev="${i}"><span>${e.title}</span><b>${e.where}</b><small>${(e.route.length / 1000).toLocaleString(document.documentElement.lang, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} km · ${e.info}</small>${badge}</button>`;
+  }).join('')
+    + `<button type="button" class="ev" data-ev="-1"><span>${t.freeRide}</span><b>Trapani</b><small>${t.freeHint}</small></button>`;
+}
+renderEvents();
 // Opzioni a partita in corso: RIPRENDI; in un evento anche RICOMINCIA (di nuovo alla partenza) ed ESCI (evento chiuso,
 // si torna alla scelta). Il giroscopio sta qui e non a schermo, così in alto al centro c'è posto per la classifica.
 let current = -1, started = false; // evento scelto (-1 = guida libera); partita iniziata
 function openMenu(on: boolean) {
   paused = on; menu.hidden = !on;
-  if (on) clearTouch();
+  if (on) { clearTouch(); renderEvents(); }
   menu.classList.toggle('ingame', started); menu.classList.toggle('racing', started && current >= 0);
   if (on) menu.querySelector<HTMLButtonElement>(started ? '#opt-resume' : '#events button')!.focus();
 }
@@ -276,8 +286,12 @@ function play(i: number) {
   if (i >= 0) {
     for (const { ev } of EVENTS) ev.stop();
     city.resetProps(); wasRunning = false;
-    const [p, d] = pointAt(EVENTS[i].route, -40);
+    const r = EVENTS[i].route;
+    shown = EVENTS[i].ev;
+    minimap.setRoute(r.pts, r.loop);
+    const [p, d] = pointAt(r, -40);
     car.place(p[0], p[1], Math.atan2(d[0], d[1]));
+    street = streetAt(p[0], p[1]);
   }
   openMenu(false);
 }

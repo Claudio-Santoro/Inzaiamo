@@ -33,12 +33,12 @@ export function createMinimap(data: CityData, el: HTMLCanvasElement) {
   const ctx = el.getContext('2d')!;
   const citta = getComputedStyle(document.documentElement).getPropertyValue('--citta').trim() || '#ff6a00';
   let range = 200; // metri dal centro al bordo
-  let route: [number, number][] | null = null;
+  let route: [number, number][] | null = null, routeLoop = true;
 
   return {
     /** Ogni frame: posizione dell'auto, direzione del muso sul piano (x, z) e velocità in m/s. */
-    /** Giro della prova a tempo, disegnato sopra le strade nel colore città. */
-    setRoute(pts: [number, number][] | null) { route = pts; },
+    /** Percorso attivo (anello chiuso o salita da punto a punto), disegnato sopra le strade nel colore città. */
+    setRoute(pts: [number, number][] | null, loop = true) { route = pts; routeLoop = loop; },
     update(p: THREE.Vector3, fwd: THREE.Vector3, speed: number, target?: [number, number], rivals: [number, number][] = []) {
       const dpr = Math.min(devicePixelRatio, 2), size = Math.round(el.clientWidth * dpr);
       if (!size) return;
@@ -54,10 +54,11 @@ export function createMinimap(data: CityData, el: HTMLCanvasElement) {
       ctx.translate(r, cy); ctx.rotate(rot); ctx.scale(k, k);
       ctx.drawImage(map, -(p.x - x0) * S, -(p.z - z0) * S); // da qui 1 unità = 1 px dell'immagine, origine sull'auto
       if (route) {
-        ctx.strokeStyle = citta; ctx.lineWidth = 4 * dpr / k; ctx.lineJoin = 'round';
+        ctx.strokeStyle = citta; ctx.lineWidth = 4 * dpr / k; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
         ctx.beginPath();
         route.forEach(([x, z], i) => (i ? ctx.lineTo((x - p.x) * S, (z - p.z) * S) : ctx.moveTo((x - p.x) * S, (z - p.z) * S)));
-        ctx.closePath(); ctx.stroke();
+        if (routeLoop) ctx.closePath();
+        ctx.stroke();
       }
       if (target) { // prossima porta: anello bianco pieno di nero, forma diversa dalla freccia
         ctx.beginPath(); ctx.arc((target[0] - p.x) * S, (target[1] - p.z) * S, 5 * dpr / k, 0, Math.PI * 2);

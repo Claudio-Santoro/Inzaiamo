@@ -6,14 +6,18 @@ import * as THREE from 'three/webgpu';
 import type { Route } from './route';
 import { bakeCar } from './carModel';
 import { t } from './i18n';
-import { buildGate } from './timetrial';
+import { buildGate, type EventSummary } from './timetrial';
+import { storage } from './platform';
 
 type Pt = [number, number];
 const LAPS = 2, RIVALS = 5, PASS = 14, OFF_ROUTE = 70, RESPAWN = 240, TAKEDOWN_BOOST = 30;
 const LIVERY = ['#1d6fe0', '#f2c200', '#19a35b', '#7a3fd1', '#ff7a1a'];
 const PACE = [37, 35.5, 34, 33, 31.5]; // m/s sui rettilinei (il giocatore arriva a ~62)
 
-export function createRace(Jolt: any, world: any, scene: THREE.Scene, route: Route, level: (x: number, z: number) => number = () => 0, hint = t.raceHint) {
+export function createRace(Jolt: any, world: any, scene: THREE.Scene, route: Route, level: (x: number, z: number) => number = () => 0, hint = t.raceHint, id?: string) {
+  const KEY = id ? `inzaiamo.race.${id}` : null;
+  let best: { pos: number; takedowns: number } | null = null;
+  if (KEY) try { best = JSON.parse(storage.get(KEY) ?? 'null'); } catch { /* record illeggibile */ }
   const P = route.pts, N = P.length, L = route.length, cum = [0];
   for (let i = 0; i < N; i++) cum.push(cum[i] + Math.hypot(P[(i + 1) % N][0] - P[i][0], P[(i + 1) % N][1] - P[i][1]));
   // Punto e direzione alla distanza s lungo il giro.
@@ -89,6 +93,10 @@ export function createRace(Jolt: any, world: any, scene: THREE.Scene, route: Rou
         if (next === 0) {
           if (lap === LAPS) {
             result = { pos: position(), takedowns, steps };
+            if (KEY && (!best || result.pos < best.pos || (result.pos === best.pos && result.takedowns > best.takedowns))) {
+              best = { pos: result.pos, takedowns: result.takedowns };
+              try { storage.set(KEY, JSON.stringify(best)); } catch { /* quota esaurita */ }
+            }
             state = 'cool'; cool = 0; im.visible = false; rivals.forEach(park);
             return 0;
           }
@@ -159,6 +167,10 @@ export function createRace(Jolt: any, world: any, scene: THREE.Scene, route: Rou
     target: (): Pt => route.gates[state === 'run' ? next : 0].p,
     running: () => state === 'run',
     busy: () => state !== 'free',
+    /** Miglior piazzamento salvato per le schede del menu. */
+    summary: (): EventSummary | null => best
+      ? { badge: `${best.pos <= 3 ? '★ ' : ''}${t.places[best.pos - 1]}${best.takedowns ? ` · ${best.takedowns} TD` : ''}`, won: best.pos <= 3 }
+      : null,
     /** Dal menu: la gara in corso finisce senza risultato, i rivali tornano al parcheggio. */
     stop() { if (state === 'run') { im.visible = false; rivals.forEach(park); } state = 'free'; result = null; lost = false; },
     /** Per la minimappa: posizioni dei rivali in gara. */

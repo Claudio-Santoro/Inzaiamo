@@ -3,7 +3,7 @@
 import type { CityData } from './city';
 
 type Pt = [number, number];
-export type Route = { pts: Pt[]; gates: { p: Pt; dir: Pt }[]; length: number };
+export type Route = { pts: Pt[]; gates: { p: Pt; dir: Pt }[]; length: number; loop: boolean; startOffset: number };
 
 export const ANELLO_FARDELLA: [string, number][] = [['Fardella', -450], ['Fardella', -86], ['Virgilio', -38], ['Virgilio', -380]];
 // Lungomare Dante Alighieri (mare a nord) e ritorno da Via Fardella: 2,2 km, 15 porte.
@@ -12,9 +12,25 @@ export const ANELLO_LUNGOMARE: [string, number][] = [['Lungomare Dante', -640], 
 // Centro storico: porto (Viale Regina Elena), Via Roma, Via Libertà, Corso Vittorio Emanuele, Viale Duca d'Aosta: 1,7 km, 11 porte.
 export const ANELLO_CENTRO: [string, number][] = [['Regina Elena', -1850], ['Regina Elena', -1420], ['Libertà', -1360], ['Corso Vittorio', -1900], ['Duca', -1950]];
 
-/** Punto e direzione a `s` metri dal traguardo lungo il giro; `s` negativo = prima del traguardo (partenza lanciata). */
+// Cronoscalata Monte Erice (SP3 Ericina): rettilineo di lancio su Via Argenteria, tornanti della SP3 fino a Porta Trapani (~7,3 km, 1 manche).
+export const SALITA_ERICE: [string, number][] = [['Via Argenteria', 3521], ['Strada Provinciale 3 Ericina', 4500], ['Viale Senatore Simone Gatto', 5075]];
+
+/** Punto e direzione a `s` metri dal portale di partenza lungo il percorso; `s` negativo = prima della partenza (partenza lanciata). */
 export function pointAt(route: Route, s: number): [Pt, Pt] {
   const P = route.pts, N = P.length;
+  if (!route.loop) {
+    let d = Math.max(0, Math.min(route.startOffset + route.length, route.startOffset + s));
+    for (let i = 0; i < N - 1; i++) {
+      const a = P[i], b = P[i + 1], l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (l > 0 && (d <= l || i === N - 2)) {
+        const k = Math.min(1, d / l);
+        return [[a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k], [(b[0] - a[0]) / l, (b[1] - a[1]) / l]];
+      }
+      d -= l;
+    }
+    const a = P[N - 2], b = P[N - 1], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    return [b, [(b[0] - a[0]) / l, (b[1] - a[1]) / l]];
+  }
   s = ((s % route.length) + route.length) % route.length;
   for (let i = 0; ; i = (i + 1) % N) {
     const a = P[i], b = P[(i + 1) % N], l = Math.hypot(b[0] - a[0], b[1] - a[1]);
@@ -23,7 +39,7 @@ export function pointAt(route: Route, s: number): [Pt, Pt] {
   }
 }
 
-export function buildRoute(data: CityData, anchors: [string, number][], gateEvery = 150): Route {
+export function buildRoute(data: CityData, anchors: [string, number][], gateEvery = 150, loop = true, startOffset = 0): Route {
   const key = (p: Pt) => p.join();
   const nodes = new Map<string, Pt>(), adj = new Map<string, [string, number][]>();
   for (const r of data.roads) for (let i = 1; i < r.pts.length; i++) {
@@ -40,25 +56,37 @@ export function buildRoute(data: CityData, anchors: [string, number][], gateEver
   };
   const ks = anchors.map(anchor);
   const pts: Pt[] = [];
-  for (let i = 0; i < ks.length; i++) {
+  const legs = loop ? ks.length : ks.length - 1;
+  for (let i = 0; i < legs; i++) {
     const leg = shortest(adj, ks[i], ks[(i + 1) % ks.length]).map((k) => nodes.get(k)!);
     pts.push(...(i ? leg.slice(1) : leg));
   }
-  pts.pop(); // il giro si chiude sul primo punto
-  // Porte a passo regolare lungo il giro chiuso.
+  if (loop) pts.pop(); // il giro si chiude sul primo punto
+  // Porte a passo regolare lungo il percorso (chiuso o da punto a punto).
   const gates: Route['gates'] = [];
-  let acc = 0, next = 0, length = 0;
-  for (let i = 0; i < pts.length; i++) {
+  const segCount = loop ? pts.length : pts.length - 1;
+  const off = loop ? 0 : startOffset;
+  let acc = 0, next = off, total = 0;
+  let lastDir: Pt = [1, 0];
+  for (let i = 0; i < segCount; i++) {
     const a = pts[i], b = pts[(i + 1) % pts.length], l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (l > 0) lastDir = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
     while (next <= acc + l && l > 0) {
       const t = (next - acc) / l;
-      gates.push({ p: [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], dir: [(b[0] - a[0]) / l, (b[1] - a[1]) / l] });
+      gates.push({ p: [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], dir: lastDir });
       next += gateEvery;
     }
-    acc += l; length = acc;
+    acc += l; total = acc;
   }
-  if (length - (next - gateEvery) < gateEvery * 0.5) gates.pop(); // l'ultima troppo vicina al traguardo
-  return { pts, gates, length };
+  if (loop) {
+    if (total - (next - gateEvery) < gateEvery * 0.5) gates.pop(); // l'ultima troppo vicina al traguardo
+  } else {
+    // Traguardo esatto alla fine del percorso: sostituisce l'ultima porta se troppo vicina, altrimenti si aggiunge.
+    const finish: Route['gates'][number] = { p: pts[pts.length - 1], dir: lastDir };
+    if (gates.length > 1 && total - (next - gateEvery) < gateEvery * 0.45) gates[gates.length - 1] = finish;
+    else gates.push(finish);
+  }
+  return { pts, gates, length: Math.max(0, total - off), loop, startOffset: off };
 }
 
 // Dijkstra con un heap binario minimo.
