@@ -8,16 +8,28 @@
 // - Collisioni: campi di altezza Jolt statici dove c'è rilievo; sul mare -30 m, così chi esce dalla banchina cade in acqua.
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { vertexColor, mix, smoothstep, positionLocal, cameraPosition, distance, color } from 'three/tsl';
+import { vertexColor, mix, smoothstep, positionLocal, cameraPosition, distance, color, texture, vec2, float } from 'three/tsl';
 import { groundDetail } from './ground';
 import { HAZE } from './sky';
 
 type Meta = { x0: number; z0: number; step: number; nx: number; nz: number; unit: number; sea: number; attribution: string };
+type Maps = { s2: THREE.Texture; wc: THREE.Texture; s2Data?: { w: number; h: number; px: Uint8ClampedArray } };
+const S2_GAIN = 0.56; // porta la riflettanza Sentinel-2 nell'albedo PBR reale sotto il sole intenso di sky.ts
+
 // Foschia del monte sulla distanza vera (anche nel fondale scalato: positionLocal è la posizione non scalata), al posto
 // della nebbia della città, che a 1,8 km lo cancellerebbe: Erice da Trapani si vede bene.
-export function hazeMaterial() {
+// Con `maps` (ticket 16): il terreno usa tinta reale Sentinel-2 e biomi ESA WorldCover direttamente in TSL.
+export function hazeMaterial(maps?: Maps, bounds?: { x0: number; z0: number; sx: number; sz: number }) {
   const m = new THREE.MeshStandardNodeMaterial({ roughness: 1, flatShading: true, fog: false });
-  m.colorNode = mix(groundDetail(vertexColor()), color(HAZE), smoothstep(400, 9000, distance(positionLocal, cameraPosition)).mul(0.6));
+  let base: any = vertexColor(), wcNode: any;
+  if (maps && bounds) {
+    const u = positionLocal.x.sub(bounds.x0).div(bounds.sx);
+    const v = positionLocal.z.sub(bounds.z0).div(bounds.sz); // flipY=false su ImageBitmap: v=0 = nord (riga 0)
+    const uv = vec2(u, v);
+    base = texture(maps.s2, uv).rgb.mul(S2_GAIN);
+    wcNode = texture(maps.wc, uv).rgb;
+  }
+  m.colorNode = mix(groundDetail(base, false, wcNode), color(HAZE), smoothstep(400, 9000, distance(positionLocal, cameraPosition)).mul(0.6));
   return m;
 }
 
@@ -25,18 +37,43 @@ const LIFT = 25, CELL = 32, FINE_NEAR = 900, SKIRT = 15, SEA_FLOOR = -30;
 
 export type Terrain = ReturnType<typeof makeTerrain>;
 
+async function loadTex(url: string, srgb: boolean): Promise<{ tex: THREE.Texture; img: ImageBitmap } | null> {
+  if (typeof createImageBitmap === 'undefined') return null; // Node (verifica-rete.mjs): nessuna grafica
+  const r = await fetch(url);
+  if (!r.ok) return null;
+  const img = await createImageBitmap(await r.blob());
+  const tex = new THREE.Texture(img);
+  tex.flipY = false; // ImageBitmap ignora flipY su WebGL2/WebGPU: teniamo riga 0 = v=0 ovunque
+  tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.needsUpdate = true;
+  return { tex, img };
+}
+
+function samplePixels(img: ImageBitmap, w = 160, h = 110) {
+  if (typeof document === 'undefined') return undefined;
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const ctx = c.getContext('2d');
+  if (!ctx) return undefined;
+  ctx.drawImage(img, 0, 0, w, h);
+  return { w, h, px: ctx.getImageData(0, 0, w, h).data };
+}
+
 export async function loadTerrain() {
-  const [meta, buf] = await Promise.all([
+  const [meta, buf, s2, wc] = await Promise.all([
     fetch('/data/dem.json').then((r) => r.json() as Promise<Meta>),
     fetch('/data/dem.bin').then((r) => r.arrayBuffer()),
+    loadTex('/data/terreno-s2.jpg', true),
+    loadTex('/data/terreno-wc.png', false),
   ]);
-  return makeTerrain(meta, new Int16Array(buf));
+  const maps: Maps | undefined = s2 && wc ? { s2: s2.tex, wc: wc.tex, s2Data: samplePixels(s2.img) } : undefined;
+  return makeTerrain(meta, new Int16Array(buf), maps);
 }
 
 /** Terreno piatto (pagine di prova senza rilievo). */
 export const flatTerrain = () => makeTerrain({ x0: 0, z0: 0, step: 1, nx: 2, nz: 2, unit: 0.1, sea: -32768, attribution: '' }, new Int16Array(4));
 
-export function makeTerrain(m: Meta, raw: Int16Array) {
+export function makeTerrain(m: Meta, raw: Int16Array, maps?: Maps) {
   const { nx, nz, step, x0, z0 } = m;
   const g = new Float32Array(nx * nz), sea = new Uint8Array(nx * nz);
   for (let i = 0; i < g.length; i++) {
@@ -58,9 +95,9 @@ export function makeTerrain(m: Meta, raw: Int16Array) {
   // Mesh: per cella di CELL passi, una versione fitta e una rada; si accende l'una o l'altra secondo la distanza.
   const cells: { fine: THREE.Mesh | null; coarse: THREE.Mesh; c: THREE.Vector3; ci: number; cj: number; group: THREE.Group }[] = [];
   const C_LOW = new THREE.Color('#b0a46e'), C_MACCHIA = new THREE.Color('#6f7a45'), C_ROCK = new THREE.Color('#a79e8a');
-  const material = hazeMaterial();
-  // Colore di un nodo dal rilievo naturale: erba secca in basso, macchia sui versanti, roccia calcarea dove è ripido;
-  // macchie fisse dal punto. colorAt lo interpola, così le scarpate delle strade si fondono col terreno.
+  const bounds = { x0, z0, sx: (nx - 1) * step, sz: (nz - 1) * step };
+  const material = hazeMaterial(maps, bounds);
+  // Colore di un nodo dal rilievo naturale (fallback senza mappe, e base per le scarpate se manca s2Data).
   const at0 = (i: number, j: number) => g0[Math.min(nz - 1, Math.max(0, j)) * nx + Math.min(nx - 1, Math.max(0, i))];
   const nodeColor = (i: number, j: number, c: THREE.Color) => {
     const h = at0(i, j), s = Math.hypot(at0(i + 1, j) - at0(i - 1, j), at0(i, j + 1) - at0(i, j - 1)) / (2 * step);
@@ -68,7 +105,15 @@ export function makeTerrain(m: Meta, raw: Int16Array) {
     return c.copy(C_LOW).lerp(C_MACCHIA, Math.min(1, h / 120) * (0.6 + r * 0.4)).lerp(C_ROCK, THREE.MathUtils.smoothstep(s, 0.45, 0.9));
   };
   const q0 = new THREE.Color(), q1 = new THREE.Color(), q2 = new THREE.Color(), q3 = new THREE.Color();
+  const s2Sample = (x: number, z: number, c: THREE.Color) => {
+    const d = maps!.s2Data!, u = Math.max(0, Math.min(1, (x - x0) / bounds.sx)) * (d.w - 1), v = Math.max(0, Math.min(1, (z - z0) / bounds.sz)) * (d.h - 1);
+    const i = Math.min(d.w - 2, Math.floor(u)), j = Math.min(d.h - 2, Math.floor(v)), tx = u - i, tz = v - j;
+    const pick = (a: number, b: number, o: THREE.Color) => { const p = (b * d.w + a) * 4; return o.setRGB(d.px[p] / 255, d.px[p + 1] / 255, d.px[p + 2] / 255, THREE.SRGBColorSpace); };
+    pick(i, j, q0); pick(i + 1, j, q1); pick(i, j + 1, q2); pick(i + 1, j + 1, q3);
+    return c.copy(q0.lerp(q1, tx)).lerp(q2.lerp(q3, tx), tz).multiplyScalar(S2_GAIN);
+  };
   const colorAt = (x: number, z: number, c: THREE.Color) => {
+    if (maps?.s2Data) return s2Sample(x, z, c);
     const fx = Math.min(nx - 1.001, Math.max(0, (x - x0) / step)), fz = Math.min(nz - 1.001, Math.max(0, (z - z0) / step)), i = Math.floor(fx), j = Math.floor(fz), tx = fx - i, tz = fz - j;
     nodeColor(i, j, q0); nodeColor(i + 1, j, q1); nodeColor(i, j + 1, q2); nodeColor(i + 1, j + 1, q3);
     return c.copy(q0.lerp(q1, tx)).lerp(q2.lerp(q3, tx), tz);
@@ -125,7 +170,7 @@ export function makeTerrain(m: Meta, raw: Int16Array) {
       const parts: THREE.BufferGeometry[] = [];
       for (let cj = 0; cj * CELL + CELL <= nz - 1; cj++) for (let ci = 0; ci * CELL + CELL <= nx - 1; ci++)
         if (hasRelief(ci * CELL, cj * CELL, CELL)) parts.push(cellMesh(ci, cj, 8).geometry);
-      return parts.length ? new THREE.Mesh(mergeGeometries(parts)!, hazeMaterial()) : null;
+      return parts.length ? new THREE.Mesh(mergeGeometries(parts)!, hazeMaterial(maps, bounds)) : null;
     },
     /** Ogni frame: celle fitte vicino alla camera, rade lontano. */
     update(cam: THREE.Vector3) {

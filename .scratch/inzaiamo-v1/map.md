@@ -34,6 +34,7 @@ La spec della **v1 giocabile** di Inzaiamo (takedown stile Burnout in città ita
 - [Materiali CC0](issues/14-materiali-cc0-ktx2.md): grana di asfalto, suolo, roccia e lastre da una texture di dettaglio CC0 (ambientCG) che modula i colori ai vertici; draw call e triangoli invariati, +205 KB, ~2,8 MB di VRAM; niente KTX2 finché le texture sono due. Branch `wayfinder/14-materiali`, da unire dopo il commit della salita.
 - [Luce siciliana](issues/15-luce-siciliana.md): sole di tardo pomeriggio da ovest-sudovest (26°, caldo), cielo velato, una sola foschia, AO cotta nelle facciate; resta Neutral (AgX ingrigisce); LUT e bloom rimandati alla RenderPipeline con i preset. Branch `wayfinder/15-luce` sopra il 14.
 - [Pali e arredo che si rompono](issues/26-pali-distruttibili.md): lampioni fuori dal compound statico, urto rilevato nel passo fisso su griglia 20 m; cadono lungo la direzione d'urto ruotando la matrice dell'istanza, rallentano l'auto dell'8% senza togliere salute e tornano su a fine gara o ripartenza. Determinismo identico al bit tra Chromium/Firefox/WebKit (`REF` `b5f0913a3b229bb9`).
+- [Territorio](issues/16-territorio.md): tinta reale Sentinel-2 (1 maggio 2025, `terreno-s2.jpg` 81 KB) + biomi ESA WorldCover 10 m (`terreno-wc.png` 51 KB) campionati in TSL su terreno e fondale, rocce calcaree stratificate sulle scarpate della SP31 e falesie di Erice, crediti aggiunti; sul monte resta TINITALY (il LiDAR 2 m è < 25 m su 10/11 tessere e serve per il ticket 17). Draw call e triangoli invariati, +1,4 MB VRAM.
 
 ## Not yet specified
 
