@@ -32,6 +32,7 @@ const FACADES_NEW = ['#eadfc8', '#e3d0ae', '#f0e6d2', '#e6cfa6', '#e8c9b4', '#dd
 
 /** pre: public/data/salita.bin (salita.ts); senza, linee della rete e terreno si calcolano da capo, con lo stesso risultato. */
 export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrain: Terrain = flatTerrain(), pre?: Uint8Array) {
+  cullBatches.length = 0;
   // Terreno: Trapani è piatta. La terraferma viene dalla costa OSM, con una banchina di pietra lungo la riva; sotto c'è
   // il mare, senza fondo: chi esce dalla banchina cade in acqua (car.ts lo fa galleggiare e poi lo riporta in strada).
   const polys = data.land ?? [[[-3000, -3000], [3000, -3000], [3000, 3000], [-3000, 3000]]];
@@ -128,7 +129,7 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
     g.computeVertexNormals();
     const m = hazeMaterial();
     m.side = THREE.DoubleSide; // pareti dei cordoli e delle testate
-    scene.add(split(g, m, 1500, false));
+    scene.add(split(g, m, 1500, false, 380));
   }
   // A pezzi da 60k triangoli: una mesh unica da centinaia di migliaia Jolt non riesce a costruirla (e il kit la scarta).
   if (hillSolid.length) {
@@ -141,7 +142,7 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
   // Percorsi di gara sgombri: niente auto in sosta entro 8 m dalla linea (i circuiti di Burnout sono chiusi).
   const race = [ANELLO_FARDELLA, ANELLO_LUNGOMARE, ANELLO_CENTRO].map((a) => buildRoute(data, a).pts);
   const parked = details.parked.filter(([x, z]) => terrain.H(x, z) === 0 && !race.some((pts) => pts.some((a, i) => segDist(x, z, a, pts[(i + 1) % pts.length]) < 8)));
-  scene.add(split(details.geometry, detailMaterial(null, true), 600, false));
+  scene.add(split(details.geometry, detailMaterial(null, true), 600, false, 450));
   world.createStaticMeshQueued({ key: 'marciapiedi', positions: details.solid, indices: Uint32Array.from({ length: details.solid.length / 3 }, (_, i) => i), x: 0, y: 0, z: 0 });
 
   // Arredo: lampioni (distruttibili nel passo fisso, ticket 26) e auto in sosta (corpi statici).
@@ -154,14 +155,12 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
   ])!;
   // sul marciapiede (o dove finisce, nelle curve); mai sull'asfalto (marciapiede che entra in un'altra strada)
   const lamps = details.lamps.filter(([x, z]) => [[0, 0], [0.3, 0], [-0.3, 0], [0, 0.3], [0, -0.3]].every(([dx, dz]) => !drive.all(x + dx, z + dz).length)).map(([x, z, a]) => [x, z, a, level(x, z)]);
-  const lampRefs: { mesh: THREE.InstancedMesh; idx: number }[] = [];
+  const lampRefs: { mesh: THREE.BatchedMesh; idx: number }[] = [];
   scene.add(instances(lampGeo, new THREE.MeshStandardMaterial({ color: '#3d4245', roughness: 0.6, metalness: 0.5 }), lamps, undefined, lampRefs));
   const props = breakableProps(lamps, lampRefs);
   const carGeo = bakeCar().translate(0, 0.6, 0); // la stessa auto del traffico, ruote a terra
   const PARKED = ['#d9d6cf', '#8c9196', '#2c3036', '#6d2a2a', '#2f4a63', '#b9b4a6', '#54606b', '#f0eee8'];
-  const cars = instances(carGeo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.3 }), parked, (i) => PARKED[(i * 37) % PARKED.length]);
-  cars.traverse((o) => (o.castShadow = true));
-  scene.add(cars);
+  scene.add(instances(carGeo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.3 }), parked, (i) => PARKED[(i * 37) % PARKED.length], undefined, true));
   if (parked.length) world.createStaticCompound(
     parked.map(([x, z, a, y]) => ({ x, y: y + 0.75, z, hx: 0.88, hy: 0.7, hz: 2.05, rotation: yq(a) })),
   );
@@ -201,7 +200,7 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
   scene.add(instances(mergeGeometries([tankGeo, legs])!, new THREE.MeshStandardMaterial({ roughness: 0.5 }), tanks, (i) => TANKS[tanks[i][2] % TANKS.length]));
   scene.add(landmarks());
   parts.forEach((g) => g.dispose());
-  scene.add(split(shown, facadeMaterial(), Infinity, true));
+  scene.add(split(shown, facadeMaterial(), Infinity, true, 750));
   addLandmarks(scene); // la sagoma della città resta visibile fino alla foschia
 
   // Collisioni edifici: una sola mesh statica con la stessa geometria che si vede.
@@ -279,21 +278,23 @@ function inPoly([x, z]: Pt, poly: Pt[]) {
   return c;
 }
 
-// Arredo a celle di CELL metri, una InstancedMesh per cella: si disegnano solo le celle vicine (near) e nel campo
-// visivo (frustum culling di three, anche per le ombre). Su tutta Trapani sono migliaia di oggetti.
+// Raggruppamento in BatchedMesh per riquadri (ticket 22): mantiene il frustum culling per cella/istanza (anche nella
+// mappa d'ombra, perObjectFrustumCulled = true) e lo spegnimento per distanza (cullCity), abbattendo le draw call su
+// WebGL2 (multi-draw) e WebGPU (celle più larghe + istanze unite in una chiamata sola).
 const CELL = 250, NEAR = 350;
-const cells: { o: THREE.Object3D; c: THREE.Vector3; near: number }[] = [];
+const cullBatches: { bm: THREE.BatchedMesh; ids: number[]; c: THREE.Vector3; r: number; vis: boolean }[] = [];
 
-// Geometria non indicizzata → una mesh per cella (triangoli assegnati per baricentro). Il frustum culling di three
-// scarta le celle fuori vista (anche dalla mappa d'ombra); cullCity spegne quelle oltre `near` metri.
-function split(geo: THREE.BufferGeometry, mat: THREE.Material, near: number, shadow: boolean) {
+// Geometria non indicizzata → un BatchedMesh a riquadri di `cellSize` metri (triangoli assegnati per baricentro).
+function split(geo: THREE.BufferGeometry, mat: THREE.Material, near: number, shadow: boolean, cellSize = CELL) {
   const P = geo.getAttribute('position').array, names = Object.keys(geo.attributes), byCell = new Map<string, number[]>();
   for (let t = 0; t < P.length / 9; t++) {
     const x = (P[t * 9] + P[t * 9 + 3] + P[t * 9 + 6]) / 3, z = (P[t * 9 + 2] + P[t * 9 + 5] + P[t * 9 + 8]) / 3;
-    const k = `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`;
+    const k = `${Math.floor(x / cellSize)},${Math.floor(z / cellSize)}`;
     (byCell.get(k) ?? byCell.set(k, []).get(k)!).push(t);
   }
-  const group = new THREE.Group();
+  if (!byCell.size) { geo.dispose(); return new THREE.Group(); }
+  const bm = new THREE.BatchedMesh(byCell.size, geo.getAttribute('position').count, 0, mat);
+  bm.castShadow = shadow; bm.receiveShadow = true; bm.frustumCulled = false; bm.sortObjects = false;
   for (const tris of byCell.values()) {
     const g = new THREE.BufferGeometry();
     for (const name of names) {
@@ -302,36 +303,41 @@ function split(geo: THREE.BufferGeometry, mat: THREE.Material, near: number, sha
       g.setAttribute(name, new THREE.BufferAttribute(out, a.itemSize));
     }
     g.computeBoundingSphere();
-    const m = new THREE.Mesh(g, mat);
-    m.castShadow = shadow; m.receiveShadow = true;
-    group.add(m); cells.push({ o: m, c: g.boundingSphere!.center, near });
+    const gid = bm.addGeometry(g), iid = bm.addInstance(gid);
+    if (near < Infinity) cullBatches.push({ bm, ids: [iid], c: g.boundingSphere!.center.clone(), r: near + cellSize * 0.71, vis: true });
+    g.dispose();
   }
   geo.dispose();
-  return group;
+  return bm;
 }
-function instances(geo: THREE.BufferGeometry, mat: THREE.Material, at: number[][], color?: (i: number) => string, out?: { mesh: THREE.InstancedMesh; idx: number }[]) {
-  const group = new THREE.Group(), byCell = new Map<string, number[]>();
-  at.forEach(([x, z], i) => { const k = `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`; byCell.set(k, [...(byCell.get(k) ?? []), i]); });
-  const m = new THREE.Matrix4(), c = new THREE.Color();
-  for (const list of byCell.values()) {
-    const mesh = new THREE.InstancedMesh(geo, mat, list.length);
-    list.forEach((i, j) => {
-      const [x, z, a, y = 0] = at[i];
-      mesh.setMatrixAt(j, m.makeRotationY(a).setPosition(x, y, z));
-      if (color) mesh.setColorAt(j, c.set(color(i)));
-      if (out) out[i] = { mesh, idx: j };
-    });
-    mesh.computeBoundingSphere();
-    mesh.receiveShadow = true;
-    group.add(mesh); cells.push({ o: mesh, c: mesh.boundingSphere!.center, near: NEAR });
+function instances(geo: THREE.BufferGeometry, mat: THREE.Material, at: number[][], color?: (i: number) => string, out?: { mesh: THREE.BatchedMesh; idx: number }[], shadow = false) {
+  if (!at.length) return new THREE.Group();
+  geo.computeBoundingSphere();
+  const bm = new THREE.BatchedMesh(at.length, geo.getAttribute('position').count, geo.index ? geo.index.count : 0, mat);
+  bm.castShadow = shadow; bm.receiveShadow = true; bm.frustumCulled = false; bm.sortObjects = false;
+  const gid = bm.addGeometry(geo), m = new THREE.Matrix4(), c = new THREE.Color();
+  const byCell = new Map<string, { ids: number[]; sx: number; sy: number; sz: number }>();
+  at.forEach(([x, z, a, y = 0], i) => {
+    const iid = bm.addInstance(gid);
+    bm.setMatrixAt(iid, m.makeRotationY(a).setPosition(x, y, z));
+    if (color) bm.setColorAt(iid, c.set(color(i)));
+    if (out) out[i] = { mesh: bm, idx: iid };
+    const k = `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`;
+    let b = byCell.get(k);
+    if (!b) { b = { ids: [], sx: 0, sy: 0, sz: 0 }; byCell.set(k, b); }
+    b.ids.push(iid); b.sx += x; b.sy += y; b.sz += z;
+  });
+  for (const b of byCell.values()) {
+    const n = b.ids.length;
+    cullBatches.push({ bm, ids: b.ids, c: new THREE.Vector3(b.sx / n, b.sy / n, b.sz / n), r: NEAR + CELL * 0.71, vis: true });
   }
-  return group;
+  return bm;
 }
 
 // Arredo distruttibile nel passo fisso (ticket 26): griglia a celle di 20 m per cercare i pali vicini all'auto,
 // caduta deterministica (matrice dell'istanza aggiornata solo sui pali che stanno cadendo) e ripristino a fine gara.
-type Prop = { x: number; y: number; z: number; a: number; mesh: THREE.InstancedMesh; idx: number; state: 0 | 1 | 2; ux: number; uz: number; tilt: number; av: number; slide: number; sv: number };
-function breakableProps(at: number[][], refs: { mesh: THREE.InstancedMesh; idx: number }[]) {
+type Prop = { x: number; y: number; z: number; a: number; mesh: THREE.BatchedMesh; idx: number; state: 0 | 1 | 2; ux: number; uz: number; tilt: number; av: number; slide: number; sv: number };
+function breakableProps(at: number[][], refs: { mesh: THREE.BatchedMesh; idx: number }[]) {
   const G = 20, grid = new Map<number, Prop[]>(), key = (cx: number, cz: number) => (cx + 4096) * 8192 + cz + 4096;
   const props: Prop[] = at.map(([x, z, a, y = 0], i) => {
     const p: Prop = { x, y, z, a, mesh: refs[i].mesh, idx: refs[i].idx, state: 0, ux: 0, uz: 1, tilt: 0, av: 0, slide: 0, sv: 0 };
@@ -339,7 +345,7 @@ function breakableProps(at: number[][], refs: { mesh: THREE.InstancedMesh; idx: 
     (grid.get(k) ?? grid.set(k, []).get(k)!).push(p);
     return p;
   });
-  const active: Prop[] = [], broken: Prop[] = [], dirty = new Set<THREE.InstancedMesh>();
+  const active: Prop[] = [], broken: Prop[] = [];
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), qy = new THREE.Quaternion(), pos = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
   const up = new THREE.Vector3(0, 1, 0), axis = new THREE.Vector3();
   const FLAT = 1.52; // ~87°: il lampione posa a terra senza affondare
@@ -380,9 +386,7 @@ function breakableProps(at: number[][], refs: { mesh: THREE.InstancedMesh; idx: 
         q.setFromAxisAngle(axis.set(p.uz, 0, -p.ux), p.tilt).multiply(qy.setFromAxisAngle(up, p.a));
         pos.set(p.x + p.ux * p.slide, p.y + 0.1 * Math.sin(p.tilt), p.z + p.uz * p.slide);
         p.mesh.setMatrixAt(p.idx, m.compose(pos, q, one));
-        dirty.add(p.mesh);
       }
-      if (dirty.size) { for (const mesh of dirty) mesh.instanceMatrix.needsUpdate = true; dirty.clear(); }
       return hits;
     },
     /** Rimette in piedi tutti i pali abbattuti (fine gara o ripartenza). */
@@ -391,10 +395,8 @@ function breakableProps(at: number[][], refs: { mesh: THREE.InstancedMesh; idx: 
       for (const p of broken) {
         p.state = 0; p.tilt = 0; p.av = 0; p.slide = 0; p.sv = 0;
         p.mesh.setMatrixAt(p.idx, m.makeRotationY(p.a).setPosition(p.x, p.y, p.z));
-        dirty.add(p.mesh);
       }
-      for (const mesh of dirty) mesh.instanceMatrix.needsUpdate = true;
-      dirty.clear(); broken.length = 0; active.length = 0;
+      broken.length = 0; active.length = 0;
     },
     broken: () => broken.length,
     total: () => props.length,
@@ -403,7 +405,12 @@ function breakableProps(at: number[][], refs: { mesh: THREE.InstancedMesh; idx: 
 
 /** Ogni frame: accende solo le celle entro la loro distanza dalla camera. */
 export function cullCity(p: THREE.Vector3) {
-  for (const k of cells) k.o.visible = k.c.distanceTo(p) < k.near + CELL * 0.71;
+  for (const k of cullBatches) {
+    const show = k.c.distanceTo(p) < k.r;
+    if (show === k.vis) continue;
+    k.vis = show;
+    for (const id of k.ids) k.bm.setVisibleAt(id, show);
+  }
 }
 
 // Monumenti del porto: la Torre di Ligny è un modello (landmarks.ts); qui il Castello della Colombaia sul suo isolotto
@@ -443,9 +450,7 @@ function palmTrees(at: Pt[]) {
   });
   const geo = mergeGeometries([trunk, ...fronds])!;
   const r = (i: number) => ((i * 2654435761) >>> 0) / 4294967296;
-  const g = instances(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, flatShading: true }), at.map(([x, z], i) => [x, z, r(i) * 6.28]));
-  g.traverse((o) => (o.castShadow = true));
-  return g;
+  return instances(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, flatShading: true }), at.map(([x, z], i) => [x, z, r(i) * 6.28]), undefined, undefined, true);
 }
 
 function segDist(x: number, z: number, [ax, az]: Pt, [bx, bz]: Pt) {

@@ -33,7 +33,7 @@ export function hazeMaterial(maps?: Maps, bounds?: { x0: number; z0: number; sx:
   return m;
 }
 
-const LIFT = 25, CELL = 32, FINE_NEAR = 900, SKIRT = 15, SEA_FLOOR = -30;
+const LIFT = 25, CELL = 64, FINE_NEAR = 900, FINE_POOL = 20, SKIRT = 15, SEA_FLOOR = -30;
 
 export type Terrain = ReturnType<typeof makeTerrain>;
 
@@ -92,8 +92,16 @@ export function makeTerrain(m: Meta, raw: Int16Array, maps?: Maps) {
   };
   const H = sampler(g), Hn = sampler(g0);
 
-  // Mesh: per cella di CELL passi, una versione fitta e una rada; si accende l'una o l'altra secondo la distanza.
-  const cells: { fine: THREE.Mesh | null; coarse: THREE.Mesh; c: THREE.Vector3; ci: number; cj: number; group: THREE.Group }[] = [];
+  // Mesh: per cella di CELL passi (640 m), una versione rada in un BatchedMesh unico e un pool fisso di celle fitte
+  // (10 m) vicino alla camera in un secondo BatchedMesh: frustum culling per cella (perObjectFrustumCulled), 2 draw call
+  // su WebGL2 multi-draw e ~16-22 su WebGPU (prima erano fino a 88).
+  type Cell = { ci: number; cj: number; c: THREE.Vector3; coarseId: number; fineSlot: number; near: boolean };
+  type FineSlot = { owner: Cell | null; gid: number; iid: number };
+  const cells: Cell[] = [];
+  const slots: FineSlot[] = [];
+  let terrainGroup: THREE.Group | null = null;
+  let coarseBatch: THREE.BatchedMesh | null = null;
+  let fineBatch: THREE.BatchedMesh | null = null;
   const C_LOW = new THREE.Color('#b0a46e'), C_MACCHIA = new THREE.Color('#6f7a45'), C_ROCK = new THREE.Color('#a79e8a');
   const bounds = { x0, z0, sx: (nx - 1) * step, sz: (nz - 1) * step };
   const material = hazeMaterial(maps, bounds);
@@ -119,7 +127,7 @@ export function makeTerrain(m: Meta, raw: Int16Array, maps?: Maps) {
     return c.copy(q0.lerp(q1, tx)).lerp(q2.lerp(q3, tx), tz);
   };
   // low: la mesh rada vicina (oltre FINE_NEAR) sta 1,5 m sotto quella vera, così nelle conche non copre le strade.
-  const cellMesh = (ci: number, cj: number, k: number, low = false) => {
+  const cellGeo = (ci: number, cj: number, k: number, low = false) => {
     const n = CELL / k + 1, pos: number[] = [], col: number[] = [], idx: number[] = [], c = new THREE.Color();
     const y = (i: number, j: number) => (sea[Math.min(nz - 1, j) * nx + Math.min(nx - 1, i)] ? -10 : at(i, j) ? at(i, j) - (low ? 1.5 : 0) : -0.1); // piano: sotto la terraferma piatta
     for (let b = 0; b < n; b++) for (let a = 0; a < n; a++) {
@@ -141,9 +149,7 @@ export function makeTerrain(m: Meta, raw: Int16Array, maps?: Maps) {
     geo.setIndex(idx);
     geo.computeVertexNormals();
     geo.computeBoundingSphere();
-    const mesh = new THREE.Mesh(geo, material);
-    mesh.receiveShadow = true;
-    return mesh;
+    return geo;
   };
   const hasRelief = (i0: number, j0: number, n: number) => {
     for (let j = j0; j <= Math.min(nz - 1, j0 + n); j++) for (let i = i0; i <= Math.min(nx - 1, i0 + n); i++) if (g[j * nx + i] > 0) return true;
@@ -153,15 +159,29 @@ export function makeTerrain(m: Meta, raw: Int16Array, maps?: Maps) {
   return {
     attribution: m.attribution,
     H,
-    /** Mesh del terreno, celle con rilievo. */
+    /** Mesh del terreno, celle con rilievo in BatchedMesh (rade subito, fitte in un pool fisso quando ci si avvicina). */
     build(scene: THREE.Scene) {
       const group = new THREE.Group();
       group.name = 'terreno';
-      for (let cj = 0; cj * CELL < nz - 1; cj++) for (let ci = 0; ci * CELL < nx - 1; ci++) {
-        if (ci * CELL + CELL > nx - 1 || cj * CELL + CELL > nz - 1 || !hasRelief(ci * CELL, cj * CELL, CELL)) continue;
-        const coarse = cellMesh(ci, cj, 4, true); // rada a 40 m; la fitta (10 m) si costruisce quando la camera si avvicina
-        group.add(coarse);
-        cells.push({ fine: null, coarse, c: coarse.geometry.boundingSphere!.center, ci, cj, group });
+      terrainGroup = group;
+      cells.length = 0; slots.length = 0; coarseBatch = null; fineBatch = null;
+      const list: [number, number][] = [];
+      for (let cj = 0; cj * CELL < nz - 1; cj++) for (let ci = 0; ci * CELL < nx - 1; ci++)
+        if (ci * CELL + CELL <= nx - 1 && cj * CELL + CELL <= nz - 1 && hasRelief(ci * CELL, cj * CELL, CELL)) list.push([ci, cj]);
+      if (list.length) {
+        const first = cellGeo(list[0][0], list[0][1], 4, true);
+        const vPer = first.getAttribute('position').count, iPer = first.getIndex()!.count;
+        coarseBatch = new THREE.BatchedMesh(list.length, list.length * vPer, list.length * iPer, material);
+        coarseBatch.receiveShadow = true;
+        coarseBatch.frustumCulled = false; // culling per cella (perObjectFrustumCulled = true)
+        coarseBatch.sortObjects = false;
+        list.forEach(([ci, cj], idx) => {
+          const geo = idx === 0 ? first : cellGeo(ci, cj, 4, true);
+          const gid = coarseBatch!.addGeometry(geo), iid = coarseBatch!.addInstance(gid);
+          cells.push({ ci, cj, c: geo.boundingSphere!.center.clone(), coarseId: iid, fineSlot: -1, near: false });
+          geo.dispose();
+        });
+        group.add(coarseBatch);
       }
       scene.add(group);
     },
@@ -169,16 +189,46 @@ export function makeTerrain(m: Meta, raw: Int16Array, maps?: Maps) {
     backdrop() {
       const parts: THREE.BufferGeometry[] = [];
       for (let cj = 0; cj * CELL + CELL <= nz - 1; cj++) for (let ci = 0; ci * CELL + CELL <= nx - 1; ci++)
-        if (hasRelief(ci * CELL, cj * CELL, CELL)) parts.push(cellMesh(ci, cj, 8).geometry);
+        if (hasRelief(ci * CELL, cj * CELL, CELL)) parts.push(cellGeo(ci, cj, 8));
       return parts.length ? new THREE.Mesh(mergeGeometries(parts)!, hazeMaterial(maps, bounds)) : null;
     },
-    /** Ogni frame: celle fitte vicino alla camera, rade lontano. */
+    /** Ogni frame: celle fitte vicino alla camera (pool BatchedMesh riusabile), rade lontano. */
     update(cam: THREE.Vector3) {
+      if (!coarseBatch) return;
       for (const k of cells) {
-        const near = k.c.distanceTo(cam) < FINE_NEAR;
-        if (near && !k.fine) { k.fine = cellMesh(k.ci, k.cj, 1); k.group.add(k.fine); } // niente ombre portate: la griglia scavata le farebbe a dente di sega sulla strada
-        if (k.fine) k.fine.visible = near;
-        k.coarse.visible = !near;
+        k.near = k.c.distanceTo(cam) < FINE_NEAR;
+        coarseBatch.setVisibleAt(k.coarseId, !k.near);
+        if (!k.near && k.fineSlot >= 0 && fineBatch) fineBatch.setVisibleAt(slots[k.fineSlot].iid, false);
+      }
+      for (const k of cells) {
+        if (!k.near) continue;
+        if (k.fineSlot >= 0) { fineBatch!.setVisibleAt(slots[k.fineSlot].iid, true); continue; }
+        const geo = cellGeo(k.ci, k.cj, 1); // niente ombre portate: la griglia scavata le farebbe a dente di sega sulla strada
+        if (!fineBatch) {
+          const vPer = geo.getAttribute('position').count, iPer = geo.getIndex()!.count;
+          fineBatch = new THREE.BatchedMesh(FINE_POOL, FINE_POOL * vPer, FINE_POOL * iPer, material);
+          fineBatch.receiveShadow = true;
+          fineBatch.frustumCulled = false;
+          fineBatch.sortObjects = false;
+          terrainGroup?.add(fineBatch);
+        }
+        let s = slots.length < FINE_POOL ? -1 : slots.reduce((best, sl, i) => {
+          if (sl.owner?.near) return best;
+          if (best < 0) return i;
+          return (sl.owner ? sl.owner.c.distanceTo(cam) : Infinity) > (slots[best].owner ? slots[best].owner.c.distanceTo(cam) : Infinity) ? i : best;
+        }, -1);
+        if (s < 0) {
+          const gid = fineBatch.addGeometry(geo), iid = fineBatch.addInstance(gid);
+          s = slots.length;
+          slots.push({ owner: k, gid, iid });
+        } else {
+          if (slots[s].owner) slots[s].owner!.fineSlot = -1;
+          fineBatch.setGeometryAt(slots[s].gid, geo);
+          fineBatch.setVisibleAt(slots[s].iid, true);
+          slots[s].owner = k;
+        }
+        k.fineSlot = s;
+        geo.dispose();
       }
     },
     /** Collisioni: campi di altezza statici da 64 celle (640 m) dove c'è rilievo; mare a -30 m. */
