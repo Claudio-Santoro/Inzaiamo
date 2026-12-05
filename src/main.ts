@@ -194,6 +194,7 @@ renderer.setAnimationLoop((now) => {
   chase(car.mesh.position.distanceTo(lastCarPos) > 30 ? 10 : dt); // salto (menu, ripartenza): camera subito dietro
   lastCarPos.copy(car.mesh.position);
   fx.frame(dt, camera, car.mesh, car.wrecked());
+  city.updateLandmarks(dt);
   renderer.render(scene, camera);
   fps += (1 / Math.max(dt, 1e-3) - fps) * 0.05;
   const kmh = Math.round(Math.abs(car.speed()) * 3.6);

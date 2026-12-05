@@ -1,7 +1,7 @@
 # Landmark in Blender
 
 Type: task
-Status: open
+Status: resolved
 
 ## Question
 
@@ -42,3 +42,30 @@ Ricerca: `docs/research/realismo-mondo.md`. Prova: inquadrature prima/dopo dai s
     grigia.
   - Restano: Castello di Venere, Torri del Balio, Duomo di Erice, Porta Trapani, Cattedrale di San Lorenzo, chiese del centro di Trapani, funivia,
     mulini.
+
+## Answer
+
+Implementato (2026-12-05) in `scripts/build-landmarks.py` (Blender 5.2 headless), `src/landmarks.ts`, `src/city.ts` e `src/main.ts`:
+
+- **7 nuovi landmark GLB generati in Blender 5.2 (colori nei vertici, 1 solo attributo colore `COLOR_0`, 1 materiale ciascuno, tutti `≪ 15k` triangoli):**
+  - `src/models/castello-venere.glb` (`2.418` tri, `185 KB` raw): Castello di Venere sulla rupe di Erice (mura bastionate normanne merlate, 4 torrioni angolari, mastio centrale gotico con bifore, corpo palaziale con coppi).
+  - `src/models/torri-balio.glb` (`1.092` tri, `84 KB`): Torri del Balio a Erice (3 torri merlate con cortina/arco centrale).
+  - `src/models/duomo-erice.glb` (`602` tri, `47 KB`): Real Duomo di Erice + Torre Campanaria di Re Federico (`28 m`, marcapiano, bifore su 4 lati, merli ghibellini, pronao porticato e rosone).
+  - `src/models/porta-trapani.glb` (`684` tri, `53 KB`): Porta Trapani a cavallo di Via Vittorio Emanuele (luce libera `10,4 × 6,6 m`, bastioni merlati e mura).
+  - `src/models/cattedrale-trapani.glb` (`542` tri, `44 KB`): Cattedrale di San Lorenzo su Corso Vittorio Emanuele (pronao barocco a 3 archi con 3 portali scuri, campanile e cupola maiolicata giallo/verde).
+  - `src/models/gesuiti-trapani.glb` (`420` tri, `33 KB`): Chiesa del Collegio dei Gesuiti su Corso Vittorio Emanuele (facciata barocca in tufo a 2 ordini, volute, lesene e cupola).
+  - `src/models/funivia-stazione.glb` (`90` tri, `8 KB`): stazioni di valle (Casa Santa) e di monte (piazzale Porta Trapani, `14,7 m` libera dalla carreggiata).
+  - *(Mulini delle saline: 4 sagome con tetto rosso già integrate nell'HLOD delle Saline nel ticket 20.)*
+- **Grana pietra/tufo TSL su tutti i landmark (compresa la Torre di Ligny):** `stoneLandmarkMaterial()` in `src/landmarks.ts` applica grana multi-scala `mx_noise_float(positionWorld)` + `roughnessNode` (`0.76–0.96`) e raffredda la tinta della Torre di Ligny (`#d6d4cc`) eliminando l'effetto plastica uniforme.
+- **Funivia Trapani–Erice animata (`src/landmarks.ts`, fuori dal passo fisso):** `10` piloni a traliccio + `2` funi portanti uniti in `1` mesh (`+1` draw call) e `16` cabine rosse/argento animate in `1` `InstancedMesh` (`+1` draw call) lungo i `2,80 km` da Casa Santa a Porta Trapani.
+- **Collisioni e determinismo invariati:** in `city.ts` gli edifici OSM sostituiti (`isReplacedByLandmark`) restano in `bGeo` (fisica Jolt identica al bit) e vengono solo esclusi dalla grafica.
+- **Misure (`tmp-vista/shot.mjs`, WebGL2):**
+  - `01-fardella`: `323k` tri · `24` call
+  - `02-ligny`: `142k` tri · `16` call
+  - `03-sp31-attacco`: `340k` tri · `27` call
+  - `04-sp31-tornanti`: `390k` tri · `26` call
+  - `05-porta-trapani`: `430k` tri · `27` call
+  - `06-belvedere`: `441k` tri · `26` call
+  - `07-castello-balio`: `434k` tri · `26` call · `08-porta-duomo`: `525k` tri · `31` call · `09-corso-cattedrale`: `246k` tri · `27` call
+  - **Peso JS gzip (`npm run build`):** `+1,71 KB` (`traffic` + `main`); GLB caricati asincroni in parallelo.
+  - **Test (`npm test`):** **5/5 verdi** (`difetti della rete: 2410` invariati).

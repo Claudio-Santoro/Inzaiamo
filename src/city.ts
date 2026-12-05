@@ -9,7 +9,7 @@ import { flatTerrain, hazeMaterial, type Terrain } from './terrain';
 import { bakeCar } from './carModel';
 import { encodeSalita, decodeSalita } from './salita';
 import { detailMaterial } from './ground';
-import { addLandmarks } from './landmarks';
+import { addLandmarks, isReplacedByLandmark } from './landmarks';
 import { buildVegetation, type Vegetation } from './vegetation';
 import { buildGuardrails, buildSignGeometries, createStreetHardwareMaterial, mapToSteelUV, placeItalianSigns, type SignKind } from './signage';
 import { hazeColor } from './sky';
@@ -233,13 +233,14 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
     if (b.pts.length < 3) return;
     const cx = b.pts.reduce((s, p) => s + p[0], 0) / b.pts.length, cz = b.pts.reduce((s, p) => s + p[1], 0) / b.pts.length;
     const ligny = Math.hypot(cx - LIGNY[0], cz - LIGNY[1]) < 30;
+    const replaced = ligny || isReplacedByLandmark(cx, cz);
     if (ligny) b = { ...b, h: 15 }; // si disegna il modello di landmarks.ts; resta la collisione
     // Sul pendio: base sotto il punto più basso del lotto, e il palazzo si allunga verso valle (piano in più a valle).
     const hs = b.pts.map(([x, z]) => terrain.H(x, z)), lo = Math.min(...hs), hi = Math.max(...hs);
     const y0 = hi > 0 ? lo - 0.5 : 0, depth = b.h + (hi > 0 ? hi - lo + 0.5 : 0);
     // Cisterne d'acqua sui tetti delle palazzine: tipiche della Sicilia (una o due, a caso fisso).
     const rr = ((i * 40503) >>> 0) % 100;
-    if (cx > -1000 && cx < ERICE_X && b.h > 9 && rr < 70 && inPoly([cx, cz], b.pts)) {
+    if (cx > -1000 && cx < ERICE_X && b.h > 9 && rr < 70 && !replaced && inPoly([cx, cz], b.pts)) {
       tanks.push([cx, cz, rr, y0 + depth]);
       if (rr < 30 && inPoly([cx + 2.2, cz], b.pts)) tanks.push([cx + 2.2, cz, rr * 2, y0 + depth]);
     }
@@ -253,9 +254,9 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
     const seed = ligny ? -1 : zone + r * 0.99;
     tagBuilding(g, c.set(colHex), depth, seed);
     parts.push(g);
-    if (ligny) hidden.add(g);
+    if (replaced) hidden.add(g);
     // Tetti a falde con tegole nel borgo di Erice (solo grafica: la fisica usa bGeo).
-    if (zone === 2 && !ligny) {
+    if (zone === 2 && !replaced) {
       const roof = pitchedRoof(b.pts, y0 + depth, depth);
       if (roof) { tagBuilding(roof, c.set(colHex), depth, seed); roofParts.push(roof); }
     }
@@ -271,7 +272,7 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
   parts.forEach((g) => g.dispose());
   roofParts.forEach((g) => g.dispose());
   scene.add(split(shown, facadeMaterial(), Infinity, true, 600));
-  addLandmarks(scene); // la sagoma della città resta visibile fino alla foschia
+  const lmk = addLandmarks(scene, level); // la sagoma della città resta visibile fino alla foschia
 
   // Collisioni edifici: una sola mesh statica con la stessa geometria che si vede.
   const v = bGeo.getAttribute('position').array as Float32Array;
@@ -319,7 +320,7 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
   const [x0, z0] = fardella.pts[m], [x1, z1] = fardella.pts[m + 1];
   const treeY = trees.map(([x, z]): [number, number, number] => [x, z, level(x, z)]);
   // debug: tutto quello che serve alla verifica della rete (tests/rete.ts)
-  return { x: x0, z: z0, heading: Math.atan2(-(z1 - z0), x1 - x0), level, salita, stepProps: props.step, resetProps: props.reset, brokenProps: props.broken, setLampGlow: (n: number) => { lampGlow.visible = n > 0.15; glowMat.opacity = Math.min(0.85, n * 0.8); }, debug: { net, parts: details.parts, soft, chains: details.chains, lamps: lamps as [number, number, number, number][], trees: treeY, hillSolid, H: terrain.H, land: polys, data } };
+  return { x: x0, z: z0, heading: Math.atan2(-(z1 - z0), x1 - x0), level, salita, stepProps: props.step, resetProps: props.reset, brokenProps: props.broken, updateLandmarks: lmk.update, setLampGlow: (n: number) => { lampGlow.visible = n > 0.15; glowMat.opacity = Math.min(0.85, n * 0.8); }, debug: { net, parts: details.parts, soft, chains: details.chains, lamps: lamps as [number, number, number, number][], trees: treeY, hillSolid, H: terrain.H, land: polys, data } };
 }
 
 const concat = (...a: ArrayLike<number>[]) => { const out = new Float32Array(a.reduce((s, x) => s + x.length, 0)); let o = 0; for (const x of a) { out.set(x, o); o += x.length; } return out; };
