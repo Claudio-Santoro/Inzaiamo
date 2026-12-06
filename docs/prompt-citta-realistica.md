@@ -47,11 +47,29 @@ Lavora su cinque livelli combinati, tutti compatibili con **WebGPU + WebGL2** e 
 
 ### 5. Esecuzione a milestone indipendenti e verifica ("fatto quando")
 Procedi **una milestone verificabile alla volta**, fermandoti per feedback/conferma tra un blocco e l'altro così il lavoro resta controllabile e pulito:
-0. **Diagnosi & scatti "prima"**: breve diagnosi dei 4 quartieri (Via Fardella, Centro storico + Villa Margherita, Lungomare/Porto, Casa Santa + SP31 + Borgo di Erice) + inquadrature **"prima"** di giorno e in `Sera bagnata` (incluse SP31 / Pineta di Martogna e Porto).
-1. **Milestone 1 — Dati OSM, pavimentazioni, semafori e segnaletica locale**: estrazione OSM estesa (`fetch-osm.mjs`), basolato centro storico / acciottolato Erice / strisce pedonali, semafori e cartelli direzionali locali.
-2. **Milestone 2 — Facciate TSL, negozi con interior mapping e notte**: vetrine per categoria reale, interni finti, persiane/intonaci variati, luci finestre e riflessi su `Sera bagnata`.
-3. **Milestone 3 — Volumetria 3D, micro-arredo, auto parcheggiate, muretti e porto vivo**: tende, insegne, balconi/cornicioni, pensiline/panchine/fioriere, auto in sosta sui bordi larghi, muretti a secco e barche/aliscafi al Porto in `BatchedMesh`.
-4. **Milestone 4 — Vegetazione realistica urbana e montana**: upgrade organico di `src/vegetation.ts` + nuove specie locali (palme, ficus, oleandri, fichi d'India) guidate da OSM + ESA WorldCover (Villa Margherita, Lungomare, SP31, Giardino del Balio).
-5. **Milestone 5 — Landmark extra e illuminazione architetturale**: completamento chiese/palazzi chiave + master Blender in `assets/master/models/` + luci notturne sui monumenti.
+0. [x] **Diagnosi & scatti "prima"**: breve diagnosi dei 4 quartieri (Via Fardella, Centro storico + Villa Margherita, Lungomare/Porto, Casa Santa + SP31 + Borgo di Erice) + inquadrature **"prima"** di giorno e in `Sera bagnata` (incluse SP31 / Pineta di Martogna e Porto).
+1. [x] **Milestone 1 — Dati OSM, pavimentazioni, semafori e segnaletica locale**: estrazione OSM estesa (`fetch-osm.mjs`), basolato centro storico / acciottolato Erice / strisce pedonali, semafori e cartelli direzionali locali.
+2. [x] **Milestone 2 — Facciate TSL, negozi con interior mapping e notte**: vetrine per categoria reale, interni finti, persiane/intonaci variati, luci finestre e riflessi su `Sera bagnata`.
+3. [x] **Milestone 3 — Volumetria 3D, micro-arredo, auto parcheggiate, muretti e porto vivo**: tende, insegne, balconi/cornicioni, pensiline/panchine/fioriere, auto in sosta sui bordi larghi, muretti a secco e barche/aliscafi al Porto in `BatchedMesh`.
+4. [ ] **Milestone 4 — Vegetazione realistica urbana e montana**: upgrade organico di `src/vegetation.ts` + nuove specie locali (palme, ficus, oleandri, fichi d'India) guidate da OSM + ESA WorldCover (Villa Margherita, Lungomare, SP31, Giardino del Balio).
+5. [ ] **Milestone 5 — Landmark extra e illuminazione architetturale**: completamento chiese/palazzi chiave + master Blender in `assets/master/models/` + luci notturne sui monumenti.
 
 Per ogni milestone verifica con scatti **"dopo"** a confronto, misure di triangoli / draw call / peso gzip, `npm run build`, `npm test` e `npm run determinismo`.
+
+---
+
+### 6. Stato avanzamento (handoff — ripartire da Milestone 4)
+- **Completate e committate in `46a12a6`** (`main`): **Milestone 0, 1, 2 e 3**.
+  - **Dati OSM già arricchiti** in `public/data/fardella.json` (`269.0 KB` gzip; `scripts/fetch-osm.mjs --enrich` e `--greens`, altezze LiDAR MASE intatte, `public/data/salita.bin` aggiornato):
+    - `roads[].surf`: `'p'` (259 basolato) / `'c'` (13 acciottolato);
+    - `buildings[]`: `k` (tipo), `s` (categoria POI piano terra: `b/r/f/a/w/o/g`, 295 edifici), `c` (`building:colour`), `rf` (`'p'|'f'`);
+    - `pois` (667), `signals` (16), `stops` (72), `piers` (46), `walls` (540);
+    - **Pronti per Milestone 4**: `greens` (**148 aree verdi OSM**: `46` parchi/giardini `p` inclusi Villa Margherita e Giardino del Balio, `54` prati/aiuole `g`, `27` uliveti/frutteti `o`, `21` boschi `f`) e `treeKinds` (stringa 1 char per ciascuno degli `875` alberi in `trees`: `p` 59 palme, `f` 12 ficus, `o` 51 ulivi/agrumi, `b` 336 latifoglie, `n` 1 pino, `_` 416 generici).
+  - **File già aggiornati**: `src/streets.ts`, `src/ground.ts` (fix `vertexColor().rgb` + `abs(normalWorld.y)` + basolato/acciottolato + riflessi bagnati), `src/terrain.ts`, `src/signage.ts` (atlante `5×5`, semafori emissivi + 5 cartelli direzionali locali), `src/facades.ts` (interior mapping 3D, croci farmacia, persiane aperte/socchiuse/chiuse), `src/urbanProps.ts` (5 `BatchedMesh` solo grafica: tende/insegne/balconi/antenne, micro-arredo, muretti a secco, porto vivo + fari rosso/verde, auto parcheggiate grafiche), `src/city.ts`.
+- **Metriche verificate dopo M3** (WebGL2):
+  - `npm run build` OK (`main-*.js` `21.63 KB` gz), `npm test` **5/5** (`difetti rete: 2307 ≤ 2500`, `salita.bin` aggiornato), `npm run determinismo` **identico al bit** su Chromium/Firefox/WebKit (`0f7bd86d20c3c653`).
+  - Draw call: `24–33` WebGL2 (`01-fardella`: `379k` tri / `26` calls day, `395k` / `27` night; `02-centro`: `216k` / `27`; `04-lungomare`: `259k` / `27`; `05-porto`: `232k` / `24`; `08-erice`: `552k` / `30`).
+- **Harness scatti a confronto (già pronto in `tmp-vista/`)**:
+  - Avviare Vite su `:5173` (`npx vite --port 5173 --strictPort`), poi eseguire `node tmp-vista/citta-shot.mjs tmp-vista/citta-realistica/m4` (opzionale filtro comma-separated come 3° argomento).
+  - Scatti di riferimento già presenti in `tmp-vista/citta-realistica/{prima,m1,m2,m3}/` (9 inquadrature × `day`/`night`, incluse `03-villa-margherita`, `04-lungomare`, `07-sp31-martogna`, `08-erice-borgo`).
+- **Prossimo passo**: partire direttamente dalla **Milestone 4** (upgrade organico di `src/vegetation.ts` + sostituzione alberi icosaedrici e palme base in `src/city.ts`, prati/aiuole da `data.greens` a Villa Margherita e Giardino del Balio, filari di palme e oleandri sul Lungomare, fichi d'India su SP31, normali sferiche + traslucenza + vento TSL; lasciare invariati i collider esistenti dei tronchi OSM in `city.ts` per preservare il determinismo `0f7bd86d20c3c653`).
