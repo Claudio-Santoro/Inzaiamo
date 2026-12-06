@@ -16,9 +16,15 @@ export async function resolve(s, c, next) {
 // i modelli GLB (carModel.ts, landmarks.ts) si scaricano con fetch: in node, dal disco
 const webFetch = globalThis.fetch;
 globalThis.fetch = async (u, o) => { const h = typeof u === 'string' ? u : u.url ?? String(u); if (!h.startsWith('file:')) return webFetch(u, o); const { readFileSync } = await import('node:fs'); return new Response(readFileSync(new URL(h))); };
+globalThis.self ??= globalThis;
 globalThis.ProgressEvent ??= class extends Event { constructor(t, o) { super(t); Object.assign(this, o); } };
-// le texture (ground.ts) si caricano con un <img>: in node basta un elemento finto, la verifica non disegna
-globalThis.document ??= { createElementNS: () => ({ addEventListener() {}, removeEventListener() {}, style: {} }) };
+// le texture (ground.ts, GLTFLoader) si caricano con un <img> o createImageBitmap: in node basta uno stub che risolve subito
+globalThis.createImageBitmap ??= async () => ({ width: 1, height: 1, close() {} });
+const noopCtx = new Proxy({}, { get: () => () => {} });
+globalThis.document ??= {
+  createElementNS: () => ({ addEventListener(ev, fn) { if (ev === 'load') queueMicrotask(fn); }, removeEventListener() {}, style: {} }),
+  createElement: () => ({ width: 0, height: 0, getContext: () => noopCtx }),
+};
 const root = new URL('../', import.meta.url);
 const THREE = await import('three/webgpu');
 const { makeTerrain } = await import('../src/terrain.ts');

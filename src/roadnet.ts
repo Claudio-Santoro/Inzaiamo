@@ -16,7 +16,14 @@ export type P3 = [number, number, number]; // x, z, quota
 type Road = { name: string; w: number; pts: Pt[] };
 type Hfn = (x: number, z: number) => number;
 
-export const SIDE = 2; // marciapiede o banchina (m)
+export const SIDE = 2; // marciapiede o banchina in piano/abitato (m)
+/** Larghezza realistica delle provinciali di montagna (SP31 9 m, SP3 Ericina 8 m) invece degli 11 m generici OSM:
+ *  elimina la sovrapposizione dei rami nei tornanti stretti e mantiene due corsie generose per la guida arcade. */
+export const roadWidth = (r: { name: string; w: number }) =>
+  /Strada Provinciale 3\b/.test(r.name) ? Math.min(r.w, 8)
+  : /Strada (Provinciale|Regionale)/.test(r.name) ? Math.min(r.w, 9)
+  : r.w;
+export const sideWidth = (isBare: boolean) => (isBare ? 1.2 : SIDE);
 export const junctionRadius = (hw: number) => hw + SIDE + 0.5;
 const FADE = 0.12; // pendenza che il raccordo con un incrocio aggiunge al più a quella naturale
 const STEP = 2.5, JOIN = 30, CUT = 1, FILL = 1.5, SLOPE_MAX = 30, FEATHER = 15, REACH = 48;
@@ -52,7 +59,7 @@ function sideBySide(roads: Road[], line: Pt[][], nat: number[][], on: boolean[],
       if (par <= 0) continue;
       const tr = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / l2, t = Math.max(0, Math.min(1, tr)), d = Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dz * t);
       // di fianco, non oltre il capo (una strada che continua l'altra in un nodo non le sta accanto)
-      const beyond = Math.abs(tr - t) * Math.sqrt(l2), touch = ra.w / 2 + roads[rj].w / 2;
+      const beyond = Math.abs(tr - t) * Math.sqrt(l2), touch = roadWidth(ra) / 2 + roadWidth(roads[rj]) / 2;
       const w = (1 - sm((d - touch) / 3)) * par * (1 - sm(beyond / 2)); // carreggiate che si toccano; i tornanti no
       if (w > 0) out.push([rj, j, w, t]);
     }
@@ -82,9 +89,12 @@ function sideBySide(roads: Road[], line: Pt[][], nat: number[][], on: boolean[],
 
 export function roadNet(roads: Road[], Hn: Hfn) {
   const use = new Map<string, { n: number; hw: number }>();
-  for (const r of roads) for (const p of r.pts) {
-    const k = key(p[0], p[1]), u = use.get(k) ?? { n: 0, hw: 0 };
-    u.n++; u.hw = Math.max(u.hw, r.w / 2); use.set(k, u);
+  for (const r of roads) {
+    const rw = roadWidth(r);
+    for (const p of r.pts) {
+      const k = key(p[0], p[1]), u = use.get(k) ?? { n: 0, hw: 0 };
+      u.n++; u.hw = Math.max(u.hw, rw / 2); use.set(k, u);
+    }
   }
   const node = (p: Pt) => use.get(key(p[0], p[1])) ?? { n: 0, hw: 0 };
   const relief = roads.map((r) => touchesRelief(r, Hn));
@@ -92,15 +102,59 @@ export function roadNet(roads: Road[], Hn: Hfn) {
   const line: Pt[][] = [], nat: number[][] = [];
   const densify = (ri: number, smooth: boolean) => {
     const p = resample(roads[ri].pts, STEP), pin = p.map((q, i) => i === 0 || i === p.length - 1 || node(q).n > 1);
-    if (smooth) for (let it = 0; it < 12; it++) for (const lam of [0.5, -0.53]) { // Taubin: liscia senza restringere
-      const nx = p.map((q, i) => (pin[i] ? q[0] : q[0] + lam * ((p[i - 1][0] + p[i + 1][0]) / 2 - q[0])));
-      const nz = p.map((q, i) => (pin[i] ? q[1] : q[1] + lam * ((p[i - 1][1] + p[i + 1][1]) / 2 - q[1])));
-      p.forEach((q, i) => { q[0] = nx[i]; q[1] = nz[i]; });
+    const orig = p.map((q): Pt => [q[0], q[1]]);
+    if (smooth) {
+      // Taubin 24 passi: arrotonda gli spigoli OSM senza restringere le curve né spostare gli incroci (pin).
+      for (let it = 0; it < 24; it++) for (const lam of [0.5, -0.53]) {
+        const nx = p.map((q, i) => (pin[i] ? q[0] : q[0] + lam * ((p[i - 1][0] + p[i + 1][0]) / 2 - q[0])));
+        const nz = p.map((q, i) => (pin[i] ? q[1] : q[1] + lam * ((p[i - 1][1] + p[i + 1][1]) / 2 - q[1])));
+        p.forEach((q, i) => { q[0] = nx[i]; q[1] = nz[i]; });
+      }
+      // Apertura morbida dei tornanti stretti con campana a 5 punti (arco a U, mai punta a V) entro 2 m dalla linea OSM.
+      const rMin = roadWidth(roads[ri]) / 2 + 1.5, maxDrift = 2.0;
+      const ker = [0.15, 0.25, 0.4, 0.25, 0.15];
+      for (let it = 0; it < 12; it++) {
+        const dx = new Float64Array(p.length), dz = new Float64Array(p.length);
+        for (let i = 2; i < p.length - 2; i++) {
+          if (pin[i]) continue;
+          const a = p[i - 2], b = p[i], c = p[i + 2];
+          const v1x = b[0] - a[0], v1z = b[1] - a[1], v2x = c[0] - b[0], v2z = c[1] - b[1];
+          const l1 = Math.hypot(v1x, v1z), l2 = Math.hypot(v2x, v2z);
+          if (l1 < 0.5 || l2 < 0.5) continue;
+          const cos = Math.max(-1, Math.min(1, (v1x * v2x + v1z * v2z) / (l1 * l2)));
+          const ang = Math.acos(cos);
+          if (ang < 0.18) continue;
+          const chord = Math.hypot(c[0] - a[0], c[1] - a[1]);
+          const R = chord / (2 * Math.sin(ang));
+          if (R >= rMin) continue;
+          const ox = b[0] - (a[0] + c[0]) / 2, oz = b[1] - (a[1] + c[1]) / 2, ol = Math.hypot(ox, oz) || 1;
+          const push = Math.min(0.28, (rMin - R) * 0.06);
+          for (let k = -2; k <= 2; k++) {
+            const j = i + k;
+            if (j > 0 && j < p.length - 1 && !pin[j]) {
+              dx[j] += (ox / ol) * push * ker[k + 2];
+              dz[j] += (oz / ol) * push * ker[k + 2];
+            }
+          }
+        }
+        for (let i = 1; i < p.length - 1; i++) {
+          if (pin[i]) continue;
+          let nx = p[i][0] + dx[i], nz = p[i][1] + dz[i];
+          const d0x = nx - orig[i][0], d0z = nz - orig[i][1], d0 = Math.hypot(d0x, d0z);
+          if (d0 > maxDrift) { nx = orig[i][0] + (d0x / d0) * maxDrift; nz = orig[i][1] + (d0z / d0) * maxDrift; }
+          p[i][0] = nx; p[i][1] = nz;
+        }
+        for (const lam of [0.45, -0.47]) {
+          const nx = p.map((q, i) => (pin[i] ? q[0] : q[0] + lam * ((p[i - 1][0] + p[i + 1][0]) / 2 - q[0])));
+          const nz = p.map((q, i) => (pin[i] ? q[1] : q[1] + lam * ((p[i - 1][1] + p[i + 1][1]) / 2 - q[1])));
+          p.forEach((q, i) => { q[0] = nx[i]; q[1] = nz[i]; });
+        }
+      }
     }
     let y = p.map(([x, z]) => Hn(x, z));
-    // media mobile simmetrica (±4 campioni, più stretta verso i capi): ai capi la quota resta quella vera, così due
-    // strade che si incontrano in un nodo vi arrivano alla stessa quota
-    for (let pass = 0; pass < 3; pass++) y = y.map((_, i) => { const h = Math.min(4, i, y.length - 1 - i); let s = 0; for (let k = i - h; k <= i + h; k++) s += y[k]; return s / (2 * h + 1); });
+    // media mobile simmetrica (±5 campioni, 5 passate): elimina i gradini del DEM 10 m sulle pareti ripide
+    // lasciando ai capi la quota vera così due strade che si incontrano arrivano alla stessa quota.
+    for (let pass = 0; pass < 5; pass++) y = y.map((_, i) => { const h = Math.min(5, i, y.length - 1 - i); let s = 0; for (let k = i - h; k <= i + h; k++) s += y[k]; return s / (2 * h + 1); });
     line[ri] = p; nat[ri] = y;
   };
   roads.forEach((r, ri) => { if (relief[ri]) densify(ri, true); else { line[ri] = r.pts; nat[ri] = r.pts.map(() => 0); } });
@@ -219,6 +273,50 @@ export function roadNet(roads: Road[], Hn: Hfn) {
   });
   // di nuovo le strade affiancate, con i profili finiti (gli altipiani degli incroci restano fermi)
   sideBySide(roads, prof.map((q, ri) => q?.p ?? line[ri]), prof.map((q, ri) => q?.yy ?? nat[ri]), hill, prof.map((q) => q?.flat ?? []));
+  // Limitatore di pendenza longitudinale reale + raccordo verticale morbido dopo sideBySide:
+  // elimina i muri al 40-89% ai bordi degli incroci restando aderente al terreno naturale (evita sospesi).
+  const MAX_GRADE = 0.18;
+  for (const q of prof) {
+    if (!q) continue;
+    const { s, yy, flat } = q, n = yy.length;
+    for (let pass = 0; pass < 24; pass++) {
+      let changed = false;
+      for (const dir of [1, -1]) {
+        for (let k = 1; k < n; k++) {
+          const i = dir > 0 ? k : n - 1 - k, j = i - dir;
+          const ds = Math.abs(s[i] - s[j]);
+          if (ds < 1e-4) continue;
+          const lim = MAX_GRADE * ds, diff = yy[i] - yy[j];
+          if (Math.abs(diff) <= lim + 1e-4) continue;
+          const target = Math.sign(diff) * lim;
+          if (!flat[i] && !flat[j]) {
+            const half = (diff - target) * 0.5;
+            yy[i] = Math.max(0, yy[i] - half);
+            yy[j] = Math.max(0, yy[j] + half);
+            changed = true;
+          } else if (!flat[i]) {
+            yy[i] = Math.max(0, yy[j] + target);
+            changed = true;
+          } else if (!flat[j]) {
+            yy[j] = Math.max(0, yy[i] - target);
+            changed = true;
+          }
+        }
+      }
+      if (!changed) break;
+    }
+    // Raccordo verticale dolce (2 passi) sui punti fuori dagli altipiani: elimina i "trampolini" senza scostare dal DEM.
+    for (let pass = 0; pass < 2; pass++) {
+      const next = yy.slice();
+      for (let i = 1; i < n - 1; i++) {
+        if (flat[i]) continue;
+        const d0 = Math.max(0.1, s[i] - s[i - 1]), d1 = Math.max(0.1, s[i + 1] - s[i]);
+        const interp = (yy[i - 1] * d1 + yy[i + 1] * d0) / (d0 + d1);
+        next[i] = Math.max(0, yy[i] * 0.55 + interp * 0.45);
+      }
+      for (let i = 0; i < n; i++) yy[i] = next[i];
+    }
+  }
   const lines: P3[][] = roads.map((r, ri) => {
     const q = prof[ri];
     if (!q) return r.pts.map(([x, z]): P3 => [x, z, 0]);
@@ -240,7 +338,7 @@ export function roadNet(roads: Road[], Hn: Hfn) {
 function chordOk(p: Pt[], y: number[], s: number[], a: number, b: number) {
   const dx = p[b][0] - p[a][0], dz = p[b][1] - p[a][1], l = Math.hypot(dx, dz) || 1;
   for (let k = a + 1; k < b; k++) {
-    if (Math.abs((p[k][0] - p[a][0]) * dz - (p[k][1] - p[a][1]) * dx) / l > 0.1) return false;
+    if (Math.abs((p[k][0] - p[a][0]) * dz - (p[k][1] - p[a][1]) * dx) / l > 0.04) return false;
     if (Math.abs(y[k] - (y[a] + (y[b] - y[a]) * (s[k] - s[a]) / (s[b] - s[a]))) > 0.02) return false;
   }
   return true;
