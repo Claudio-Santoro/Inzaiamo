@@ -45,14 +45,15 @@ export function createRace(Jolt: any, world: any, scene: THREE.Scene, route: Rou
   im.castShadow = true; im.frustumCulled = false; im.visible = false;
   LIVERY.forEach((c, i) => im.setColorAt(i, new THREE.Color(c)));
   scene.add(im);
-  type Rival = { body: any; id: any; s: number; v: number; lane: number; cmd: Pt; free: number; stuck: number; prev: THREE.Vector3 };
-  const rivals: Rival[] = LIVERY.map((_, i) => {
+  type Rival = { body: any; id: any; s: number; v: number; lane: number; cmd: Pt; free: number; stuck: number; prev: THREE.Vector3; hp: number; hitT: number; color: string };
+  const rivals: Rival[] = LIVERY.map((color, i) => {
     const body = world.createDynamicBox({ x: 0, y: -200 - i * 5, z: 0, hx: 0.9, hy: 0.6, hz: 2.1, mass: 1400, friction: 0.6, activate: false });
-    return { body, id: body.GetID(), s: 0, v: 0, lane: 0, cmd: [0, 0], free: 0, stuck: 0, prev: new THREE.Vector3(0, -200, 0) };
+    return { body, id: body.GetID(), s: 0, v: 0, lane: 0, cmd: [0, 0], free: 0, stuck: 0, prev: new THREE.Vector3(0, -200, 0), hp: 100, hitT: 1e9, color };
   });
+  const takedownFx: { x: number; y: number; z: number; vx: number; vz: number; color: string }[] = [];
   const put = (r: Rival, s: number, v: number) => {
     const [[x, z], [fx, fz]] = at(s);
-    r.s = s; r.v = v; r.free = 0; r.stuck = 0;
+    r.s = s; r.v = v; r.free = 0; r.stuck = 0; r.hp = 100; r.hitT = 1e9;
     const y = level(x - fz * r.lane, z + fx * r.lane) + 0.8;
     rp.Set(x - fz * r.lane, y, z + fx * r.lane); q.Set(0, Math.sin(Math.atan2(fx, fz) / 2), 0, Math.cos(Math.atan2(fx, fz) / 2));
     bi.SetPositionAndRotation(r.id, rp, q, Jolt.EActivation_Activate);
@@ -115,12 +116,21 @@ export function createRace(Jolt: any, world: any, scene: THREE.Scene, route: Rou
           continue;
         }
         const v = r.body.GetLinearVelocity();
-        // takedown: il giocatore ha preso un colpo in questo passo (impact, da car.ts), il rivale è a contatto (centro nel
-        // rettangolo dell'auto allargato di 0,5 m) e spinto via da lui. Urti tra rivali o contro i muri non contano.
+        r.hitT++;
+        // Danni e takedown rivale (ticket 05 Q9): salute 0-100; colpo forte diretto o salute a 0 entro 2 s (120 passi) da un contatto col giocatore = takedown!
         const lx = (x - pose.x) * Math.cos(pose.yaw) - (z - pose.z) * Math.sin(pose.yaw), lz = (x - pose.x) * Math.sin(pose.yaw) + (z - pose.z) * Math.cos(pose.yaw);
-        const dvx = v.GetX() - r.cmd[0], dvz = v.GetZ() - r.cmd[1];
-        if (impact > 1.2 && Math.abs(lx) < 2.3 && Math.abs(lz) < 4.7 && Math.hypot(dvx, dvz) > 3 && dvx * (x - pose.x) + dvz * (z - pose.z) > 0) {
+        const dvx = v.GetX() - r.cmd[0], dvz = v.GetZ() - r.cmd[1], dv = Math.hypot(dvx, dvz);
+        const playerHit = impact > 1.2 && Math.abs(lx) < 2.3 && Math.abs(lz) < 4.7 && dv > 2.6 && dvx * (x - pose.x) + dvz * (z - pose.z) > 0;
+        if (playerHit) {
+          r.hitT = 0;
+          r.hp = Math.max(0, r.hp - (dv > 3.2 ? 100 : dv * 24));
+        } else if (r.hitT < 120 && dv > 4.2) {
+          // Spinto contro un muro/ostacolo entro 2 s dal tuo contatto (Q9)
+          r.hp = Math.max(0, r.hp - dv * 14);
+        }
+        if (r.hp === 0 && r.hitT < 120) {
           r.free = 1; takedowns++; flash = 90; boost += TAKEDOWN_BOOST;
+          takedownFx.push({ x, y: p.GetY(), z, vx: v.GetX(), vz: v.GetZ(), color: r.color });
           continue;
         }
         // velocità: passo del pilota, curve in arrivo, elastico sul distacco dal giocatore
@@ -147,9 +157,9 @@ export function createRace(Jolt: any, world: any, scene: THREE.Scene, route: Rou
     /** Ogni frame: rivali interpolati, porte, HUD. */
     frame(hud: { tt: HTMLElement; banner: HTMLElement }, alpha: number) {
       rivals.forEach((r, i) => {
-        const p = r.body.GetPosition(), rot = r.body.GetRotation();
+        const p = r.body.GetPosition(), rot = r.body.GetRotation(), dmg = 1 - r.hp / 100;
         pv.set(r.prev.x + (p.GetX() - r.prev.x) * alpha, r.prev.y + (p.GetY() - r.prev.y) * alpha, r.prev.z + (p.GetZ() - r.prev.z) * alpha);
-        im.setMatrixAt(i, m4.compose(pv, qt.set(rot.GetX(), rot.GetY(), rot.GetZ(), rot.GetW()), one));
+        im.setMatrixAt(i, m4.compose(pv, qt.set(rot.GetX(), rot.GetY(), rot.GetZ(), rot.GetW()), one.set(1 + dmg * 0.05, 1 + dmg * 0.04, 1 - dmg * 0.14)));
       });
       im.instanceMatrix.needsUpdate = true;
       startGate.visible = state === 'free' || (state === 'run' && next === 0);
@@ -175,5 +185,7 @@ export function createRace(Jolt: any, world: any, scene: THREE.Scene, route: Rou
     stop() { if (state === 'run') { im.visible = false; rivals.forEach(park); } state = 'free'; result = null; lost = false; },
     /** Per la minimappa: posizioni dei rivali in gara. */
     rivals: (): Pt[] => (state === 'run' ? rivals.filter((r) => !r.free).map((r) => [r.body.GetPosition().GetX(), r.body.GetPosition().GetZ()]) : []),
+    /** Takedown appena avvenuti (per pezzi staccati, scintille e fumo nero). */
+    popTakedowns: () => takedownFx.splice(0, takedownFx.length),
   };
 }

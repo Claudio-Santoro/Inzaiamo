@@ -110,8 +110,10 @@ function chase(dt: number) {
 }
 
 const saluteEl = document.getElementById('salute')!, hpEl = document.getElementById('hp')!, segs = [...saluteEl.querySelectorAll('i')], crashEl = document.getElementById('crash')!;
+const dmgEls = [0, 1, 2, 3].map((i) => document.getElementById(`dmg-${i}`)!);
 let dentVersion = 0, shownSegs = -1, lastHealth = 100, wasWrecked = false, wasBoosting = false;
-const lastZones = [0, 0, 0, 0], fx = createCrashFx(scene);
+const lastZones = [0, 0, 0, 0, 0], fx = createCrashFx(scene);
+let carPaint = CARS[0].paint;
 let poleHits = 0, wasRunning = false;
 const audio = createAudio();
 const boostEl = document.getElementById('boost-btn')!, bvEl = document.getElementById('bv')!, bring = document.getElementById('bring')!;
@@ -160,24 +162,35 @@ renderer.setAnimationLoop((now) => {
   });
   car.sync(alpha);
   traffic.sync(alpha);
+  if (!paused && !car.wrecked()) fx.recordPose(car.mesh, car.wheels, dt);
   const ev = pickEvent();
   if (ev !== shown) { shown = ev; const r = EVENTS.find((e) => e.ev === ev)!.route; minimap.setRoute(r.pts, r.loop); }
   for (const e of EVENTS) e.ev.frame(e.ev === ev ? ttHud : noHud, alpha);
   const dmg = car.damage();
   if (dmg.version !== dentVersion) {
-    dentVersion = dmg.version; dentCar(car.mesh, dmg.zones);
+    dentVersion = dmg.version;
+    dentCar(car.mesh, dmg.zones);
+    car.updateCracks();
+    dmgEls.forEach((el, i) => {
+      const z = dmg.zones[i] ?? 0;
+      el.classList.toggle('bad', z >= 0.65);
+      el.classList.toggle('mid', z >= 0.25 && z < 0.65);
+    });
     if (car.health() < lastHealth) {
       const k = Math.min(1, (lastHealth - car.health()) / 50);
       audio.crash(k);
       haptic('crash', k);
       const d = dmg.zones.map((v, i) => v - lastZones[i]);
-      fx.hit(d.indexOf(Math.max(...d)), k, car.mesh);
+      fx.hit(d.indexOf(Math.max(...d)), k, car.mesh, carPaint, car.vel());
     }
     dmg.zones.forEach((v, i) => (lastZones[i] = v));
   }
-  if (poleHits) { audio.pole(); haptic('pole'); fx.hit(0, 0.12, car.mesh); poleHits = 0; }
-  if (car.wrecked() && !wasWrecked) { fx.wreck(); haptic('wreck'); }
+  for (const th of traffic.popHits()) fx.burst(th.x, th.y, th.z, th.vx, th.vz, th.color, 1);
+  for (const { ev: e } of EVENTS) if ('popTakedowns' in e) for (const td of e.popTakedowns()) fx.burst(td.x, td.y, td.z, td.vx, td.vz, td.color, 3);
+  if (poleHits) { audio.pole(); haptic('pole'); fx.hit(0, 0.12, car.mesh, carPaint, car.vel()); poleHits = 0; }
+  if (car.wrecked() && !wasWrecked) { fx.wreck(car.mesh, carPaint, car.vel()); haptic('wreck'); }
   wasWrecked = car.wrecked();
+  if (!paused) fx.applyReplay(dt, car.mesh, car.wheels, car.wrecked());
   if (car.boosting() && !wasBoosting) haptic('boost');
   wasBoosting = car.boosting();
   lastHealth = car.health();
@@ -187,8 +200,9 @@ renderer.setAnimationLoop((now) => {
   bvEl.textContent = b >= 100 || car.fullBoost() ? `BOOST ${t.boostMax}` : 'BOOST';
   const inp = readInput();
   audio.update(car.speed(), inp.gas, car.slip(), car.boosting(), sky.wet());
+  audio.lowHealth(!paused && !car.wrecked() && car.health() > 0 && car.health() <= 20, dt);
   car.updateLights(inp.brake, sky.night());
-  if (!paused) fx.drive(dt, car.mesh, car.speed(), car.slip(), inp.handbrake, inp.brake, car.boosting(), car.grounded(), level);
+  if (!paused) fx.drive(dt, car.mesh, car.speed(), car.slip(), inp.handbrake, inp.brake, car.boosting(), car.grounded(), level, car.health());
   const on = Math.ceil(car.health() / 10);
   if (on !== shownSegs) {
     shownSegs = on;
@@ -199,7 +213,7 @@ renderer.setAnimationLoop((now) => {
   crashEl.classList.toggle('on', car.wrecked());
   chase(car.mesh.position.distanceTo(lastCarPos) > 30 ? 10 : dt); // salto (menu, ripartenza): camera subito dietro
   lastCarPos.copy(car.mesh.position);
-  fx.frame(dt, camera, car.mesh, car.wrecked());
+  fx.frame(dt, camera, car.mesh, car.wrecked(), level);
   city.updateLandmarks(dt);
   renderer.render(scene, camera);
   fps += (1 / Math.max(dt, 1e-3) - fps) * 0.05;
@@ -252,11 +266,17 @@ for (const c of CARS) {
 async function selectCar(id: CarId) {
   carId = id;
   storage.set(CAR_KEY, id);
+  const spec = CARS.find((c) => c.id === id) ?? CARS[0];
+  carPaint = spec.paint;
+  car.setArmor(spec.armor);
   audio.setCar(id);
   for (const b of carsEl.querySelectorAll<HTMLButtonElement>('[data-car]')) b.setAttribute('aria-pressed', String(b.dataset.car === id));
   const model = await loadCarModel(id);
   if (carId === id) car.setModel(model);
 }
+const initSpec = CARS.find((c) => c.id === carId) ?? CARS[0];
+carPaint = initSpec.paint;
+car.setArmor(initSpec.armor);
 audio.setCar(carId);
 if (carId !== 'fuat') selectCar(carId);
 carsEl.addEventListener('click', (e) => {

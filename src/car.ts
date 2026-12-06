@@ -5,7 +5,7 @@ import { uv, uniform, float, abs, exp, clamp, smoothstep, length } from 'three/t
 import { WheeledVehicle } from './physics/jolt-vehicle.js';
 import type { Input } from './input';
 import { SEA_Y } from './city';
-import { buildCarMesh, buildFuatWheel, dentCar } from './carModel';
+import { buildCarMesh, buildCrackOverlay, buildFuatWheel, dentCar } from './carModel';
 
 // Auto: 1200 kg, 4WD (con le gomme di Jolt la sola trazione posteriore pattina), ~62 m/s di punta.
 // Velocità massima = maxRPM·2π/60 / (gearRatio·3.42) · wheelRadius. 0-100 in 3,6 s.
@@ -50,8 +50,9 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
   const HIT = 2, PER_MS = 3.5, K = 0.8, FREE = 2.8, TAKEN = 6, PUSHED = 8, PUSH_WINDOW = 90, WRECK = 150;
   let nearCar: (x: number, z: number) => number = () => 0; // chi c'è addosso: 0 niente, 1 traffico, 2 rivale (lo dice main)
   let rivalT = 1e9; // passi dall'ultimo contatto con un rivale
+  let armor = 1.0; // fattore danno subito (ticket 05 Q7: auto pesante perde meno, leggera di più; Fuat = 1.0)
   let health = 100, wreck = 0, lvx = 0, lvz = 0, placeAt: { x: number; z: number; yaw: number } | null = null;
-  const zones = [0, 0, 0, 0]; // ammaccature 0-1: muso, coda, fianco destro (+x), fianco sinistro
+  const zones = [0, 0, 0, 0, 0]; // ammaccature 0-1: muso, coda, fianco destro (+x), fianco sinistro, tetto
   let dented = 0;
   // Boost alla Burnout: si carica derapando (scivolata laterale > 4 m/s sopra 36 km/h), si usa tenendo premuto:
   // spinta di 10 m/s² in avanti fino al 118% della velocità massima, consuma 30 punti al secondo.
@@ -119,7 +120,8 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
   const lights = new THREE.Group();
   lights.add(tailL, tailR, headBeam, headL, headR);
   lights.traverse((o) => (o.userData.noDent = true));
-  mesh.add(bodySlot, lights);
+  const cracks = buildCrackOverlay();
+  mesh.add(bodySlot, lights, cracks.mesh);
 
   const applyModel = (model: { body: THREE.Group; wheel: (right: boolean) => THREE.Group }) => {
     bodySlot.clear();
@@ -167,9 +169,22 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
         const near = nearCar(cp.GetX(), cp.GetZ()); // 0 niente, 1 traffico, 2 rivale
         if (near === 2) rivalT = 0;
         const takenDown = (near === 2 && zone !== 0 && dv > TAKEN) || (!near && rivalT < PUSH_WINDOW && dv > PUSHED);
-        const dmg = takenDown ? health : K * Math.max(0, dv - FREE) * (near && zone === 0 ? 1.5 : 1);
-        zones[zone] = Math.min(1, zones[zone] + dent / 60); dented++;
-        if (!wreck) { lastDmg = Math.min(health, dmg); health = Math.max(0, health - dmg); if (health === 0) wreck = 1; }
+        // Q7: chi è colpito di lato/dietro perde di più di chi colpisce col muso; auto pesante (Masuki) perde meno.
+        const sideK = zone === 0 ? 1 : 1.3;
+        const dmg = takenDown ? health : K * Math.max(0, dv - FREE) * (near && zone === 0 ? 1.5 : sideK) * armor;
+        zones[zone] = Math.min(1, zones[zone] + dent / 60);
+        if (dv > 14) zones[4] = Math.min(1, zones[4] + (dv - 14) / 35); // urto violento schiaccia anche il tetto
+        dented++;
+        if (!wreck) {
+          lastDmg = Math.min(health, dmg);
+          health = Math.max(0, health - dmg);
+          if (health === 0) {
+            wreck = 1;
+            // Q6: salute zero = ammaccature al massimo sulla zona colpita e danno pesante diffuso.
+            zones[zone] = 1;
+            for (let k = 0; k < 5; k++) zones[k] = Math.max(zones[k], k === zone ? 1 : 0.48);
+          }
+        }
       }
       rivalT++;
       if (wreck) input = { ...input, gas: 0, brake: 0.15, steer: 0, handbrake: false }; // distrutta: scivola e si ferma
@@ -255,8 +270,14 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
       headL.visible = headR.visible = night > 0.05;
       headBeam.visible = beamAlpha.value > 0.01;
     },
-    /** Ammaccature per zona (muso, coda, destra, sinistra) e un contatore che cambia a ogni nuovo danno. */
+    /** Ammaccature per zona (muso, coda, destra, sinistra, tetto) e contatore versione. */
     damage: () => ({ zones, version: dented }),
+    /** Aggiorna opacità crepe parabrezza in base al danno su muso/tetto. */
+    updateCracks() { cracks.setAmount(Math.max(zones[0], zones[4], 1 - health / 100)); },
+    /** Fattore danno subito per modello d'auto (Fuat 1.0, Porcedes 1.12, Masuki 0.80). */
+    setArmor(k: number) { armor = k; },
+    /** Ruote visive (per il replay rallentatore dello schianto, ticket 05). */
+    wheels,
     /** Sostituisce il modello visivo di scocca e 4 ruote (selettore auto nel menu, fisica invariata). */
     setModel: applyModel,
     /** Ogni frame: posa interpolata tra gli ultimi due passi (alpha da world.step). */

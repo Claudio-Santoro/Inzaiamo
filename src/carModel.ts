@@ -9,10 +9,10 @@ import porcedesUrl from './models/porcedes.glb?url';
 import masukiUrl from './models/masuki.glb?url';
 
 export type CarId = 'fuat' | 'porcedes' | 'masuki';
-export const CARS: { id: CarId; name: string }[] = [
-  { id: 'fuat', name: 'Fuat' },
-  { id: 'porcedes', name: 'Porcedes' },
-  { id: 'masuki', name: 'Masuki' },
+export const CARS: { id: CarId; name: string; armor: number; paint: string }[] = [
+  { id: 'fuat', name: 'Fuat', armor: 1.0, paint: '#4ab89a' },
+  { id: 'porcedes', name: 'Porcedes', armor: 1.12, paint: '#d43630' },
+  { id: 'masuki', name: 'Masuki', armor: 0.80, paint: '#54734d' },
 ];
 
 const W = 1.84; // larghezza della scocca
@@ -50,6 +50,7 @@ function cloneBody(src: THREE.Group) {
   const mesh = src.clone(true);
   mesh.traverse((o) => {
     if (!(o instanceof THREE.Mesh) || o.userData.noDent) return;
+    if (/wheelwell/i.test(o.name)) { o.userData.noDent = true; return; }
     o.geometry = o.geometry.clone(); // dentCar sposta i vertici: ogni auto i suoi
     o.material = (o.material as THREE.MeshStandardMaterial).clone();
     o.castShadow = true;
@@ -131,18 +132,20 @@ export function buildWheel(radius: number, width: number, sides = 20) {
   return g;
 }
 
-// Ammaccature procedurali (al posto dei morph target di Blender del ticket 05): ogni zona spinge verso l'interno i
-// vertici vicini al suo punto d'urto, con una grinza che dipende dalla posizione (stessa su vertici coincidenti).
+// Ammaccature procedurali (ticket 05): 5 zone (muso, coda, fianco dx, fianco sx, tetto) che spingono verso l'interno i
+// vertici vicini al punto d'urto, con una grinza deterministica basata sulla posizione originale.
 const ZONES: { at: THREE.Vector3; dir: THREE.Vector3; r: number }[] = [
   { at: new THREE.Vector3(0, 0, 2.2), dir: new THREE.Vector3(0, -0.15, -1), r: 1.7 }, // muso
   { at: new THREE.Vector3(0, 0.1, -2.2), dir: new THREE.Vector3(0, -0.1, 1), r: 1.6 }, // coda
   { at: new THREE.Vector3(1, 0.1, 0), dir: new THREE.Vector3(-1, 0, 0), r: 1.5 }, // fianco destro
   { at: new THREE.Vector3(-1, 0.1, 0), dir: new THREE.Vector3(1, 0, 0), r: 1.5 }, // fianco sinistro
+  { at: new THREE.Vector3(0, 0.95, -0.1), dir: new THREE.Vector3(0, -1, 0), r: 1.35 }, // tetto
 ];
 const DEPTH = 0.5; // m di rientro a danno pieno
 
 export function dentCar(mesh: THREE.Object3D, zones: number[]) {
   const v = new THREE.Vector3();
+  const znCount = Math.min(ZONES.length, zones.length);
   mesh.traverse((o) => {
     if (!(o instanceof THREE.Mesh) || o.userData.noDent) return;
     const pos = o.geometry.getAttribute('position') as THREE.BufferAttribute;
@@ -150,7 +153,7 @@ export function dentCar(mesh: THREE.Object3D, zones: number[]) {
     for (let i = 0; i < pos.count; i++) {
       const x = orig[i * 3], y = orig[i * 3 + 1], z = orig[i * 3 + 2];
       let ox = 0, oy = 0, oz = 0;
-      for (let k = 0; k < 4; k++) {
+      for (let k = 0; k < znCount; k++) {
         if (!zones[k]) continue;
         const zn = ZONES[k], w = 1 - v.set(x, y, z).distanceTo(zn.at) / zn.r;
         if (w <= 0) continue;
@@ -162,6 +165,62 @@ export function dentCar(mesh: THREE.Object3D, zones: number[]) {
     pos.needsUpdate = true;
     o.geometry.computeVertexNormals();
   });
+}
+
+/** Texture procedurale ragnatela di crepe per parabrezza (ticket 05, 0 KB di asset esterni). */
+export function buildCrackOverlay() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const g = c.getContext('2d')!;
+  g.clearRect(0, 0, 256, 256);
+  const drawWeb = (cx: number, cy: number, rad: number, rays: number) => {
+    g.strokeStyle = 'rgba(235, 244, 255, 0.92)';
+    g.lineCap = 'round';
+    for (let i = 0; i < rays; i++) {
+      const a = (i / rays) * Math.PI * 2 + Math.sin(i * 3.7) * 0.16;
+      g.lineWidth = i % 3 === 0 ? 2.2 : 1.2;
+      g.beginPath();
+      g.moveTo(cx, cy);
+      let px = cx, py = cy;
+      for (let s = 1; s <= 4; s++) {
+        const rr = (rad * s) / 4;
+        const jitter = Math.sin(i * 5.3 + s * 2.9) * 0.12;
+        px = cx + Math.cos(a + jitter) * rr;
+        py = cy + Math.sin(a + jitter) * rr;
+        g.lineTo(px, py);
+      }
+      g.stroke();
+    }
+    for (const ring of [0.22, 0.48, 0.76]) {
+      g.lineWidth = 1.1;
+      g.beginPath();
+      for (let i = 0; i <= rays; i++) {
+        const a = (i / rays) * Math.PI * 2 + Math.sin(i * 3.7) * 0.16;
+        const rr = rad * ring * (0.9 + 0.18 * Math.cos(i * 2.3));
+        const px = cx + Math.cos(a) * rr, py = cy + Math.sin(a) * rr;
+        if (i === 0) g.moveTo(px, py); else g.lineTo(px, py);
+      }
+      g.stroke();
+    }
+  };
+  drawWeb(96, 132, 86, 11);
+  drawWeb(176, 108, 62, 8);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 });
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1.36, 0.62), mat);
+  mesh.position.set(0, 0.48, 0.62);
+  mesh.rotation.x = -0.92;
+  mesh.userData.noDent = true;
+  mesh.visible = false;
+  return {
+    mesh,
+    setAmount(k: number) {
+      const a = Math.max(0, Math.min(1, (k - 0.35) / 0.65));
+      mat.opacity = a * 0.82;
+      mesh.visible = a > 0.02;
+    },
+  };
 }
 
 /** Auto intera (scocca + ruote ferme) cotta in una geometria con colori ai vertici: per il traffico in InstancedMesh,

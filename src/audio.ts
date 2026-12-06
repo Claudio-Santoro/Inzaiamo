@@ -63,7 +63,7 @@ export function createAudio() {
   let wetSprayF: BiquadFilterNode, wetSprayGain: GainNode;
   let windFilter: BiquadFilterNode, windGain: GainNode;
   let noise: AudioBuffer;
-  let lastGear = 1, lastGas = 0, shiftDip = 0, burbleCd = 0;
+  let lastGear = 1, lastGas = 0, shiftDip = 0, burbleCd = 0, lowTimer = 0;
 
   const applyProfile = () => {
     if (!ctx) return;
@@ -280,6 +280,24 @@ export function createAudio() {
           g.gain.exponentialRampToValueAtTime(0.001, t + 0.045 + Math.random() * 0.04);
           s.connect(hp).connect(g).connect(master); s.start(t); s.stop(t + 0.1);
         }
+      }
+    },
+    /** Avviso acustico pulsante a salute bassa (ticket 05 Q11, sincronizzato col lampeggio della barra). */
+    lowHealth(active: boolean, dt: number) {
+      if (!active || !ctx || muted) { lowTimer = 0; return; }
+      lowTimer -= dt;
+      if (lowTimer > 0) return;
+      lowTimer = 0.95;
+      const now = ctx.currentTime;
+      for (const [delay, freq] of [[0, 860], [0.13, 640]]) {
+        const o = ctx.createOscillator(), g = ctx.createGain();
+        o.type = 'sine';
+        o.frequency.setValueAtTime(freq, now + delay);
+        g.gain.setValueAtTime(0.0001, now + delay);
+        g.gain.linearRampToValueAtTime(0.07, now + delay + 0.012);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + delay + 0.095);
+        o.connect(g).connect(master);
+        o.start(now + delay); o.stop(now + delay + 0.11);
       }
     },
     /** Lampione abbattuto: schiocco metallico tubolare a due parziali, netto e distinto dallo schianto. */

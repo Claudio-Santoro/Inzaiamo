@@ -25,8 +25,9 @@ export function createTraffic(Jolt: any, world: any, scene: THREE.Scene, data: C
   const rnd = () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 
   const bi = world.bodyInterface, v3 = new Jolt.Vec3(0, 0, 0), q = new Jolt.Quat(0, 0, 0, 1), rp = new Jolt.RVec3(0, 0, 0);
-  type Car = { body: any; id: any; from: string; to: string; w: number; one: boolean; speed: number; free: number; nm: number; still: number; mark: Pt; cmd: Pt; prev: THREE.Vector3 };
+  type Car = { body: any; id: any; from: string; to: string; w: number; one: boolean; speed: number; free: number; nm: number; still: number; mark: Pt; cmd: Pt; prev: THREE.Vector3; dent: number; color: string };
   const cars: Car[] = [];
+  const hits: { x: number; y: number; z: number; vx: number; vz: number; color: string }[] = [];
 
   const place = (c: Car, near: Pt, yaw = 0, min = 150) => {
     // un nodo dei viali tra min (40 alla partenza, 150 poi: non spunta sotto gli occhi) e NEAR metri, davanti al giocatore nei primi 60 tentativi (poi ovunque, poi uno qualsiasi)
@@ -37,7 +38,7 @@ export function createTraffic(Jolt: any, world: any, scene: THREE.Scene, data: C
       if (d > min && d < NEAR && (front || i >= 60) && cars.every((o) => o === c || o.body.GetPosition().GetY() < -50 || Math.hypot(o.body.GetPosition().GetX() - x, o.body.GetPosition().GetZ() - z) > 25)) { k = n; break; }
     }
     const nb = adj.get(k)!, e = nb[Math.floor(rnd() * nb.length)];
-    c.from = k; c.to = e.k; c.w = e.w; c.one = e.one; c.speed = SPEED[0] + rnd() * (SPEED[1] - SPEED[0]); c.free = 0; c.still = 0;
+    c.from = k; c.to = e.k; c.w = e.w; c.one = e.one; c.speed = SPEED[0] + rnd() * (SPEED[1] - SPEED[0]); c.free = 0; c.still = 0; c.dent = 0;
     const [x, z] = lane(c, 0);
     c.mark = [x, z];
     const [fx, fz] = dir(c);
@@ -61,12 +62,12 @@ export function createTraffic(Jolt: any, world: any, scene: THREE.Scene, data: C
   // Tutte le auto in una InstancedMesh (una chiamata di disegno, più una per l'ombra).
   const im = new THREE.InstancedMesh(bakeCar(), new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.35, roughness: 0.4 }), COUNT);
   im.castShadow = true; im.frustumCulled = false;
-  const col = new THREE.Color(), m4 = new THREE.Matrix4(), qt = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), at = new THREE.Vector3();
+  const col = new THREE.Color(), m4 = new THREE.Matrix4(), qt = new THREE.Quaternion(), sc = new THREE.Vector3(1, 1, 1), at = new THREE.Vector3();
   for (let i = 0; i < COUNT; i++) im.setColorAt(i, col.set(COLORS[i % COLORS.length]));
   scene.add(im);
   for (let i = 0; i < COUNT; i++) {
     const body = world.createDynamicBox({ x: 0, y: -100, z: 0, hx: 0.9, hy: 0.6, hz: 2.1, mass: 1300, friction: 0.6, activate: true });
-    cars.push({ body, id: body.GetID(), from: '', to: '', w: 9, one: false, speed: 12, free: 0, nm: 0, still: 0, mark: [0, 0], cmd: [0, 0], prev: new THREE.Vector3() });
+    cars.push({ body, id: body.GetID(), from: '', to: '', w: 9, one: false, speed: 12, free: 0, nm: 0, still: 0, mark: [0, 0], cmd: [0, 0], prev: new THREE.Vector3(), dent: 0, color: COLORS[i % COLORS.length] });
   }
   let started = false;
 
@@ -89,8 +90,12 @@ export function createTraffic(Jolt: any, world: any, scene: THREE.Scene, data: C
           if (Math.hypot(x - c.mark[0], z - c.mark[1]) < 4 && dPlayer > 60) { place(c, me, player.yaw); continue; }
           c.still = 0; c.mark = [x, z];
         }
-        // urtata dal giocatore: ora decide la fisica. Lontano da lui (spigoli agli incroci, civili tra loro) resta sul binario.
-        if (dPlayer < 20 && Math.hypot(v.GetX() - c.cmd[0], v.GetZ() - c.cmd[1]) > 2.5) { c.free = 1; continue; }
+        // urtata dal giocatore: ora decide la fisica e il muso/coda si ammacca (ticket 05 Q12, senza salute).
+        if (dPlayer < 20 && Math.hypot(v.GetX() - c.cmd[0], v.GetZ() - c.cmd[1]) > 2.5) {
+          c.free = 1; c.dent = Math.min(1, c.dent + 0.75);
+          hits.push({ x, y: p.GetY(), z, vx: v.GetX(), vz: v.GetZ(), color: c.color });
+          continue;
+        }
         // quasi-incidente: il giocatore passa a meno di 3 m dal centro, veloce, senza urto
         if (dPlayer < 3.2 && Math.abs(playerSpeed) > 18 && !c.nm) { nearMiss++; c.nm = 90; }
         // avanza: a fine tratto sceglie il prossimo (niente inversioni a U se c'è altro)
@@ -122,12 +127,15 @@ export function createTraffic(Jolt: any, world: any, scene: THREE.Scene, data: C
     },
     /** Posizioni [x, z] delle auto (minimappa, test). */
     positions: () => cars.map((c) => [c.body.GetPosition().GetX(), c.body.GetPosition().GetZ()] as Pt),
-    /** Ogni frame: pose interpolate tra il passo precedente e l'attuale. */
+    /** Urti appena avvenuti col traffico (per scintille e pezzi staccati, solo grafica). */
+    popHits: () => hits.splice(0, hits.length),
+    /** Ogni frame: pose interpolate tra il passo precedente e l'attuale (con ammaccatura longitudinale Q12). */
     sync(alpha: number) {
       cars.forEach((c, i) => {
         const p = c.body.GetPosition(), r = c.body.GetRotation();
         at.set(c.prev.x + (p.GetX() - c.prev.x) * alpha, c.prev.y + (p.GetY() - c.prev.y) * alpha, c.prev.z + (p.GetZ() - c.prev.z) * alpha);
-        im.setMatrixAt(i, m4.compose(at, qt.set(r.GetX(), r.GetY(), r.GetZ(), r.GetW()), one));
+        sc.set(1 + c.dent * 0.04, 1 + c.dent * 0.03, 1 - c.dent * 0.14);
+        im.setMatrixAt(i, m4.compose(at, qt.set(r.GetX(), r.GetY(), r.GetZ(), r.GetW()), sc));
       });
       im.instanceMatrix.needsUpdate = true;
     },
