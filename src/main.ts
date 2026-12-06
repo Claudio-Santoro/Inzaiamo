@@ -103,7 +103,6 @@ function chase(dt: number) {
   camera.fov = THREE.MathUtils.lerp(camera.fov, 62 + Math.min(Math.abs(car.speed()), 60) * 0.35 + boostFov, 1 - Math.exp(-dt * 4));
   camera.updateProjectionMatrix();
   sky.follow(camera.position);
-  cullCity(camera.position, quality.cullScale);
   terrain.update(camera.position);
   backdrop.update(camera.position);
   minimap.update(car.mesh.position, fwd, car.speed(), shown.target(), 'rivals' in shown ? shown.rivals() : []);
@@ -139,6 +138,7 @@ function streetAt(x: number, z: number) {
 car.sync(1);
 camera.position.copy(car.mesh.position);
 chase(10);
+cullCity(camera.position, quality.cullScale, camera);
 await renderer.compileAsync(scene, camera);
 renderer.setAnimationLoop((now) => {
   const dt = Math.min((now - last) / 1000, 0.25);
@@ -220,6 +220,7 @@ renderer.setAnimationLoop((now) => {
   lastCarPos.copy(car.mesh.position);
   fx.frame(dt, camera, car.mesh, car.wrecked(), level);
   city.updateLandmarks(dt);
+  cullCity(camera.position, quality.cullScale, camera); // dopo scossa e orbita dello schianto: la camera vera
   renderer.render(scene, camera);
   fps += (1 / Math.max(dt, 1e-3) - fps) * 0.05;
   const kmh = Math.round(Math.abs(car.speed()) * 3.6);
@@ -338,7 +339,7 @@ qualityBtn.addEventListener('click', () => {
   qualityChoice = nextQualityChoice(qualityChoice);
   saveQualityChoice(qualityChoice);
   quality = applyQuality(resolveQuality(qualityChoice, renderer), { renderer, sky, scene, camera });
-  cullCity(camera.position, quality.cullScale);
+  cullCity(camera.position, quality.cullScale, camera);
   showQuality();
   haptic('ui');
 });

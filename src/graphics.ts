@@ -29,6 +29,34 @@ export const PRESETS: Record<QualityLevel, QualityConfig> = {
 
 const KEY = 'inzaiamo.quality';
 
+/** Cella di culling di un BatchedMesh (city.ts cullCity): istanze `ids`, accese se il centro `c` è entro `r` dalla
+ *  camera (r scalato da cullScale). Nei batch senza ombre (perObjectFrustumCulled = false) anche se la sfera (fc, br)
+ *  tocca il campo visivo: three allora non rifà il culling di ogni istanza a ogni frame. */
+export type CullCell = { bm: THREE.BatchedMesh; ids: number[]; c: THREE.Vector3; r: number; vis: boolean; fc: THREE.Vector3; br: number };
+
+const SUB = 60;
+/** Celle di culling per le istanze `ids` (posizioni `xyz`, piatto) di una cella di distanza di centro `c`. Senza ombre la
+ *  cella si divide in sottocelle da 60 m per il frustum (`pad`: ingombro dell'oggetto), con la distanza sempre misurata
+ *  dal centro della cella grande: si accende e si spegne in lontananza esattamente come prima. */
+export function cullCells(bm: THREE.BatchedMesh, c: THREE.Vector3, r: number, ids: number[], xyz: number[], pad: number): CullCell[] {
+  if (bm.perObjectFrustumCulled) return [{ bm, ids, c, r, vis: true, fc: c, br: 0 }];
+  const subs = new Map<number, { ids: number[]; xyz: number[] }>();
+  ids.forEach((id, i) => {
+    const k = (Math.floor(xyz[i * 3] / SUB) + 4096) * 8192 + Math.floor(xyz[i * 3 + 2] / SUB) + 4096;
+    let s = subs.get(k);
+    if (!s) subs.set(k, (s = { ids: [], xyz: [] }));
+    s.ids.push(id); s.xyz.push(xyz[i * 3], xyz[i * 3 + 1], xyz[i * 3 + 2]);
+  });
+  return [...subs.values()].map((s) => {
+    const fc = new THREE.Vector3();
+    for (let i = 0; i < s.xyz.length; i += 3) fc.x += s.xyz[i], fc.y += s.xyz[i + 1], fc.z += s.xyz[i + 2];
+    fc.divideScalar(s.ids.length);
+    let br = 0;
+    for (let i = 0; i < s.xyz.length; i += 3) br = Math.max(br, Math.hypot(s.xyz[i] - fc.x, s.xyz[i + 1] - fc.y, s.xyz[i + 2] - fc.z));
+    return { bm, ids: s.ids, c, r, vis: true, fc, br: br + pad };
+  });
+}
+
 export function isWebGPU(renderer: THREE.WebGPURenderer): boolean {
   return Boolean((renderer as unknown as { backend?: { isWebGPUBackend?: boolean } }).backend?.isWebGPUBackend);
 }

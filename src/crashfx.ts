@@ -316,7 +316,8 @@ export function createCrashFx(scene: THREE.Scene) {
         q.setFromUnitVectors(z, tmp.copy(p.v).normalize());
         spark.setMatrixAt(n++, m4.compose(p.p, q, s.setScalar((1 - p.life / p.max) * p.scale0)));
       }
-      spark.count = n; spark.instanceMatrix.needsUpdate = true;
+      if (n || spark.count) spark.instanceMatrix.needsUpdate = true; // vuoto prima e dopo: niente da caricare
+      spark.count = n;
 
       n = 0;
       for (let i = puffs.length - 1; i >= 0; i--) {
@@ -328,8 +329,8 @@ export function createCrashFx(scene: THREE.Scene) {
         puff.setColorAt(n, col.setHex(p.col));
         n++;
       }
-      puff.count = n; puff.instanceMatrix.needsUpdate = true;
-      if (puff.instanceColor) puff.instanceColor.needsUpdate = true;
+      if (n || puff.count) { puff.instanceMatrix.needsUpdate = true; if (puff.instanceColor) puff.instanceColor.needsUpdate = true; }
+      puff.count = n;
 
       n = 0;
       for (let i = debris.length - 1; i >= 0; i--) {
@@ -356,8 +357,8 @@ export function createCrashFx(scene: THREE.Scene) {
         debrisMesh.setColorAt(n, col.setHex(d.col));
         n++;
       }
-      debrisMesh.count = n; debrisMesh.instanceMatrix.needsUpdate = true;
-      if (debrisMesh.instanceColor) debrisMesh.instanceColor.needsUpdate = true;
+      if (n || debrisMesh.count) { debrisMesh.instanceMatrix.needsUpdate = true; if (debrisMesh.instanceColor) debrisMesh.instanceColor.needsUpdate = true; }
+      debrisMesh.count = n;
 
       n = 0;
       for (let i = shards.length - 1; i >= 0; i--) {
@@ -382,7 +383,8 @@ export function createCrashFx(scene: THREE.Scene) {
         const fade = sh.life > sh.max - 0.6 ? Math.max(0, (sh.max - sh.life) / 0.6) : 1;
         shardMesh.setMatrixAt(n++, m4.compose(sh.p, sh.q, s.setScalar(sh.sc * fade)));
       }
-      shardMesh.count = n; shardMesh.instanceMatrix.needsUpdate = true;
+      if (n || shardMesh.count) shardMesh.instanceMatrix.needsUpdate = true;
+      shardMesh.count = n;
 
       // Distrutta: la camera gira lenta attorno all'auto (posa di replay), più larga e mai sotto il suolo.
       if (wrecked) {

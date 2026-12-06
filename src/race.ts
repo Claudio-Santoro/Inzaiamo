@@ -6,7 +6,7 @@ import * as THREE from 'three/webgpu';
 import type { Route } from './route';
 import { bakeCar } from './carModel';
 import { t } from './i18n';
-import { buildGate, type EventSummary } from './timetrial';
+import { buildGate, setHtml, type EventSummary } from './timetrial';
 import { storage } from './platform';
 
 type Pt = [number, number];
@@ -156,23 +156,23 @@ export function createRace(Jolt: any, world: any, scene: THREE.Scene, route: Rou
     },
     /** Ogni frame: rivali interpolati, porte, HUD. */
     frame(hud: { tt: HTMLElement; banner: HTMLElement }, alpha: number) {
-      rivals.forEach((r, i) => {
+      if (im.visible) rivals.forEach((r, i) => {
         const p = r.body.GetPosition(), rot = r.body.GetRotation(), dmg = 1 - r.hp / 100;
         pv.set(r.prev.x + (p.GetX() - r.prev.x) * alpha, r.prev.y + (p.GetY() - r.prev.y) * alpha, r.prev.z + (p.GetZ() - r.prev.z) * alpha);
         im.setMatrixAt(i, m4.compose(pv, qt.set(rot.GetX(), rot.GetY(), rot.GetZ(), rot.GetW()), one.set(1 + dmg * 0.05, 1 + dmg * 0.04, 1 - dmg * 0.14)));
       });
-      im.instanceMatrix.needsUpdate = true;
+      if (im.visible) im.instanceMatrix.needsUpdate = true;
       startGate.visible = state === 'free' || (state === 'run' && next === 0);
       nextGate.visible = state === 'run' && next !== 0;
       if (nextGate.visible) place(nextGate, next);
-      hud.tt.innerHTML = state === 'run'
+      setHtml(hud.tt, state === 'run'
         ? `<span>${t.race} · ${t.lap} ${lap}/${LAPS}</span><b>${position()}<small>/${RIVALS + 1}</small></b><small>${t.takedowns} ${takedowns}</small>`
-        : `<span>${t.race}</span><small>${hint}</small>`;
+        : `<span>${t.race}</span><small>${hint}</small>`);
       const show = (state === 'cool' && cool < 270) || (state === 'run' && flash > 0);
       hud.banner.classList.toggle('on', show);
-      if (show) hud.banner.innerHTML = state === 'run' ? `${t.takedown}<small>+${TAKEDOWN_BOOST} BOOST</small>`
+      if (show) setHtml(hud.banner, state === 'run' ? `${t.takedown}<small>+${TAKEDOWN_BOOST} BOOST</small>`
         : lost ? `${t.raceLost}<small>${hint}</small>`
-        : `${t.places[result!.pos - 1]}<small>${t.takedowns} ${result!.takedowns}</small>`;
+        : `${t.places[result!.pos - 1]}<small>${t.takedowns} ${result!.takedowns}</small>`);
     },
     target: (): Pt => route.gates[state === 'run' ? next : 0].p,
     running: () => state === 'run',

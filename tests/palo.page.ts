@@ -12,13 +12,13 @@ export async function knockLamp() {
   const data = await (await fetch('/data/fardella.json')).json();
   const salita = new Uint8Array(await (await fetch('/data/salita.bin')).arrayBuffer());
   const city = buildCity(data, scene, world, await loadTerrain(), salita);
-  // Sceglie un lampione in piano vicino a Via Fardella con corsia libera da alberi lungo l'avvicinamento.
+  // Sceglie un lampione in piano vicino a Via Fardella con corsia libera da alberi e auto in sosta lungo l'avvicinamento.
   const flat = city.debug.lamps.filter(([, , , y]) => y < 0.3)
     .sort((a, b) => Math.hypot(a[0] - city.x, a[1] - city.z) - Math.hypot(b[0] - city.x, b[1] - city.z));
   const lamp = flat.find(([lx, lz, la]) => {
     const rx = Math.cos(la), rz = -Math.sin(la), tx = Math.sin(la), tz = Math.cos(la);
     const sx = lx + rx * 4 + tx * 24, sz = lz + rz * 4 + tz * 24;
-    return city.debug.trees.every(([x, z]) => {
+    return [...city.debug.trees, ...city.debug.parked, ...city.debug.vegSolid.map(([x, , z]) => [x, z])].every(([x, z]) => {
       const dx = lx - sx, dz = lz - sz, l2 = dx * dx + dz * dz;
       const k = Math.max(0, Math.min(1, ((x - sx) * dx + (z - sz) * dz) / l2));
       return Math.hypot(sx + dx * k - x, sz + dz * k - z) > 3;

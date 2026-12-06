@@ -1,19 +1,20 @@
-// Volumetria 3D urbana, micro-arredo italiano, muretti a secco, auto in sosta (solo grafica) e Porto vivo (Milestone 3).
-// Tutto raggruppato in 5 soli BatchedMesh (+3..5 draw call su WebGL2), collegati a `cullScale` (src/graphics.ts),
+// Volumetria 3D urbana, micro-arredo italiano, muretti a secco e Porto vivo (Milestone 3); qui anche i posti delle auto in
+// sosta in più (extraParkedSpots), che però disegna e rende solide city.ts. Tutto raggruppato in 4 soli BatchedMesh (+3..5 draw call su WebGL2), collegati a `cullScale` (src/graphics.ts),
 // compatibili WebGPU + WebGL2 + 3 atmosfere (`nightMix`), e 100% SOLO GRAFICA (fisica e determinismo invariati al bit).
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { uv, texture, float, step, mix, max, vertexColor, positionWorld, mx_noise_float } from 'three/tsl';
 import { nightMix } from './facades';
-import { bakeCar } from './carModel';
 import type { CityData } from './city';
+import { cullCells, type CullCell } from './graphics';
 
 type Pt = [number, number];
 type P3 = [number, number, number];
 type Road3 = { name: string; w: number; pts: P3[]; oneway?: 1; alley?: 1; surf?: 'p' | 'c' };
 
 export type UrbanProps = {
-  update(cam: THREE.Vector3, cullScale?: number): void;
+  /** Celle di culling: le spegne/accende cullCity (city.ts) insieme alle altre. */
+  cull: CullCell[];
   stats: {
     awnings: number;
     signs: number;
@@ -24,7 +25,6 @@ export type UrbanProps = {
     walls: number;
     boats: number;
     beacons: number;
-    extraParked: number;
   };
 };
 
@@ -468,7 +468,7 @@ function buildWallsMesh(
   walls: Pt[][],
   level: (x: number, z: number) => number,
   onDrive: (x: number, z: number) => boolean,
-  cullBatches: { bm: THREE.BatchedMesh; ids: number[]; c: THREE.Vector3; r: number; vis: boolean }[],
+  cullBatches: CullCell[],
 ) {
   if (!walls.length) return { obj: null as THREE.Object3D | null, count: 0 };
   // Raggruppa segmenti dei muretti per cella 250 m in un solo BatchedMesh
@@ -530,7 +530,8 @@ function buildWallsMesh(
   wallMat.colorNode = vertexColor().rgb.mul(float(1).add(stoneNoise));
 
   const bm = new THREE.BatchedMesh(byCell.size, totalVerts, 0, wallMat);
-  bm.castShadow = false; bm.receiveShadow = true; bm.frustumCulled = false; bm.sortObjects = false;
+  // senza ombre: frustum culling per cella in cullCity, niente culling per istanza a ogni frame
+  bm.castShadow = false; bm.receiveShadow = true; bm.frustumCulled = false; bm.sortObjects = false; bm.perObjectFrustumCulled = false;
   for (const b of byCell.values()) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(b.pos, 3));
@@ -538,7 +539,8 @@ function buildWallsMesh(
     g.computeVertexNormals();
     g.computeBoundingSphere();
     const gid = bm.addGeometry(g), iid = bm.addInstance(gid);
-    cullBatches.push({ bm, ids: [iid], c: g.boundingSphere!.center.clone(), r: 420 + CELL * 0.71, vis: true });
+    const c = g.boundingSphere!.center.clone();
+    cullBatches.push({ bm, ids: [iid], c, r: 420 + CELL * 0.71, vis: true, fc: c, br: g.boundingSphere!.radius });
     g.dispose();
   }
   return { obj: bm, count: segCount };
@@ -551,14 +553,12 @@ export function buildUrbanProps(
   scene: THREE.Scene,
   level: (x: number, z: number) => number,
   onDrive: (x: number, z: number) => boolean,
-  existingParked: number[][],
   seaY: number,
 ): UrbanProps {
-  type CullEntry = { bm: THREE.BatchedMesh; ids: number[]; c: THREE.Vector3; r: number; vis: boolean };
-  const cullBatches: CullEntry[] = [];
+  const cullBatches: CullCell[] = [];
   const stats = {
     awnings: 0, signs: 0, balconies: 0, antennas: 0,
-    busStops: 0, furniture: 0, walls: 0, boats: 0, beacons: 0, extraParked: 0,
+    busStops: 0, furniture: 0, walls: 0, boats: 0, beacons: 0,
   };
 
   // Griglia strade urbane principali per orientare facciate, fermate bus e micro-arredo
@@ -613,24 +613,28 @@ export function buildUrbanProps(
     for (const k of used) maxVerts += geos.get(k)!.getAttribute('position').count;
     const bm = new THREE.BatchedMesh(items.length, maxVerts, 0, mat);
     bm.castShadow = castShadow; bm.receiveShadow = true; bm.frustumCulled = false; bm.sortObjects = false;
+    bm.perObjectFrustumCulled = castShadow; // senza ombre basta il frustum per cella di cullCity
+    let pad = 0;
+    for (const k of used) { const g = geos.get(k)!; g.computeBoundingSphere(); pad = Math.max(pad, g.boundingSphere!.center.length() + g.boundingSphere!.radius); }
     const gids = new Map<string, number>();
     for (const k of used) gids.set(k, bm.addGeometry(geos.get(k)!));
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), pv = new THREE.Vector3(), sv = new THREE.Vector3();
     const up = new THREE.Vector3(0, 1, 0), col = new THREE.Color();
-    const byCell = new Map<string, { ids: number[]; sx: number; sy: number; sz: number }>();
+    const byCell = new Map<string, { ids: number[]; sx: number; sy: number; sz: number; xyz: number[] }>();
 
-    for (const it of items) {
+    // Per tipo (sort stabile): su WebGPU solo le istanze consecutive con la stessa geometria finiscono nella stessa draw call.
+    for (const it of [...items].sort((a, b) => (a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : 0))) {
       const iid = bm.addInstance(gids.get(it.kind)!);
       bm.setMatrixAt(iid, m4.compose(pv.set(it.x, it.y, it.z), q.setFromAxisAngle(up, it.yaw), sv.setScalar(it.sc ?? 1)));
       if (it.col) bm.setColorAt(iid, col.set(it.col));
       const ck = `${Math.floor(it.x / CELL)},${Math.floor(it.z / CELL)}`;
       let b = byCell.get(ck);
-      if (!b) { b = { ids: [], sx: 0, sy: 0, sz: 0 }; byCell.set(ck, b); }
-      b.ids.push(iid); b.sx += it.x; b.sy += it.y; b.sz += it.z;
+      if (!b) { b = { ids: [], sx: 0, sy: 0, sz: 0, xyz: [] }; byCell.set(ck, b); }
+      b.ids.push(iid); b.sx += it.x; b.sy += it.y; b.sz += it.z; b.xyz.push(it.x, it.y, it.z);
     }
     for (const b of byCell.values()) {
-      const n = b.ids.length;
-      cullBatches.push({ bm, ids: b.ids, c: new THREE.Vector3(b.sx / n, b.sy / n, b.sz / n), r: nearDist + CELL * 0.71, vis: true });
+      const n = b.ids.length, c = new THREE.Vector3(b.sx / n, b.sy / n, b.sz / n);
+      cullBatches.push(...cullCells(bm, c, nearDist + CELL * 0.71, b.ids, b.xyz, pad * 1.3)); // sc fino a 1,12
     }
     scene.add(bm);
   };
@@ -917,48 +921,6 @@ export function buildUrbanProps(
   }
 
   // =========================================================================
-  // 4) AUTO PARCHEGGIATE EXTRA (SOLO GRAFICA, sui bordi larghi sicuri di Fardella & Lungomare)
-  // =========================================================================
-  const extraParkedItems: { kind: string; x: number; y: number; z: number; yaw: number; col: string }[] = [];
-  const PARKED_PAL = ['#d9d6cf', '#8c9196', '#2c3036', '#6d2a2a', '#2f4a63', '#b9b4a6', '#54606b', '#f0eee8', '#3c4c3e', '#8b6f4e'];
-  const parkedOcc: [number, number][] = existingParked.map(([x, z]) => [x, z]);
-  const stopPts = data.stops ?? [];
-  const sigPts = data.signals ?? [];
-
-  for (let ri = 0; ri < roads.length; ri++) {
-    const r = roads[ri];
-    if (r.w < 10.5 || !/Fardella|Lungomare|Dante Alighieri|Ammiraglio Staiti/i.test(r.name)) continue;
-    const hw = r.w / 2;
-    for (let i = 0; i + 1 < r.pts.length; i++) {
-      const a = r.pts[i], b = r.pts[i + 1];
-      if (a[2] > 1 || b[2] > 1) continue; // solo in pianura
-      const dx = b[0] - a[0], dz = b[1] - a[1], len = Math.hypot(dx, dz);
-      if (len < 16) continue;
-      const ux = dx / len, uz = dz / len, rx = -uz, rz = ux;
-      // Solo lungo il lato destro (bordo sosta esterno, lontano dalla corsia centrale di guida, mai vicino a incroci/semafori/bus)
-      for (let d = 10; d < len - 10; d += 7.5) {
-        const rv = h01(ri * 37 + i, Math.round(d), 307);
-        if (rv > 0.56) continue;
-        const px = a[0] + ux * d + rx * (hw - 0.92);
-        const pz = a[1] + uz * d + rz * (hw - 0.92);
-        if (stopPts.some(([sx, sz]) => Math.hypot(sx - px, sz - pz) < 9)) continue;
-        if (sigPts.some(([sx, sz]) => Math.hypot(sx - px, sz - pz) < 15)) continue;
-        if (parkedOcc.some(([ox, oz]) => (ox - px) ** 2 + (oz - pz) ** 2 < 5.6 * 5.6)) continue;
-        parkedOcc.push([px, pz]);
-        extraParkedItems.push({
-          kind: 'car',
-          x: px,
-          y: 0,
-          z: pz,
-          yaw: Math.atan2(ux, uz),
-          col: PARKED_PAL[Math.floor(rv * 997) % PARKED_PAL.length],
-        });
-        stats.extraParked++;
-      }
-    }
-  }
-
-  // =========================================================================
   // COSTRUZIONE DEI 5 BATCHEDMESH CONDIVISI
   // =========================================================================
   // 1) Shop fronts + tende + insegne + balconi + antenne
@@ -1018,25 +980,42 @@ export function buildUrbanProps(
   addInstancedBatch(harborGeos, createHarborMaterial(), harborItems, 1100, false);
   for (const g of harborGeos.values()) g.dispose();
 
-  // 5) Auto parcheggiate extra (solo grafica, riuso bakeCar)
-  if (extraParkedItems.length) {
-    const carGeo = bakeCar().translate(0, 0.6, 0);
-    carGeo.computeBoundingSphere();
-    const carGeos = new Map<string, THREE.BufferGeometry>([['car', carGeo]]);
-    const carMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.3 });
-    addInstancedBatch(carGeos, carMat, extraParkedItems, 300, false);
-    carGeo.dispose();
-  }
+  return { stats, cull: cullBatches };
+}
 
-  return {
-    stats,
-    update(cam: THREE.Vector3, cullScale = 1) {
-      for (const k of cullBatches) {
-        const show = k.c.distanceTo(cam) < k.r * cullScale;
-        if (show === k.vis) continue;
-        k.vis = show;
-        for (const id of k.ids) k.bm.setVisibleAt(id, show);
+/** Auto in sosta in più sul bordo destro dei viali larghi di Fardella e del Lungomare (Milestone 3): [x, z, yaw, y] e colore.
+ *  city.ts le tratta come le altre auto in sosta: stesse collisioni e niente auto sui percorsi di gara. */
+export function extraParkedSpots(data: CityData, roads: Road3[], existingParked: number[][]) {
+  const spots: number[][] = [], cols: string[] = [];
+  const PARKED_PAL = ['#d9d6cf', '#8c9196', '#2c3036', '#6d2a2a', '#2f4a63', '#b9b4a6', '#54606b', '#f0eee8', '#3c4c3e', '#8b6f4e'];
+  const parkedOcc: [number, number][] = existingParked.map(([x, z]) => [x, z]);
+  const stopPts = data.stops ?? [];
+  const sigPts = data.signals ?? [];
+
+  for (let ri = 0; ri < roads.length; ri++) {
+    const r = roads[ri];
+    if (r.w < 10.5 || !/Fardella|Lungomare|Dante Alighieri|Ammiraglio Staiti/i.test(r.name)) continue;
+    const hw = r.w / 2;
+    for (let i = 0; i + 1 < r.pts.length; i++) {
+      const a = r.pts[i], b = r.pts[i + 1];
+      if (a[2] > 1 || b[2] > 1) continue; // solo in pianura
+      const dx = b[0] - a[0], dz = b[1] - a[1], len = Math.hypot(dx, dz);
+      if (len < 16) continue;
+      const ux = dx / len, uz = dz / len, rx = -uz, rz = ux;
+      // Solo lungo il lato destro (bordo sosta esterno, lontano dalla corsia centrale di guida, mai vicino a incroci/semafori/bus)
+      for (let d = 10; d < len - 10; d += 7.5) {
+        const rv = h01(ri * 37 + i, Math.round(d), 307);
+        if (rv > 0.56) continue;
+        const px = a[0] + ux * d + rx * (hw - 0.92);
+        const pz = a[1] + uz * d + rz * (hw - 0.92);
+        if (stopPts.some(([sx, sz]) => Math.hypot(sx - px, sz - pz) < 9)) continue;
+        if (sigPts.some(([sx, sz]) => Math.hypot(sx - px, sz - pz) < 15)) continue;
+        if (parkedOcc.some(([ox, oz]) => (ox - px) ** 2 + (oz - pz) ** 2 < 5.6 * 5.6)) continue;
+        parkedOcc.push([px, pz]);
+        spots.push([px, pz, Math.atan2(ux, uz), 0]);
+        cols.push(PARKED_PAL[Math.floor(rv * 997) % PARKED_PAL.length]);
       }
-    },
-  };
+    }
+  }
+  return { spots, cols };
 }

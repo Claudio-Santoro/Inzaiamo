@@ -10,8 +10,9 @@ import { bakeCar } from './carModel';
 import { encodeSalita, decodeSalita } from './salita';
 import { detailMaterial } from './ground';
 import { addLandmarks, isReplacedByLandmark } from './landmarks';
-import { buildVegetation, type Vegetation } from './vegetation';
-import { buildUrbanProps, type UrbanProps } from './urbanProps';
+import { buildVegetation, type Vegetation, type Species } from './vegetation';
+import { buildUrbanProps, extraParkedSpots } from './urbanProps';
+import { cullCells, type CullCell } from './graphics';
 import { buildGuardrails, buildSignGeometries, createStreetHardwareMaterial, mapToSteelUV, placeItalianSigns, type SignKind } from './signage';
 import { hazeColor } from './sky';
 import { positionWorld, cameraPosition, distance, smoothstep, mix, color, float, time, mx_noise_vec3, mx_noise_float, vec2, vec3, normalize, transformNormalToView } from 'three/tsl';
@@ -49,7 +50,6 @@ const CASA_X = 1200, ERICE_X = 4200;
 export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrain: Terrain = flatTerrain(), pre?: Uint8Array) {
   cullBatches.length = 0;
   veg = null;
-  urban = null;
   // Terreno: Trapani è piatta. La terraferma viene dalla costa OSM, con una banchina di pietra lungo la riva; sotto c'è
   // il mare, senza fondo: chi esce dalla banchina cade in acqua (car.ts lo fa galleggiare e poi lo riporta in strada).
   const polys = data.land ?? [[[-3000, -3000], [3000, -3000], [3000, 3000], [-3000, 3000]]];
@@ -160,7 +160,13 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
   }
   // Percorsi di gara sgombri: niente auto in sosta entro 8 m dalla linea (i circuiti di Burnout sono chiusi).
   const race = [ANELLO_FARDELLA, ANELLO_LUNGOMARE, ANELLO_CENTRO].map((a) => buildRoute(data, a).pts);
-  const parked = details.parked.filter(([x, z]) => terrain.H(x, z) === 0 && !race.some((pts) => pts.some((a, i) => segDist(x, z, a, pts[(i + 1) % pts.length]) < 8)));
+  const parkFree = ([x, z]: number[]) => terrain.H(x, z) === 0 && !race.some((pts) => pts.some((a, i) => segDist(x, z, a, pts[(i + 1) % pts.length]) < 8));
+  const cityParked = details.parked.filter(parkFree);
+  // Più auto sui viali larghi (Milestone 3): stesse regole, quindi solide e mai sui percorsi di gara (prima erano solo
+  // grafiche, sulla carreggiata e anche sull'anello di Via Fardella: ci si passava attraverso).
+  const extra = extraParkedSpots(data, roads3, cityParked);
+  const extraCols = extra.cols.filter((_, i) => parkFree(extra.spots[i]));
+  const parked = [...cityParked, ...extra.spots.filter(parkFree)];
   scene.add(split(details.geometry, detailMaterial(null, true), 600, false, 450));
   world.createStaticMeshQueued({ key: 'marciapiedi', positions: details.solid, indices: Uint32Array.from({ length: details.solid.length / 3 }, (_, i) => i), x: 0, y: 0, z: 0 });
 
@@ -184,7 +190,7 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
     for (const k of usedKinds) maxVerts += signGeos.get(k)!.getAttribute('position').count;
     const hwMat = createStreetHardwareMaterial();
     const bm = new THREE.BatchedMesh(lamps.length + signs.length, maxVerts, 0, hwMat);
-    bm.castShadow = false; bm.receiveShadow = true; bm.frustumCulled = false; bm.sortObjects = false;
+    bm.castShadow = false; bm.receiveShadow = true; bm.frustumCulled = false; bm.sortObjects = false; bm.perObjectFrustumCulled = false;
     lampGeo.computeBoundingSphere();
     const lampGid = bm.addGeometry(lampGeo);
     const signGids = new Map<SignKind, number>();
@@ -194,12 +200,12 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
       signGids.set(k, bm.addGeometry(g));
     }
     const m4 = new THREE.Matrix4(), qy = new THREE.Quaternion(), sv = new THREE.Vector3(1, 1, 1), pv = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
-    const byCell = new Map<string, { ids: number[]; sx: number; sy: number; sz: number }>();
+    const byCell = new Map<string, { ids: number[]; sx: number; sy: number; sz: number; xyz: number[] }>();
     const regCell = (iid: number, x: number, y: number, z: number) => {
       const k = `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`;
       let b = byCell.get(k);
-      if (!b) { b = { ids: [], sx: 0, sy: 0, sz: 0 }; byCell.set(k, b); }
-      b.ids.push(iid); b.sx += x; b.sy += y; b.sz += z;
+      if (!b) { b = { ids: [], sx: 0, sy: 0, sz: 0, xyz: [] }; byCell.set(k, b); }
+      b.ids.push(iid); b.sx += x; b.sy += y; b.sz += z; b.xyz.push(x, y, z);
     };
     lamps.forEach(([x, z, a, y = 0], i) => {
       const iid = bm.addInstance(lampGid);
@@ -207,14 +213,15 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
       lampRefs[i] = { mesh: bm, idx: iid };
       regCell(iid, x, y, z);
     });
-    for (const s of signs) {
+    // cartelli per tipo: su WebGPU istanze consecutive con la stessa geometria = una draw call sola
+    for (const s of [...signs].sort((a, b) => (a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : 0))) {
       const iid = bm.addInstance(signGids.get(s.kind)!);
       bm.setMatrixAt(iid, m4.compose(pv.set(s.x, s.y, s.z), qy.setFromAxisAngle(up, s.yaw), sv));
       regCell(iid, s.x, s.y, s.z);
     }
     for (const b of byCell.values()) {
-      const n = b.ids.length;
-      cullBatches.push({ bm, ids: b.ids, c: new THREE.Vector3(b.sx / n, b.sy / n, b.sz / n), r: NEAR + CELL * 0.71, vis: true });
+      const n = b.ids.length, c = new THREE.Vector3(b.sx / n, b.sy / n, b.sz / n);
+      cullBatches.push(...cullCells(bm, c, NEAR + CELL * 0.71, b.ids, b.xyz, 8)); // pali 7 m, cartelli più bassi
     }
     scene.add(bm);
   }
@@ -229,7 +236,7 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
   const props = breakableProps(lamps, lampRefs);
   const carGeo = bakeCar().translate(0, 0.6, 0); // la stessa auto del traffico, ruote a terra
   const PARKED = ['#d9d6cf', '#8c9196', '#2c3036', '#6d2a2a', '#2f4a63', '#b9b4a6', '#54606b', '#f0eee8'];
-  scene.add(instances(carGeo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.3 }), parked, (i) => PARKED[(i * 37) % PARKED.length], undefined, true));
+  scene.add(instances(carGeo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.3 }), parked, (i) => (i < cityParked.length ? PARKED[(i * 37) % PARKED.length] : extraCols[i - cityParked.length]), undefined, true));
   if (parked.length) world.createStaticCompound(
     parked.map(([x, z, a, y]) => ({ x, y: y + 0.75, z, hx: 0.88, hy: 0.7, hz: 2.05, rotation: yq(a) })),
   );
@@ -292,41 +299,30 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
   world.createStaticMeshQueued({ key: 'edifici', positions: v, indices: Uint32Array.from({ length: v.length / 3 }, (_, i) => i), x: 0, y: 0, z: 0 });
   world.pumpMeshQueue(Infinity); // tutte subito (suolo, marciapiedi, edifici): con un tetto, l'ultima restava in coda
 
-  // Alberi (filari di Via Fardella e alberi singoli OSM): una InstancedMesh, cioè una draw call, e un solo
-  // corpo statico composto per i tronchi, contro cui ci si schianta.
-  // Palme dove gli alberi stanno vicino al mare (lungomare, Villa Margherita, piazze sulla costa); altrove alberi.
+  // Alberi OSM (filari di Via Fardella, Villa Margherita, piazze): la grafica sta in vegetation.ts con la specie OSM,
+  // qui restano i soli tronchi solidi, invariati (determinismo). Vicino al mare, senza specie nota, sono palme.
   const coast = (data.land ?? []).flat();
   const nearSea = ([x, z]: Pt) => coast.some(([a, b]) => Math.abs(a - x) < 90 && Math.abs(b - z) < 90 && Math.hypot(a - x, b - z) < 90);
+  const SPECIES: Record<string, Species> = { p: 'palm', f: 'ficus', o: 'olive', n: 'pine', b: 'broad' };
+  const osmTrees = (data.trees ?? []).map(([x, z], i): [number, number, Species] => [x, z, SPECIES[data.treeKinds?.[i] ?? '_'] ?? (nearSea([x, z]) ? 'palm' : 'broad')]);
   const palms = (data.trees ?? []).filter(nearSea);
-  scene.add(palmTrees(palms));
   const trees = (data.trees ?? []).filter((p) => !nearSea(p));
   world.createStaticCompound(palms.map(([x, z]) => ({ x, y: 1.5, z, hx: 0.25, hy: 1.5, hz: 0.25 })));
-  if (trees.length) {
-    const trunk = new THREE.CylinderGeometry(0.16, 0.22, 2.4, 6).translate(0, 1.2, 0);
-    const crown = new THREE.IcosahedronGeometry(1.8, 0).scale(1, 0.85, 1).translate(0, 3.5, 0);
-    paint(trunk, '#6e5238'); paint(crown, '#ffffff'); // la chioma prende il verde dall'instanceColor
-    const geo = mergeGeometries([trunk.toNonIndexed(), crown])!;
-    const mesh = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true }), trees.length);
-    const mtx = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
-    const GREENS = ['#5b7f3a', '#4d7434', '#6a8a42', '#557a3c'];
-    trees.forEach(([x, z], i) => {
-      const r = ((i * 2654435761) >>> 0) / 4294967296; // pseudo-casuale fisso: stessi alberi su ogni dispositivo
-      sc.setScalar(0.85 + r * 0.4);
-      mtx.compose(new THREE.Vector3(x, level(x, z), z), q.setFromAxisAngle(up, r * 6.28), sc);
-      mesh.setMatrixAt(i, mtx);
-      mesh.setColorAt(i, c.set(GREENS[i % GREENS.length]));
-    });
-    mesh.castShadow = true;
-    scene.add(mesh);
-    trunk.dispose(); crown.dispose();
-    world.createStaticCompound(trees.map(([x, z]) => ({ x, y: level(x, z) + 1.5, z, hx: 0.25, hy: 1.5, hz: 0.25 })));
-  }
+  if (trees.length) world.createStaticCompound(trees.map(([x, z]) => ({ x, y: level(x, z) + 1.5, z, hx: 0.25, hy: 1.5, hz: 0.25 })));
 
   // Vegetazione mediterranea sui versanti (ticket 19): pini, cipressi, ulivi, macchia e agavi da WorldCover + Sentinel-2.
   // Esclude carreggiate, incroci e marciapiedi (`hard`), lasciando crescere macchia e agavi sul lato esterno delle scarpate (`level`).
-  veg = buildVegetation(scene, terrain, segs, data.buildings, (x, z) => hard.top(x, z) !== null || details.solid.length > 0 && surface.top(x, z) !== null && terrain.H(x, z) === 0, level);
+  // Verde urbano (Milestone 4): specie OSM, filari di palme e oleandri sui viali a mare, parchi, aiuole e prati.
+  veg = buildVegetation(scene, terrain, segs, data.buildings, (x, z) => hard.top(x, z) !== null || details.solid.length > 0 && surface.top(x, z) !== null && terrain.H(x, z) === 0, level, {
+    trees: osmTrees,
+    greens: data.greens ?? [],
+    promenades: data.roads.filter((r) => /Lungomare|Dante Alighieri|Regina Elena/i.test(r.name)),
+    onLand: (x, z) => polys.some((pts) => inPoly([x, z], pts)),
+  });
+  // alberi e oleandri nuovi: solidi come gli alberi OSM (aggiunti dopo, l'ordine dei corpi esistenti non cambia)
+  if (veg.solid.length) world.createStaticCompound(veg.solid.map(([x, y, z, h, hy]) => ({ x, y, z, hx: h, hy, hz: h })));
   // Volumetria 3D urbana, micro-arredo italiano, muretti a secco, auto in sosta grafiche e Porto vivo (Milestone 3, solo grafica).
-  urban = buildUrbanProps(data, roads3, scene, level, (x, z) => drive.all(x, z).length > 0, parked, SEA_Y);
+  cullBatches.push(...buildUrbanProps(data, roads3, scene, level, (x, z) => drive.all(x, z).length > 0, SEA_Y).cull);
 
   // Partenza: a metà del tratto più lungo di Via Fardella, rivolti lungo la strada.
   const fardella = data.roads.filter((r) => r.name.includes('Fardella') && r.pts.length > 1)
@@ -335,7 +331,7 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
   const [x0, z0] = fardella.pts[m], [x1, z1] = fardella.pts[m + 1];
   const treeY = trees.map(([x, z]): [number, number, number] => [x, z, level(x, z)]);
   // debug: tutto quello che serve alla verifica della rete (tests/rete.ts)
-  return { x: x0, z: z0, heading: Math.atan2(-(z1 - z0), x1 - x0), level, salita, stepProps: props.step, resetProps: props.reset, brokenProps: props.broken, updateLandmarks: lmk.update, setLampGlow: (n: number) => { lampGlow.visible = n > 0.15; glowMat.opacity = Math.min(0.85, n * 0.8); }, debug: { net, parts: details.parts, soft, chains: details.chains, lamps: lamps as [number, number, number, number][], trees: treeY, hillSolid, H: terrain.H, land: polys, data } };
+  return { x: x0, z: z0, heading: Math.atan2(-(z1 - z0), x1 - x0), level, salita, stepProps: props.step, resetProps: props.reset, brokenProps: props.broken, updateLandmarks: lmk.update, setLampGlow: (n: number) => { lampGlow.visible = n > 0.15; glowMat.opacity = Math.min(0.85, n * 0.8); }, debug: { net, parts: details.parts, soft, chains: details.chains, lamps: lamps as [number, number, number, number][], trees: treeY, vegSolid: veg.solid, vegStats: veg.stats, parked: parked as [number, number, number, number][], hillSolid, H: terrain.H, land: polys, data } };
 }
 
 const concat = (...a: ArrayLike<number>[]) => { const out = new Float32Array(a.reduce((s, x) => s + x.length, 0)); let o = 0; for (const x of a) { out.set(x, o); o += x.length; } return out; };
@@ -387,9 +383,8 @@ function inPoly([x, z]: Pt, poly: Pt[]) {
 // mappa d'ombra, perObjectFrustumCulled = true) e lo spegnimento per distanza (cullCity), abbattendo le draw call su
 // WebGL2 (multi-draw) e WebGPU (celle più larghe + istanze unite in una chiamata sola).
 const CELL = 250, NEAR = 350;
-const cullBatches: { bm: THREE.BatchedMesh; ids: number[]; c: THREE.Vector3; r: number; vis: boolean }[] = [];
+const cullBatches: CullCell[] = [];
 let veg: Vegetation | null = null;
-let urban: UrbanProps | null = null;
 
 // Geometria non indicizzata → un BatchedMesh a riquadri di `cellSize` metri (triangoli assegnati per baricentro).
 function split(geo: THREE.BufferGeometry, mat: THREE.Material, near: number, shadow: boolean, cellSize = CELL) {
@@ -402,6 +397,8 @@ function split(geo: THREE.BufferGeometry, mat: THREE.Material, near: number, sha
   if (!byCell.size) { geo.dispose(); return new THREE.Group(); }
   const bm = new THREE.BatchedMesh(byCell.size, geo.getAttribute('position').count, 0, mat);
   bm.castShadow = shadow; bm.receiveShadow = true; bm.frustumCulled = false; bm.sortObjects = false;
+  // con ombre (o senza celle di culling) resta il culling per istanza di three, che serve anche alla mappa d'ombra
+  bm.perObjectFrustumCulled = shadow || near === Infinity;
   for (const tris of byCell.values()) {
     const g = new THREE.BufferGeometry();
     for (const name of names) {
@@ -411,7 +408,8 @@ function split(geo: THREE.BufferGeometry, mat: THREE.Material, near: number, sha
     }
     g.computeBoundingSphere();
     const gid = bm.addGeometry(g), iid = bm.addInstance(gid);
-    if (near < Infinity) cullBatches.push({ bm, ids: [iid], c: g.boundingSphere!.center.clone(), r: near + cellSize * 0.71, vis: true });
+    const c = g.boundingSphere!.center.clone(); // qui la cella è una geometria sola: sfera per il frustum = la sua
+    if (near < Infinity) cullBatches.push({ bm, ids: [iid], c, r: near + cellSize * 0.71, vis: true, fc: c, br: g.boundingSphere!.radius });
     g.dispose();
   }
   geo.dispose();
@@ -421,9 +419,10 @@ function instances(geo: THREE.BufferGeometry, mat: THREE.Material, at: number[][
   if (!at.length) return new THREE.Group();
   geo.computeBoundingSphere();
   const bm = new THREE.BatchedMesh(at.length, geo.getAttribute('position').count, geo.index ? geo.index.count : 0, mat);
-  bm.castShadow = shadow; bm.receiveShadow = true; bm.frustumCulled = false; bm.sortObjects = false;
+  bm.castShadow = shadow; bm.receiveShadow = true; bm.frustumCulled = false; bm.sortObjects = false; bm.perObjectFrustumCulled = shadow;
+  const pad = (geo.boundingSphere!.center.length() + geo.boundingSphere!.radius) * at.reduce((m, a) => Math.max(m, a[4] ?? 1), 1);
   const gid = bm.addGeometry(geo), m = new THREE.Matrix4(), c = new THREE.Color(), q = new THREE.Quaternion(), sv = new THREE.Vector3(), pv = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
-  const byCell = new Map<string, { ids: number[]; sx: number; sy: number; sz: number }>();
+  const byCell = new Map<string, { ids: number[]; sx: number; sy: number; sz: number; xyz: number[] }>();
   at.forEach(([x, z, a, y = 0, sc = 1], i) => {
     const iid = bm.addInstance(gid);
     bm.setMatrixAt(iid, m.compose(pv.set(x, y, z), q.setFromAxisAngle(up, a), sv.setScalar(sc)));
@@ -431,12 +430,12 @@ function instances(geo: THREE.BufferGeometry, mat: THREE.Material, at: number[][
     if (out) out[i] = { mesh: bm, idx: iid };
     const k = `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`;
     let b = byCell.get(k);
-    if (!b) { b = { ids: [], sx: 0, sy: 0, sz: 0 }; byCell.set(k, b); }
-    b.ids.push(iid); b.sx += x; b.sy += y; b.sz += z;
+    if (!b) { b = { ids: [], sx: 0, sy: 0, sz: 0, xyz: [] }; byCell.set(k, b); }
+    b.ids.push(iid); b.sx += x; b.sy += y; b.sz += z; b.xyz.push(x, y, z);
   });
   for (const b of byCell.values()) {
-    const n = b.ids.length;
-    cullBatches.push({ bm, ids: b.ids, c: new THREE.Vector3(b.sx / n, b.sy / n, b.sz / n), r: near + CELL * 0.71, vis: true });
+    const n = b.ids.length, c = new THREE.Vector3(b.sx / n, b.sy / n, b.sz / n);
+    cullBatches.push(...cullCells(bm, c, near + CELL * 0.71, b.ids, b.xyz, pad));
   }
   return bm;
 }
@@ -510,16 +509,24 @@ function breakableProps(at: number[][], refs: { mesh: THREE.BatchedMesh; idx: nu
   };
 }
 
-/** Ogni frame: accende solo le celle entro la loro distanza dalla camera (scalata dal preset grafico). */
-export function cullCity(p: THREE.Vector3, scale = 1) {
+/** Ogni frame, subito prima del rendering: accende solo le celle entro la loro distanza dalla camera (scalata dal preset
+ *  grafico). Con `camera`, nei BatchedMesh senza ombre (perObjectFrustumCulled = false) anche solo le celle nel campo
+ *  visivo: three allora non rifà il culling di ogni istanza a ogni frame, né ricarica la texture di indirezione.
+ *  Senza camera (pagine di prova) quelle celle restano accese: stessa immagine, solo più lavoro per la GPU. */
+const frustum = new THREE.Frustum(), viewProj = new THREE.Matrix4(), cellSphere = new THREE.Sphere();
+export function cullCity(p: THREE.Vector3, scale = 1, camera?: THREE.Camera) {
+  if (camera) {
+    camera.updateMatrixWorld();
+    frustum.setFromProjectionMatrix(viewProj.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem, camera.reversedDepth);
+  }
   for (const k of cullBatches) {
-    const show = k.c.distanceTo(p) < k.r * scale;
+    const show = k.c.distanceTo(p) < k.r * scale
+      && (!camera || k.bm.perObjectFrustumCulled || frustum.intersectsSphere(cellSphere.set(k.fc, k.br)));
     if (show === k.vis) continue;
     k.vis = show;
     for (const id of k.ids) k.bm.setVisibleAt(id, show);
   }
-  veg?.update(p, scale);
-  urban?.update(p, scale);
+  veg?.update(p, scale, camera && frustum);
 }
 
 // Monumenti del porto: la Torre di Ligny è un modello (landmarks.ts); qui il Castello della Colombaia sul suo isolotto
@@ -546,20 +553,6 @@ function landmarks() {
   const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: '#cdb084', roughness: 0.95, flatShading: true }));
   m.castShadow = m.receiveShadow = true;
   return m;
-}
-
-// Palme: fusto alto e sottile, otto fronde che ricadono (colori nei vertici: l'instanceColor tingerebbe anche il fusto).
-function palmTrees(at: Pt[]) {
-  const trunk = new THREE.CylinderGeometry(0.17, 0.3, 7, 6).translate(0, 3.5, 0).toNonIndexed();
-  paint(trunk, '#9c8a6c');
-  const fronds = Array.from({ length: 8 }, (_, k) => {
-    const f = new THREE.BoxGeometry(0.7, 0.05, 3.2).translate(0, 0, 1.6).rotateX(0.45 + (k % 2) * 0.25).rotateY((k * Math.PI) / 4).translate(0, 7, 0).toNonIndexed();
-    paint(f, k % 3 ? '#5f8a3c' : '#6f9846');
-    return f;
-  });
-  const geo = mergeGeometries([trunk, ...fronds])!;
-  const r = (i: number) => ((i * 2654435761) >>> 0) / 4294967296;
-  return instances(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, flatShading: true }), at.map(([x, z], i) => [x, z, r(i) * 6.28]), undefined, undefined, true);
 }
 
 // Tetto a falde per il borgo di Erice (ticket 17):

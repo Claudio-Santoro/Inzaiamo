@@ -196,8 +196,9 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
       rivalT++;
       if (wreck) input = { ...input, gas: 0, brake: 0.15, steer: 0, handbrake: false }; // distrutta: scivola e si ferma
       if (++tick % 60 === 0 && !wet && !wreck && !car.airborne) { // un punto sicuro al secondo, gli ultimi due
-        const q = car.body.GetRotation(), qx = q.GetX(), qy = q.GetY(), qz = q.GetZ(), qw = q.GetW();
-        safe.push({ x: p.GetX(), z: p.GetZ(), yaw: Math.atan2(2 * (qx * qz + qw * qy), 1 - 2 * (qx * qx + qy * qy)) });
+        // posizione riletta: dopo un urto nearCar legge le auto del traffico e GetPosition() riusa lo stesso buffer di `p`
+        const q = car.body.GetRotation(), qx = q.GetX(), qy = q.GetY(), qz = q.GetZ(), qw = q.GetW(), sp = car.body.GetPosition();
+        safe.push({ x: sp.GetX(), z: sp.GetZ(), yaw: Math.atan2(2 * (qx * qz + qw * qy), 1 - 2 * (qx * qx + qy * qy)) });
         if (safe.length > 2) safe.shift();
       }
       // Sterzata smooth speed-sensitive nel passo fisso (deterministica su touch, tastiera e gamepad):

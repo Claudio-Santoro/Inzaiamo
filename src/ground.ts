@@ -5,7 +5,7 @@
 import * as THREE from 'three/webgpu';
 import {
   texture, vertexColor, color, positionWorld, normalWorld, cameraPosition, distance, dot,
-  vec3, float, mix, smoothstep, max, min, step, abs, mx_noise_float, vec2, uniform, floor, fract, sin, normalize, pow,
+  vec3, float, mix, smoothstep, max, min, step, abs, mx_noise_float, vec2, uniform, floor, fract, sin, normalize, pow, Fn, If,
 } from 'three/tsl';
 import detUrl from './tex/dettaglio.jpg?url'; // R asfalto, G suolo secco, B roccia
 import pavUrl from './tex/lastre.jpg?url';
@@ -131,7 +131,9 @@ export function groundSurface(base: N, paving = false, wc?: N): { colorNode: N; 
 
   const colorNode = baseCol.mul(max(float(0.2), float(1).add(g.mul(fade)))).mul(wetDarken);
 
-  // Riflessi caldi delle vetrine, insegne e lampioni sulle pozzanghere in `Sera bagnata` (solo strade/basolato urbani, costo ~0 di giorno).
+  // Riflessi caldi delle vetrine, insegne e lampioni sulle pozzanghere in `Sera bagnata` (solo strade/basolato urbani).
+  // nightRoad è 0 per wetness ≤ 0,35 (pomeriggio e tramonto): i 4 rumori stanno in un ramo su un uniform, che la GPU
+  // salta per intero, così di giorno costano davvero zero (prima si calcolavano su ogni pixel di strada).
   let emissiveNode: N = vec3(0, 0, 0);
   if (!wc) {
     const nightRoad = smoothstep(0.35, 0.95, wetness);
@@ -140,17 +142,22 @@ export function groundSurface(base: N, paving = false, wc?: N): { colorNode: N; 
     const urbanZone = max(step(positionWorld.x, 2550), step(4750, positionWorld.x).mul(step(560, positionWorld.y)));
     const vDir = normalize(cameraPosition.sub(positionWorld));
     const grazing = pow(float(1).sub(abs(dot(vDir, normalWorld)).clamp(0, 1)), 1.8);
-    // Scie riflesse luminose nelle pozzanghere: mx_noise_float è centrato a 0 (~±0.35), quindi soglie in [-0.18, 0.26]
-    const nWarm = smoothstep(-0.16, 0.26, mx_noise_float(p.mul(0.075).add(vec2(1.7, 4.3))).mul(0.68).add(mx_noise_float(p.mul(0.24)).mul(0.32)));
-    const nShop = smoothstep(-0.20, 0.24, mx_noise_float(p.mul(0.12).add(vec2(19.4, -7.2))));
     const ripple = float(0.40).add(d.r.mul(1.15));
-    const warmPool = mix(color('#ffca78'), color('#fff0cc'), nShop);
-    const coolAccent = color('#98e4ff'); // riflesso cielo/vetrine fredde
-    const accentMask = smoothstep(0.14, 0.34, mx_noise_float(p.mul(0.09).add(vec2(-11.3, 27.1))));
-    const reflCol = mix(warmPool, coolAccent, accentMask.mul(0.45));
-    const reflStrength = nightRoad.mul(roadMask).mul(urbanZone).mul(float(0.03).add(puddle.mul(0.97)))
-      .mul(float(0.18).add(grazing.mul(0.82))).mul(nWarm).mul(ripple).mul(fade).mul(0.18);
-    emissiveNode = reflCol.mul(reflStrength);
+    const reflBase = nightRoad.mul(roadMask).mul(urbanZone).mul(float(0.03).add(puddle.mul(0.97)))
+      .mul(float(0.18).add(grazing.mul(0.82))).mul(ripple).mul(fade).mul(0.18);
+    emissiveNode = Fn(() => {
+      const e = vec3(0, 0, 0).toVar();
+      If(wetness.greaterThan(0.35), () => {
+        // Scie riflesse luminose nelle pozzanghere: mx_noise_float è centrato a 0 (~±0.35), quindi soglie in [-0.18, 0.26]
+        const nWarm = smoothstep(-0.16, 0.26, mx_noise_float(p.mul(0.075).add(vec2(1.7, 4.3))).mul(0.68).add(mx_noise_float(p.mul(0.24)).mul(0.32)));
+        const nShop = smoothstep(-0.20, 0.24, mx_noise_float(p.mul(0.12).add(vec2(19.4, -7.2))));
+        const warmPool = mix(color('#ffca78'), color('#fff0cc'), nShop);
+        const coolAccent = color('#98e4ff'); // riflesso cielo/vetrine fredde
+        const accentMask = smoothstep(0.14, 0.34, mx_noise_float(p.mul(0.09).add(vec2(-11.3, 27.1))));
+        e.assign(mix(warmPool, coolAccent, accentMask.mul(0.45)).mul(reflBase.mul(nWarm)));
+      });
+      return e;
+    })();
   }
   return { colorNode, roughnessNode, emissiveNode };
 }

@@ -106,15 +106,15 @@ export function createTimeTrial(route: Route, id: string, scene: THREE.Scene, le
         }
       }
       const rec = best ? `${t.record} ${clock(best.steps)}` : t.noRecord;
-      hud.tt.innerHTML = state === 'run'
+      setHtml(hud.tt, state === 'run'
         ? loop
           ? `<span>${t.lap} ${lap}/${laps}</span><b>${clock(steps)}</b><small>${rec}</small>`
           : `<span>${title} · ${Math.min(next, lastGate)}/${lastGate}</span><b>${clock(steps)}</b><small>${rec}</small>`
-        : `<span>${title}</span><small>${hint} · ${rec}</small>`;
+        : `<span>${title}</span><small>${hint} · ${rec}</small>`);
       const show = state === 'cool' && cool < 270;
       hud.banner.classList.toggle('on', show);
-      if (show) hud.banner.innerHTML = lost ? `${t.ttLost}<small>${hint}</small>`
-        : `${result!.medal >= 0 ? t.medals[result!.medal] : t.finished} ${clock(result!.steps)}<small>${result!.record ? t.newRecord : rec}</small>`;
+      if (show) setHtml(hud.banner, lost ? `${t.ttLost}<small>${hint}</small>`
+        : `${result!.medal >= 0 ? t.medals[result!.medal] : t.finished} ${clock(result!.steps)}<small>${result!.record ? t.newRecord : rec}</small>`);
     },
     /** Per la minimappa: la prossima porta (in guida libera la partenza). */
     target: (): [number, number] => route.gates[state === 'run' ? next : 0].p,
@@ -139,6 +139,12 @@ function clock(steps: number) {
 }
 
 // Porta: due pali e una fascia; quella di partenza a scacchi. Se ne vede una sola, la prossima.
+/** HUD a ogni frame: riscrive l'HTML solo se cambia (prima 4 eventi × innerHTML a frame = parsing e layout continui). */
+const shownHtml = new WeakMap<HTMLElement, string>();
+export function setHtml(el: HTMLElement, html: string) {
+  if (shownHtml.get(el) !== html) { el.innerHTML = html; shownHtml.set(el, html); }
+}
+
 export function buildGate(scene: THREE.Scene, start: boolean) {
   const g = new THREE.Group();
   const orange = new THREE.MeshStandardMaterial({ color: '#ff6a00', emissive: '#ff6a00', emissiveIntensity: 0.35, roughness: 0.6 });

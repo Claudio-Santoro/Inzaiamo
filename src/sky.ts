@@ -16,6 +16,9 @@ export const MOODS: MoodId[] = ['day', 'sunset', 'night'];
 export const HAZE = '#c3cfd4';
 /** Uniform condiviso con terrain.ts, backdrop.ts e city.ts così tutta l'atmosfera segue subito il cielo scelto. */
 export const hazeColor = uniform(new THREE.Color(HAZE));
+/** Direzione verso il sole (o la luna di sera) e sua luce (colore × intensità): controluce delle chiome (vegetation.ts). */
+export const sunDirection = uniform(new THREE.Vector3(0, 1, 0));
+export const sunLight = uniform(new THREE.Color(1, 1, 1));
 
 type Preset = {
   elev: number; azim: number; turb: number; ray: number; mie: number; mieG: number; clouds: number;
@@ -163,6 +166,8 @@ export function setupSky(renderer: THREE.WebGPURenderer, scene: THREE.Scene) {
 
     sun.color.set(p.sunCol);
     sun.intensity = p.sunInt;
+    sunDirection.value.copy(sunDir).normalize();
+    sunLight.value.set(p.sunCol).multiplyScalar(p.sunInt);
     hemi.color.set(p.hemiSky);
     hemi.groundColor.set(p.hemiGnd);
     hemi.intensity = p.hemiInt;
