@@ -33,6 +33,7 @@ export function hazeMaterial(maps?: Maps, bounds?: { x0: number; z0: number; sx:
   const s = groundSurface(base, false, wcNode);
   m.colorNode = mix(s.colorNode, hazeColor, smoothstep(400, 9000, distance(positionLocal, cameraPosition)).mul(0.6));
   m.roughnessNode = s.roughnessNode;
+  if (!wcNode) m.emissiveNode = s.emissiveNode;
   return m;
 }
 

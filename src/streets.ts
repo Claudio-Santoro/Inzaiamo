@@ -10,20 +10,40 @@ import * as THREE from 'three/webgpu';
 import { SIDE, sideWidth, roadWidth, junctionRadius, type P3, type Chain, type Edge } from './roadnet';
 
 type Pt = [number, number];
-type Road = { name: string; w: number; pts: P3[] };
+type Road = { name: string; w: number; pts: P3[]; surf?: 'p' | 'c' };
 
 const KERB = 0.15; // altezza del cordolo
 const ROAD_Y = 0.03, PAINT_Y = 0.05, SHOULDER_Y = 0.01; // banchina: 2 cm sotto l'asfalto, mai sotto il suolo
 const DASH = 3, GAP = 6; // mezzeria
 const rgb = (hex: string) => new THREE.Color(hex).toArray() as RGB;
 export const ROAD_COLOR = '#4a4846'; // grigio caldo: sotto il cielo un grigio freddo vira al blu
-const C_ROAD = rgb(ROAD_COLOR), C_WALK = rgb('#b9b2a4'), C_KERB = rgb('#dcd8cf'), C_PAINT = rgb('#ecebe6'), C_SHOULDER = rgb('#8c8577');
+const C_ROAD = rgb(ROAD_COLOR), C_BASOLATO = rgb('#97948c'), C_ERICE_PAVE = rgb('#8c867b');
+const C_WALK = rgb('#b9b2a4'), C_KERB = rgb('#dcd8cf'), C_PAINT = rgb('#ecebe6'), C_SHOULDER = rgb('#8c8577');
 /** Tipi di triangolo (per la verifica della rete). */
 export const CAT = { road: 1, junction: 2, walk: 3, kerb: 4, shoulder: 5, paint: 6 } as const;
+
+// Classifica la pavimentazione reale per strada (0 = asfalto, 1 = basolato centro storico, 2 = acciottolato Erice).
+const ASPHALT_PERIMETER = /Lungomare|Dante Alighieri|Ammiraglio Staiti|Regina Elena|XXX Gennaio|Vittorio Emanuele.*Piazza|Piazza Vittorio Emanuele|Regina Margherita|Fardella/i;
+const HISTORIC_PAVED = /Corso Vittorio Emanuele|Via Torrearsa|Via Giuseppe Garibaldi|Mercato del Pesce|Saturno|San Francesco|Badiella|Botteghelle|Cassaretto|Via Cuba|Via Tintori|Via Judica/i;
+function roadSurface(r: Road, isBare: boolean): 0 | 1 | 2 {
+  if (isBare || !r.pts.length) return 0;
+  const m = r.pts[Math.floor(r.pts.length / 2)];
+  const [mx, mz, my] = m;
+  // Borgo medievale di Erice: tutto selciato/acciottolato dentro le mura (tranne SP31 che è `bare`).
+  if (r.surf === 'c' || (mx > 4750 && my > 580)) return 2;
+  if (ASPHALT_PERIMETER.test(r.name)) return 0;
+  // Centro storico di Trapani: tag OSM `surface=paving_stones|sett` oppure vie del nucleo storico.
+  if (r.surf === 'p' || (mx < -1020 && (HISTORIC_PAVED.test(r.name) || (mz > 95 && mz < 525)))) return 1;
+  return 0;
+}
 
 /** builtUp(p): c'è un abitato attorno? Fuori niente marciapiedi, lampioni né sosta; bare(id): strada sempre senza
  *  (le provinciali che salgono a Erice); hill[id]: strada in salita. */
 export function streetDetails(roads: Road[], hill: boolean[] = [], builtUp: (p: Pt) => boolean = () => true, bare: (id: number) => boolean = () => false) {
+  // Pavimentazione per strada (0 = asfalto, 1 = basolato centro storico, 2 = acciottolato Erice).
+  const roadSurf: (0 | 1 | 2)[] = roads.map((r, id) => roadSurface(r, bare(id)));
+  const surfColor = (s: 0 | 1 | 2) => (s === 1 ? C_BASOLATO : s === 2 ? C_ERICE_PAVE : C_ROAD);
+
   // Incroci: nodi toccati da due o più strade. Raggio libero = carreggiata più larga + marciapiede.
   const use = new Map<string, { n: number; hw: number }>(), nk = (p: P3 | Pt) => p[0] + ',' + p[1];
   for (const r of roads) {
@@ -79,9 +99,9 @@ export function streetDetails(roads: Road[], hill: boolean[] = [], builtUp: (p: 
         list.push({ p, d: dir, sn, src, eid, side, start: fromStart, hill: up }, { p: [p[0] + dir[0] * d, p[1] + dir[1] * d, p[2]], d: dir, sn, src: -1 - src * 2 - (sg > 0 ? 0 : 1), eid: -1, side, start: fromStart, hill: up });
       }
       ends.set(nk(j), list); src++;
-      // Strisce pedonali sugli incroci veri (tre o più strade) dell'abitato, sulle strade larghe e non troppo corte,
-      // e non dove finirebbero sopra un'altra strada (incroci ammucchiati).
-      if (node(j).n >= 3 && e.w >= 7 && L > r + 8 && !bare(e.id) && builtUp([j[0], j[1]])) {
+      // Strisce pedonali sugli incroci veri (tre o più strade) dell'abitato, sulle strade asfaltate larghe e non troppo corte,
+      // e non dove finirebbero sopra un'altra strada (incroci ammucchiati). Niente strisce verniciate sul basolato storico/Erice.
+      if (roadSurf[e.id] === 0 && node(j).n >= 3 && e.w >= 7 && L > r + 8 && !bare(e.id) && builtUp([j[0], j[1]])) {
         const z = cut(pts, r - 3, r - 0.5), zm = cut(pts, r - 1.75, r - 1.75)[0];
         if (![-hw + 1, 0, hw - 1].some((o) => onRoad(off(zm, n, o), e.id))) {
           const ez = edOf(z);
@@ -113,9 +133,10 @@ export function streetDetails(roads: Road[], hill: boolean[] = [], builtUp: (p: 
     // ai capi la normale della bocca (la stessa dell'incrocio), non quella della corda fino alla stazione dopo
     const tangent = (c: P3[]) => unitNormal(c[0], c[c.length - 1]);
     ns[0] = tangent(cut(trimmed, 0, Math.min(0.5, tl))); ns[ns.length - 1] = tangent(cut(trimmed, Math.max(0, tl - 0.5), tl));
+    const surf = roadSurf[e.id], rCol = surfColor(surf);
     const E = edOf(t, ns, up ? hw : 0); // tutti i bordi in salita da qui: stessi punti per carreggiata, lati e scarpate
-    if (up) strip(H, E, t.length, -hw, hw, ROAD_Y, C_ROAD, CAT.road, eid); else strip(A, edOf(trimmed), trimmed.length, -hw, hw, ROAD_Y, C_ROAD, CAT.road, eid); // carreggiata
-    if (e.w >= 6) for (const d of dashes(trimmed, tl)) strip(B, edOf(d), d.length, -0.07, 0.07, PAINT_Y, C_PAINT, CAT.paint, eid);
+    if (up) strip(H, E, t.length, -hw, hw, ROAD_Y, rCol, CAT.road, eid); else strip(A, edOf(trimmed), trimmed.length, -hw, hw, ROAD_Y, rCol, CAT.road, eid); // carreggiata
+    if (surf === 0 && e.w >= 6) for (const d of dashes(trimmed, tl)) strip(B, edOf(d), d.length, -0.07, 0.07, PAINT_Y, C_PAINT, CAT.paint, eid);
     if (e.w < 7 && !up) return;
 
     // Lati: a pezzi di 10 m. Marciapiede nell'abitato; in salita, fuori dall'abitato, banchina; niente dove il pezzo
@@ -207,7 +228,14 @@ export function streetDetails(roads: Road[], hill: boolean[] = [], builtUp: (p: 
     if (list.length < 8) continue; // almeno due bocche
     const up = list.some((m) => m.hill), B = up ? H : F, BA = up ? H : A, own = E + jid++;
     const h = hulls.get(k)!;
-    for (let i = 1; i < h.length - 1; i++) tri(BA, h[0].p, h[i + 1].p, h[i].p, ROAD_Y, C_ROAD, CAT.junction, own); // asfalto, a ventaglio
+    // Pavimentazione incrocio: se tutte le strade che vi arrivano sono in basolato/acciottolato, anche l'incrocio è in pietra.
+    const inc = [...(atNode.get(k) ?? [])];
+    let jSurf: 0 | 1 | 2 = 0;
+    if (inc.length && inc.every((rid) => roadSurf[rid] !== 0)) {
+      jSurf = inc.some((rid) => roadSurf[rid] === 2) ? 2 : 1;
+    }
+    const jCol = surfColor(jSurf);
+    for (let i = 1; i < h.length - 1; i++) tri(BA, h[0].p, h[i + 1].p, h[i].p, ROAD_Y, jCol, CAT.junction, own); // carreggiata incrocio, a ventaglio
     const [cx, cz] = k.split(',').map(Number);
     for (let i = 0; i < h.length; i++) {
       const a = h[i], b = h[(i + 1) % h.length];
@@ -222,7 +250,7 @@ export function streetDetails(roads: Road[], hill: boolean[] = [], builtUp: (p: 
       // Angolo arrotondato: curva tra le due bocche con il vertice dove si incontrerebbero i due cordoli.
       // L'asfalto tra la corda e la curva si aggiunge a ventaglio.
       const curve = cornerCurve(a, b, l);
-      for (let i = 1; i + 1 < curve.length; i++) tri(BA, a.p, curve[i], curve[i + 1], ROAD_Y, C_ROAD, CAT.junction, own);
+      for (let i = 1; i + 1 < curve.length; i++) tri(BA, a.p, curve[i], curve[i + 1], ROAD_Y, jCol, CAT.junction, own);
       const cn = normals(curve).map((m): Pt => (m[0] * n[0] + m[1] * n[1] < 0 ? [-m[0], -m[1]] : m));
       // agli estremi la normale è quella del lato della strada che arriva, così l'angolo combacia con il suo lato
       const endN = (e: End, me?: { e: Edge }): Pt => (me ? [me.e.n[0], me.e.n[1]] : e.sn);

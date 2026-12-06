@@ -7,7 +7,7 @@
 //   mesh grafica delle strade in salita (+0 draw call, fisica/salita.bin invariati).
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { uv, texture, float, step, mix } from 'three/tsl';
+import { uv, texture, float, step, mix, max, smoothstep } from 'three/tsl';
 import { nightMix } from './facades';
 
 export const SIGN = {
@@ -27,16 +27,24 @@ export const SIGN = {
   TOWN_ERICE: 13,
   TOWN_TRAPANI: 14,
   DIR_ERICE: 15,
+  DIR_CENTRO: 16,
+  DIR_PORTO: 17,
+  DIR_FUNIVIA: 18,
+  DIR_ERICE_VETTA: 19,
+  DIR_SALINE: 20,
+  TL_GREEN: 21,
+  TL_RED: 22,
+  TL_HOUSING: 23,
 } as const;
 
 export type SignKind = (typeof SIGN)[keyof typeof SIGN];
 export type SignPlacement = { x: number; z: number; yaw: number; y: number; kind: SignKind };
 export type GuardSpan = { pts: [number, number, number][]; ns: [number, number][]; side: number; hw: number; sideW: number };
 
-const GRID = 4;
+const GRID = 5;
 const CELL_PX = 256;
 const ATLAS_PX = GRID * CELL_PX;
-const PAD = 0.008; // margine UV per evitare bleeding tra celle nei mipmap
+const PAD = 0.006; // margine UV per evitare bleeding tra celle nei mipmap
 
 function cellUV(kind: SignKind) {
   const col = kind % GRID, row = Math.floor(kind / GRID);
@@ -45,13 +53,20 @@ function cellUV(kind: SignKind) {
   return { u0, u1, v0, v1 };
 }
 
-/** Mappa tutte le UV di una geometria sul centro della cella acciaio (0,0) dell'atlante. */
-export function mapToSteelUV(geo: THREE.BufferGeometry) {
+/** Mappa tutte le UV di una geometria sul centro di una cella dell'atlante. */
+function mapToCellUV(geo: THREE.BufferGeometry, kind: SignKind) {
+  const { u0, u1, v0, v1 } = cellUV(kind);
+  const cu = (u0 + u1) * 0.5, cv = (v0 + v1) * 0.5;
   const n = geo.getAttribute('position').count;
   const out = new Float32Array(n * 2);
-  for (let i = 0; i < n; i++) { out[i * 2] = 0.125; out[i * 2 + 1] = 0.875; }
+  for (let i = 0; i < n; i++) { out[i * 2] = cu; out[i * 2 + 1] = cv; }
   geo.setAttribute('uv', new THREE.BufferAttribute(out, 2));
   return geo;
+}
+
+/** Mappa tutte le UV di una geometria sul centro della cella acciaio (0,0) dell'atlante. */
+export function mapToSteelUV(geo: THREE.BufferGeometry) {
+  return mapToCellUV(geo, SIGN.STEEL);
 }
 
 /** Atlante segnaletica italiana 1024x1024 (D.P.R. 495/1992, art. 5 L. 633/1941). */
@@ -274,6 +289,92 @@ function buildSignAtlas(): THREE.CanvasTexture | null {
     c.fillText('SP 31', s / 2, s * 0.72);
   });
 
+  // Cartelli direzionali locali (Milestone 1): ad alto contrasto per leggibilità ad alta velocità
+  const BROWN = '#6c4220', AMBER = '#f4c430';
+
+  // (16) CENTRO STORICO (bianco urbano con fascia marrone turistica)
+  cell(SIGN.DIR_CENTRO, (c, s) => {
+    c.fillStyle = WHITE; c.fillRect(0, 0, s, s);
+    c.strokeStyle = INK; c.lineWidth = 9; c.strokeRect(10, 10, s - 20, s - 20);
+    c.fillStyle = BROWN; c.fillRect(16, 16, s - 32, s * 0.24);
+    c.fillStyle = WHITE; c.font = '800 28px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText('TRAPANI', s / 2, s * 0.20);
+    c.fillStyle = INK; c.font = '800 42px sans-serif';
+    c.fillText('CENTRO', s / 2, s * 0.52);
+    c.font = '800 38px sans-serif';
+    c.fillText('STORICO ↑', s / 2, s * 0.78);
+  });
+
+  // (17) PORTO / IMBARCO EGADI (blu marittimo con icona traghetto)
+  cell(SIGN.DIR_PORTO, (c, s) => {
+    c.fillStyle = BLUE; c.fillRect(0, 0, s, s);
+    c.strokeStyle = WHITE; c.lineWidth = 8; c.strokeRect(10, 10, s - 20, s - 20);
+    c.fillStyle = WHITE; c.font = '800 46px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText('PORTO ↑', s / 2, s * 0.34);
+    c.fillStyle = AMBER; c.font = '800 27px sans-serif';
+    c.fillText('IMBARCO EGADI', s / 2, s * 0.64);
+    // Sagoma stilizzata nave/aliscafo
+    c.fillStyle = WHITE;
+    c.beginPath(); c.moveTo(s * 0.28, s * 0.84); c.lineTo(s * 0.72, s * 0.84); c.lineTo(s * 0.78, s * 0.76); c.lineTo(s * 0.22, s * 0.76); c.closePath(); c.fill();
+  });
+
+  // (18) FUNIVIA ERICE (marrone turistico con icona cabina)
+  cell(SIGN.DIR_FUNIVIA, (c, s) => {
+    c.fillStyle = BROWN; c.fillRect(0, 0, s, s);
+    c.strokeStyle = WHITE; c.lineWidth = 8; c.strokeRect(10, 10, s - 20, s - 20);
+    c.fillStyle = WHITE; c.font = '800 44px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText('FUNIVIA ↑', s / 2, s * 0.36);
+    c.fillStyle = AMBER; c.font = '800 34px sans-serif';
+    c.fillText('ERICE', s / 2, s * 0.66);
+    c.strokeStyle = WHITE; c.lineWidth = 5;
+    c.beginPath(); c.moveTo(s * 0.18, s * 0.86); c.lineTo(s * 0.82, s * 0.76); c.stroke();
+  });
+
+  // (19) ERICE VETTA SP31 (blu extraurbano con badge giallo)
+  cell(SIGN.DIR_ERICE_VETTA, (c, s) => {
+    c.fillStyle = BLUE; c.fillRect(0, 0, s, s);
+    c.strokeStyle = WHITE; c.lineWidth = 8; c.strokeRect(10, 10, s - 20, s - 20);
+    c.fillStyle = WHITE; c.font = '800 42px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText('ERICE VETTA', s / 2, s * 0.34);
+    c.fillStyle = AMBER; c.fillRect(s * 0.28, s * 0.54, s * 0.44, s * 0.28);
+    c.fillStyle = INK; c.font = '800 34px sans-serif';
+    c.fillText('SP 31 ↑', s / 2, s * 0.69);
+  });
+
+  // (20) SALINE DI TRAPANI (marrone turistico)
+  cell(SIGN.DIR_SALINE, (c, s) => {
+    c.fillStyle = BROWN; c.fillRect(0, 0, s, s);
+    c.strokeStyle = WHITE; c.lineWidth = 8; c.strokeRect(10, 10, s - 20, s - 20);
+    c.fillStyle = WHITE; c.font = '800 44px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText('SALINE', s / 2, s * 0.36);
+    c.fillStyle = AMBER; c.font = '800 30px sans-serif';
+    c.fillText('DI TRAPANI →', s / 2, s * 0.68);
+  });
+
+  // (21, 22) Lanterne semaforiche (verde / rosso accesi; usati anche in emissiveNode in TSL)
+  const drawLantern = (c: CanvasRenderingContext2D, s: number, greenLit: boolean) => {
+    c.fillStyle = '#181b1f'; c.fillRect(0, 0, s, s);
+    c.strokeStyle = '#333840'; c.lineWidth = 8; c.strokeRect(10, 10, s - 20, s - 20);
+    const drawLens = (cy: number, col: string, lit: boolean) => {
+      c.fillStyle = '#0d0f12';
+      c.beginPath(); c.arc(s / 2, cy, s * 0.145, 0, Math.PI * 2); c.fill();
+      c.fillStyle = col;
+      c.beginPath(); c.arc(s / 2, cy, s * 0.118, 0, Math.PI * 2); c.fill();
+      if (lit) {
+        c.fillStyle = '#ffffff';
+        c.globalAlpha = 0.42;
+        c.beginPath(); c.arc(s / 2, cy, s * 0.06, 0, Math.PI * 2); c.fill();
+        c.globalAlpha = 1;
+      }
+    };
+    drawLens(s * 0.21, greenLit ? '#260b0a' : '#ff2b20', !greenLit);
+    drawLens(s * 0.50, '#2b2009', false);
+    drawLens(s * 0.79, greenLit ? '#20ff66' : '#092413', greenLit);
+  };
+  cell(SIGN.TL_GREEN, (c, s) => drawLantern(c, s, true));
+  cell(SIGN.TL_RED, (c, s) => drawLantern(c, s, false));
+  cell(SIGN.TL_HOUSING, (c, s) => { c.fillStyle = '#1e2228'; c.fillRect(0, 0, s, s); });
+
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
@@ -281,19 +382,29 @@ function buildSignAtlas(): THREE.CanvasTexture | null {
   return tex;
 }
 
-/** Unico materiale condiviso tra lampioni e cartelli stradali (+0 draw call): pali metallici, facce cartelli retroriflettenti. */
+/** Unico materiale condiviso tra lampioni, cartelli stradali e semafori (+0 draw call). */
 export function createStreetHardwareMaterial() {
   const tex = buildSignAtlas();
   const mat = new THREE.MeshStandardNodeMaterial({ roughness: 0.5, metalness: 0.25 });
   const u = uv();
-  // Cella acciaio (0,0): u < 0.25 && v > 0.75
-  const isSteel = step(u.x, 0.25).mul(step(0.75, u.y));
+  // Cella acciaio (0,0) su griglia 5x5: u < 0.2 && v > 0.8
+  const isSteel = step(u.x, 0.2).mul(step(0.8, u.y));
+  // Riga semafori (row 4, v < 0.2): celle 21-22 (lanterne, u in 0.2..0.6) e 23 (scocca, u > 0.6)
+  const isTLLens = step(0.2, u.x).mul(step(u.x, 0.6)).mul(step(u.y, 0.2));
+  const isTLBox = step(0.6, u.x).mul(step(u.y, 0.2));
   if (tex) mat.colorNode = texture(tex, u);
   else mat.color = new THREE.Color('#4a5055');
-  mat.roughnessNode = mix(float(0.36), float(0.60), isSteel);
-  mat.metalnessNode = mix(float(0.06), float(0.48), isSteel);
-  // Pellicola retroriflettente leggera di sera/notte sui cartelli (zero sui pali).
-  if (tex) mat.emissiveNode = texture(tex, u).rgb.mul(float(1).sub(isSteel)).mul(nightMix).mul(0.28);
+  mat.roughnessNode = mix(mix(float(0.36), float(0.60), isSteel), float(0.48), max(isTLLens, isTLBox));
+  mat.metalnessNode = mix(mix(float(0.06), float(0.48), isSteel), float(0.18), isTLBox);
+  if (tex) {
+    const texRgb = texture(tex, u).rgb;
+    const isSign = float(1).sub(isSteel).sub(isTLLens).sub(isTLBox).max(0);
+    // Pellicola retroriflettente di sera sui cartelli + lanterne semaforiche accese giorno e notte!
+    const lensGlow = isTLLens.mul(smoothstep(0.22, 0.48, max(texRgb.r, texRgb.g)));
+    const signEm = texRgb.mul(isSign).mul(nightMix).mul(0.30);
+    const tlEm = texRgb.mul(lensGlow).mul(mix(float(1.7), float(3.8), nightMix));
+    mat.emissiveNode = signEm.add(tlEm);
+  }
   return mat;
 }
 
@@ -333,7 +444,7 @@ export function buildSignGeometries(): Map<SignKind, THREE.BufferGeometry> {
     };
     const pushBack = (ax: number, ay: number, bx: number, by: number, cx: number, cy: number) => {
       pos.push(ax * w, yCenter + ay * h, 0.025, cx * w, yCenter + cy * h, 0.025, bx * w, yCenter + by * h, 0.025);
-      uvs.push(0.125, 0.875, 0.125, 0.875, 0.125, 0.875);
+      uvs.push(0.1, 0.9, 0.1, 0.9, 0.1, 0.9);
     };
 
     // Assicura avvolgimento CCW su +Z (triangolazione a ventaglio attorno al centro).
@@ -383,6 +494,48 @@ export function buildSignGeometries(): Map<SignKind, THREE.BufferGeometry> {
   makeSign(SIGN.TOWN_ERICE, 'wide', 1.80, 0.80, 2.65, true);
   makeSign(SIGN.TOWN_TRAPANI, 'wide', 1.70, 0.72, 2.65, true);
   makeSign(SIGN.DIR_ERICE, 'wide', 1.80, 0.84, 2.85, true);
+  makeSign(SIGN.DIR_CENTRO, 'wide', 2.05, 0.98, 3.05, true);
+  makeSign(SIGN.DIR_PORTO, 'wide', 2.05, 0.98, 3.05, true);
+  makeSign(SIGN.DIR_FUNIVIA, 'wide', 2.05, 0.98, 3.05, true);
+  makeSign(SIGN.DIR_ERICE_VETTA, 'wide', 2.05, 0.98, 3.05, true);
+  makeSign(SIGN.DIR_SALINE, 'wide', 2.05, 0.98, 3.05, true);
+
+  // Semafori italiani a bandiera (palo + braccio a sbalzo -X sulla carreggiata + lanterna alta + ripetitore basso).
+  const makeTrafficLight = (kind: typeof SIGN.TL_GREEN | typeof SIGN.TL_RED) => {
+    const parts: THREE.BufferGeometry[] = [];
+    // Palo verticale in acciaio zincato + braccio a sbalzo verso -X (sopra la corsia del conducente)
+    parts.push(mapToSteelUV(new THREE.CylinderGeometry(0.075, 0.105, 5.1, 6).translate(0, 2.55, 0).toNonIndexed()));
+    parts.push(mapToSteelUV(new THREE.BoxGeometry(2.35, 0.12, 0.12).translate(-1.12, 5.02, 0).toNonIndexed()));
+    // Scatole lanterna (alta sul braccio + ripetitore sul palo) + visiere parasole
+    const addLanternBox = (cx: number, cy: number, cz: number, bw: number, bh: number, bd: number) => {
+      parts.push(mapToCellUV(new THREE.BoxGeometry(bw, bh, bd).translate(cx, cy, cz).toNonIndexed(), SIGN.TL_HOUSING));
+      // Faccia frontale (+Z) con le 3 lenti
+      const { u0, u1, v0, v1 } = cellUV(kind);
+      const x0 = cx - bw * 0.48, x1 = cx + bw * 0.48, y0 = cy - bh * 0.48, y1 = cy + bh * 0.48, zf = cz + bd * 0.5 + 0.01;
+      const face = new THREE.BufferGeometry();
+      face.setAttribute('position', new THREE.Float32BufferAttribute([
+        x0, y0, zf, x1, y0, zf, x1, y1, zf,
+        x0, y0, zf, x1, y1, zf, x0, y1, zf,
+      ], 3));
+      face.setAttribute('uv', new THREE.Float32BufferAttribute([
+        u0, v0, u1, v0, u1, v1,
+        u0, v0, u1, v1, u0, v1,
+      ], 2));
+      face.computeVertexNormals();
+      parts.push(face);
+      // 3 visiere orizzontali sopra le lenti
+      for (const fy of [0.30, 0.02, -0.26]) {
+        parts.push(mapToCellUV(new THREE.BoxGeometry(bw * 0.86, 0.03, 0.16).translate(cx, cy + bh * fy + bh * 0.12, zf + 0.08).toNonIndexed(), SIGN.TL_HOUSING));
+      }
+    };
+    addLanternBox(-1.95, 4.62, 0.04, 0.36, 1.02, 0.26);
+    addLanternBox(-0.18, 2.75, 0.08, 0.28, 0.82, 0.22);
+    const merged = mergeGeometries(parts)!;
+    parts.forEach((p) => p.dispose());
+    map.set(kind, merged);
+  };
+  makeTrafficLight(SIGN.TL_GREEN);
+  makeTrafficLight(SIGN.TL_RED);
 
   return map;
 }
@@ -485,7 +638,7 @@ export function buildGuardrails(
   return { pos: Float32Array.from(pos), col: Float32Array.from(col) };
 }
 
-/** Seleziona e posiziona i cartelli italiani su Trapani, SP31 ed Erice (deterministico, mai sull'asfalto né sopra i lampioni). */
+/** Seleziona e posiziona i cartelli italiani e i semafori su Trapani, SP31 ed Erice (deterministico, mai sull'asfalto né sopra i lampioni). */
 export function placeItalianSigns(
   roads: { name: string; w: number; pts: [number, number, number][]; oneway?: 1 }[],
   hill: boolean[],
@@ -493,6 +646,7 @@ export function placeItalianSigns(
   lamps: number[][],
   level: (x: number, z: number) => number,
   onDrive: (x: number, z: number) => boolean,
+  signals: [number, number][] = [],
 ): SignPlacement[] {
   const out: SignPlacement[] = [];
   // Griglia di prossimità per garantire spaziatura pulita tra cartelli (>= 18 m) e dai lampioni (>= 3.5 m).
@@ -505,26 +659,67 @@ export function placeItalianSigns(
     (lampGrid.get(k) ?? lampGrid.set(k, []).get(k)!).push([l[0], l[1]]);
   }
 
-  const free = (x: number, z: number, minDist = 18) => {
+  const free = (x: number, z: number, minDist = 18, lampMin = 3.5) => {
     const gx = Math.floor(x / G), gz = Math.floor(z / G);
     for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
       const k = (gx + dx + 4096) * 8192 + gz + dz + 4096;
       const list = occ.get(k);
       if (list) for (const [ox, oz] of list) if ((ox - x) ** 2 + (oz - z) ** 2 < minDist * minDist) return false;
       const ll = lampGrid.get(k);
-      if (ll) for (const [lx, lz] of ll) if ((lx - x) ** 2 + (lz - z) ** 2 < 3.5 * 3.5) return false;
+      if (ll) for (const [lx, lz] of ll) if ((lx - x) ** 2 + (lz - z) ** 2 < lampMin * lampMin) return false;
     }
-    for (const [dx, dz] of [[0, 0], [0.4, 0], [-0.4, 0], [0, 0.4], [0, -0.4]]) if (onDrive(x + dx, z + dz)) return false;
+    for (const [dx, dz] of [[0, 0], [0.45, 0], [-0.45, 0], [0, 0.45], [0, -0.45]]) if (onDrive(x + dx, z + dz)) return false;
     return true;
   };
 
-  const add = (x: number, z: number, yaw: number, kind: SignKind, minDist = 18) => {
-    if (!free(x, z, minDist)) return false;
+  const add = (x: number, z: number, yaw: number, kind: SignKind, minDist = 18, lampMin = 3.5) => {
+    if (!free(x, z, minDist, lampMin)) return false;
     const k = key(x, z);
     (occ.get(k) ?? occ.set(k, []).get(k)!).push([x, z]);
     out.push({ x, z, yaw, y: level(x, z), kind });
     return true;
   };
+
+  // 0) Semafori reali da OSM (`highway=traffic_signals`) + principali incroci di Via Fardella:
+  //    piazzati PRIMA degli altri cartelli così hanno priorità agli angoli degli incroci principali.
+  const sigPts: [number, number][] = [...signals];
+  // Aggiunge incroci chiave su Via Fardella se non già coperti da un nodo OSM entro 30 m (es. P.zza V. Emanuele)
+  for (const extra of [[-558, 50], [-25, -30], [669, -135]] as [number, number][]) {
+    if (!sigPts.some(([x, z]) => Math.hypot(x - extra[0], z - extra[1]) < 35)) sigPts.push(extra);
+  }
+  for (const [sx, sz] of sigPts) {
+    let placedHere = 0;
+    for (let id = 0; id < roads.length && placedHere < 4; id++) {
+      const r = roads[id];
+      if (r.w < 7 || hill[id] || bare(id) || r.pts.length < 2) continue;
+      const hw = r.w / 2;
+      const offTL = hw + 0.78;
+      for (let i = 0; i + 1 < r.pts.length && placedHere < 4; i++) {
+        const a = r.pts[i], b = r.pts[i + 1];
+        const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz);
+        if (l < 10) continue;
+        // Proietta il semaforo sul segmento
+        const ux = dx / l, uz = dz / l;
+        const proj = (sx - a[0]) * ux + (sz - a[1]) * uz;
+        if (proj < -12 || proj > l + 12) continue;
+        const perp = Math.abs((sx - a[0]) * uz - (sz - a[1]) * ux);
+        if (perp > hw + 10) continue;
+        // Direzioni di marcia su questa strada
+        const dirs = r.oneway ? [1] : [1, -1];
+        for (const dir of dirs) {
+          const fx = ux * dir, fz = uz * dir;
+          const rx = -fz, rz = fx;
+          // Posizione sul marciapiede destro, ~8 m prima del centro incrocio
+          const pDist = Math.max(2, Math.min(l - 2, proj - dir * 8.5));
+          const px = a[0] + ux * pDist + rx * offTL;
+          const pz = a[1] + uz * pDist + rz * offTL;
+          if (Math.hypot(px - sx, pz - sz) > 22) continue;
+          const kind = Math.abs(fx) >= Math.abs(fz) ? SIGN.TL_GREEN : SIGN.TL_RED;
+          if (add(px, pz, Math.atan2(-fx, -fz), kind, 9.5, 1.8)) placedHere++;
+        }
+      }
+    }
+  }
 
   // Mappa incroci (nodi con >= 3 strade) per attraversamenti pedonali e STOP/Dare precedenza.
   const nodeDeg = new Map<string, { n: number; maxW: number }>();
@@ -538,6 +733,7 @@ export function placeItalianSigns(
   // 1) SP31 / strade provinciali in salita: rilevamento curve su corda di ~22 m (le linee di roadnet sono smussate)
   //    per piazzare delineatori tornanti (>>>) sull'arco esterno, triangoli di pericolo curva e cartelli ERICE.
   let placedEriceDir = false, placedEriceTown = false, placedTrapaniTown = false;
+  let nDirCentro = 0, nDirPorto = 0, nDirFunivia = 0, nDirEriceVetta = 0, nDirSaline = 0;
 
   roads.forEach((r, id) => {
     const pts = r.pts;
@@ -651,11 +847,54 @@ export function placeItalianSigns(
         }
       }
 
-      // Cartello TRAPANI su Via Fardella vicino al centro
-      if (!placedTrapaniTown && r.name.includes('Fardella') && mx > -100 && mx < 600) {
+      // Cartello TRAPANI su Via Fardella vicino al centro + cartelli direzionali locali per orientamento ad alta velocità
+      const isFardella = r.name.includes('Fardella') && r.w >= 9;
+      const isManzoni = r.name.includes('Manzoni') && r.w >= 9;
+      const isLungomare = /Dante Alighieri|Regina Elena|Ammiraglio Staiti/i.test(r.name);
+      if (!placedTrapaniTown && isFardella && mx > 250 && mx < 600) {
         const dir = ux >= 0 ? 1 : -1;
         const fx = ux * dir, fz = uz * dir;
         if (add(mx - fz * offset, mz + fx * offset, Math.atan2(-fx, -fz), SIGN.TOWN_TRAPANI, 18)) placedTrapaniTown = true;
+      }
+      // Direzione ERICE VETTA (est su Via Fardella vicino alla partenza e su Via Manzoni verso la SP31)
+      if (nDirEriceVetta < 3 && ((isFardella && mx > 20 && mx < 130) || (isManzoni && mx > 1850 && mx < 2250))) {
+        const dir = ux >= 0 ? 1 : -1;
+        if (!r.oneway || dir > 0) {
+          const fx = ux * dir, fz = uz * dir;
+          if (add(mx - fz * offset, mz + fx * offset, Math.atan2(-fx, -fz), SIGN.DIR_ERICE_VETTA, 22, 2.2)) nDirEriceVetta++;
+        }
+      }
+      // Direzione FUNIVIA ERICE (est su Via Fardella e Via Manzoni)
+      if (nDirFunivia < 3 && ((isFardella && mx > 260 && mx < 560) || (isManzoni && mx > 1650 && mx < 2050))) {
+        const dir = ux >= 0 ? 1 : -1;
+        if (!r.oneway || dir > 0) {
+          const fx = ux * dir, fz = uz * dir;
+          if (add(mx - fz * offset, mz + fx * offset, Math.atan2(-fx, -fz), SIGN.DIR_FUNIVIA, 22, 2.2)) nDirFunivia++;
+        }
+      }
+      // Direzione CENTRO STORICO (ovest su Via Fardella e sud-ovest sul Lungomare)
+      if (nDirCentro < 3 && ((isFardella && mx > -520 && mx < 80) || (isLungomare && mx > -1080 && mx < -820))) {
+        const dir = ux <= 0 ? 1 : -1;
+        if (!r.oneway || dir > 0) {
+          const fx = ux * dir, fz = uz * dir;
+          if (add(mx - fz * offset, mz + fx * offset, Math.atan2(-fx, -fz), SIGN.DIR_CENTRO, 22, 2.2)) nDirCentro++;
+        }
+      }
+      // Direzione PORTO / IMBARCO EGADI (ovest su Via Fardella e verso Via Ammiraglio Staiti)
+      if (nDirPorto < 3 && ((isFardella && mx > -640 && mx < -140) || (r.name.includes('Ammiraglio Staiti') && mx > -1340 && mx < -780))) {
+        const dir = ux <= 0 ? 1 : -1;
+        if (!r.oneway || dir > 0) {
+          const fx = ux * dir, fz = uz * dir;
+          if (add(mx - fz * offset, mz + fx * offset, Math.atan2(-fx, -fz), SIGN.DIR_PORTO, 22, 2.2)) nDirPorto++;
+        }
+      }
+      // Direzione SALINE DI TRAPANI (lungo Via Ammiraglio Staiti verso est/sud e viali sud)
+      if (nDirSaline < 2 && r.name.includes('Ammiraglio Staiti') && mx > -1280 && mx < -750) {
+        const dir = ux >= 0 ? 1 : -1;
+        if (!r.oneway || dir > 0) {
+          const fx = ux * dir, fz = uz * dir;
+          if (add(mx - fz * offset, mz + fx * offset, Math.atan2(-fx, -fz), SIGN.DIR_SALINE, 22, 2.2)) nDirSaline++;
+        }
       }
 
       // Segnali periodici lungo i viali (su entrambi i lati se doppio senso): limite 50/30, attraversamento, senso unico

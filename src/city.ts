@@ -3,7 +3,7 @@ import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { streetDetails, oneFace, CAT } from './streets';
 import { roadNet, embankments, triIndex, SIDE } from './roadnet';
-import { facadeMaterial, tagBuilding } from './facades';
+import { facadeMaterial, tagBuilding, encodeBuildingMeta } from './facades';
 import { buildRoute, ANELLO_FARDELLA, ANELLO_LUNGOMARE, ANELLO_CENTRO } from './route';
 import { flatTerrain, hazeMaterial, type Terrain } from './terrain';
 import { bakeCar } from './carModel';
@@ -11,15 +11,23 @@ import { encodeSalita, decodeSalita } from './salita';
 import { detailMaterial } from './ground';
 import { addLandmarks, isReplacedByLandmark } from './landmarks';
 import { buildVegetation, type Vegetation } from './vegetation';
+import { buildUrbanProps, type UrbanProps } from './urbanProps';
 import { buildGuardrails, buildSignGeometries, createStreetHardwareMaterial, mapToSteelUV, placeItalianSigns, type SignKind } from './signage';
 import { hazeColor } from './sky';
 import { positionWorld, cameraPosition, distance, smoothstep, mix, color, float, time, mx_noise_vec3, mx_noise_float, vec2, vec3, normalize, transformNormalToView } from 'three/tsl';
 
 type Pt = [number, number];
 export type CityData = {
-  roads: { name: string; w: number; pts: Pt[]; oneway?: 1; alley?: 1 }[];
-  buildings: { h: number; pts: Pt[] }[];
+  roads: { name: string; w: number; pts: Pt[]; oneway?: 1; alley?: 1; surf?: 'p' | 'c' }[];
+  buildings: { h: number; pts: Pt[]; k?: string; s?: string; c?: string; rf?: 'p' | 'f' }[];
   trees?: Pt[];
+  treeKinds?: string;
+  pois?: [number, number, string][];
+  signals?: Pt[];
+  stops?: Pt[];
+  piers?: Pt[][];
+  walls?: Pt[][];
+  greens?: { k: 'p' | 'g' | 'f' | 'o'; pts: Pt[] }[];
   land?: Pt[][]; // terraferma e isolotti dalla costa OSM (scripts/fetch-osm.mjs)
   beach?: Pt[][]; // spiagge di sabbia, sulla terraferma a filo della costa
 };
@@ -41,6 +49,7 @@ const CASA_X = 1200, ERICE_X = 4200;
 export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrain: Terrain = flatTerrain(), pre?: Uint8Array) {
   cullBatches.length = 0;
   veg = null;
+  urban = null;
   // Terreno: Trapani è piatta. La terraferma viene dalla costa OSM, con una banchina di pietra lungo la riva; sotto c'è
   // il mare, senza fondo: chi esce dalla banchina cade in acqua (car.ts lo fa galleggiare e poi lo riporta in strada).
   const polys = data.land ?? [[[-3000, -3000], [3000, -3000], [3000, 3000], [-3000, 3000]]];
@@ -166,7 +175,7 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
   ])!);
   // sul marciapiede (o dove finisce, nelle curve); mai sull'asfalto (marciapiede che entra in un'altra strada)
   const lamps = details.lamps.filter(([x, z]) => [[0, 0], [0.3, 0], [-0.3, 0], [0, 0.3], [0, -0.3]].every(([dx, dz]) => !drive.all(x + dx, z + dz).length)).map(([x, z, a]) => [x, z, a, level(x, z)]);
-  const signs = placeItalianSigns(roads3, net.hill, bare, lamps, level, (x, z) => drive.all(x, z).length > 0);
+  const signs = placeItalianSigns(roads3, net.hill, bare, lamps, level, (x, z) => drive.all(x, z).length > 0, data.signals ?? []);
   const signGeos = buildSignGeometries();
   const lampRefs: { mesh: THREE.BatchedMesh; idx: number }[] = [];
   if (lamps.length + signs.length) {
@@ -227,7 +236,7 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
 
   // Edifici: ExtrudeGeometry triangola anche il tetto; il colore per-edificio sta nei vertici.
   const parts: THREE.BufferGeometry[] = [], roofParts: THREE.BufferGeometry[] = [];
-  const c = new THREE.Color();
+  const c = new THREE.Color(), cOsm = new THREE.Color();
   const tanks: [number, number, number, number][] = [], hidden = new Set<THREE.BufferGeometry>();
   data.buildings.forEach((b, i) => {
     if (b.pts.length < 3) return;
@@ -251,14 +260,18 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
     const pal = zone === 1 ? FACADES_OLD : zone === 2 ? FACADES_ERICE : zone === 3 ? FACADES_CASA : FACADES_NEW;
     const r = ((i * 2654435761) >>> 0) / 4294967296;
     const colHex = ligny ? '#cdb084' : pal[Math.floor(r * 7919) % pal.length];
+    c.set(colHex);
+    // Colore reale OSM se presente (armonizzato con la palette siciliana così non stona sotto il sole)
+    if (!ligny && b.c) c.lerp(cOsm.set(b.c), 0.62);
     const seed = ligny ? -1 : zone + r * 0.99;
-    tagBuilding(g, c.set(colHex), depth, seed);
+    const bmeta = ligny ? 0 : encodeBuildingMeta(b.s, b.k);
+    tagBuilding(g, c, depth, seed, bmeta);
     parts.push(g);
     if (replaced) hidden.add(g);
-    // Tetti a falde con tegole nel borgo di Erice (solo grafica: la fisica usa bGeo).
-    if (zone === 2 && !replaced) {
+    // Tetti a falde con tegole nel borgo di Erice e sugli edifici OSM con roof:shape a falde (solo grafica: la fisica usa bGeo).
+    if ((zone === 2 || (b.rf === 'p' && b.h < 16)) && !replaced) {
       const roof = pitchedRoof(b.pts, y0 + depth, depth);
-      if (roof) { tagBuilding(roof, c.set(colHex), depth, seed); roofParts.push(roof); }
+      if (roof) { tagBuilding(roof, c, depth, seed, bmeta); roofParts.push(roof); }
     }
   });
   const bGeo = mergeGeometries(parts)!; // collisioni: tutti gli edifici, nello stesso ordine di sempre (determinismo)
@@ -312,6 +325,8 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
   // Vegetazione mediterranea sui versanti (ticket 19): pini, cipressi, ulivi, macchia e agavi da WorldCover + Sentinel-2.
   // Esclude carreggiate, incroci e marciapiedi (`hard`), lasciando crescere macchia e agavi sul lato esterno delle scarpate (`level`).
   veg = buildVegetation(scene, terrain, segs, data.buildings, (x, z) => hard.top(x, z) !== null || details.solid.length > 0 && surface.top(x, z) !== null && terrain.H(x, z) === 0, level);
+  // Volumetria 3D urbana, micro-arredo italiano, muretti a secco, auto in sosta grafiche e Porto vivo (Milestone 3, solo grafica).
+  urban = buildUrbanProps(data, roads3, scene, level, (x, z) => drive.all(x, z).length > 0, parked, SEA_Y);
 
   // Partenza: a metà del tratto più lungo di Via Fardella, rivolti lungo la strada.
   const fardella = data.roads.filter((r) => r.name.includes('Fardella') && r.pts.length > 1)
@@ -374,6 +389,7 @@ function inPoly([x, z]: Pt, poly: Pt[]) {
 const CELL = 250, NEAR = 350;
 const cullBatches: { bm: THREE.BatchedMesh; ids: number[]; c: THREE.Vector3; r: number; vis: boolean }[] = [];
 let veg: Vegetation | null = null;
+let urban: UrbanProps | null = null;
 
 // Geometria non indicizzata → un BatchedMesh a riquadri di `cellSize` metri (triangoli assegnati per baricentro).
 function split(geo: THREE.BufferGeometry, mat: THREE.Material, near: number, shadow: boolean, cellSize = CELL) {
@@ -503,6 +519,7 @@ export function cullCity(p: THREE.Vector3, scale = 1) {
     for (const id of k.ids) k.bm.setVisibleAt(id, show);
   }
   veg?.update(p, scale);
+  urban?.update(p, scale);
 }
 
 // Monumenti del porto: la Torre di Ligny è un modello (landmarks.ts); qui il Castello della Colombaia sul suo isolotto
