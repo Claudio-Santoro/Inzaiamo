@@ -5,7 +5,7 @@ import { uv, uniform, float, abs, exp, clamp, smoothstep, length } from 'three/t
 import { WheeledVehicle } from './physics/jolt-vehicle.js';
 import type { Input } from './input';
 import { SEA_Y } from './city';
-import { buildCarMesh, buildCrackOverlay, buildFuatWheel, dentCar } from './carModel';
+import { buildCarMesh, buildFuatGlass, buildFuatWheel, dentCar, type CarGlass, type CarId } from './carModel';
 
 // Auto: 1200 kg, 4WD (con le gomme di Jolt la sola trazione posteriore pattina), ~62 m/s di punta.
 // Velocità massima = maxRPM·2π/60 / (gearRatio·3.42) · wheelRadius. 0-100 in 3,6 s.
@@ -120,17 +120,24 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
   const lights = new THREE.Group();
   lights.add(tailL, tailR, headBeam, headL, headR);
   lights.traverse((o) => (o.userData.noDent = true));
-  const cracks = buildCrackOverlay();
-  mesh.add(bodySlot, lights, cracks.mesh);
+  let modelId: CarId = 'fuat';
+  let glass: CarGlass = buildFuatGlass();
+  const glassSlot = new THREE.Group();
+  glassSlot.userData.noDent = true;
+  mesh.add(bodySlot, glassSlot, lights);
 
-  const applyModel = (model: { body: THREE.Group; wheel: (right: boolean) => THREE.Group }) => {
+  const applyModel = (model: { body: THREE.Group; wheel: (right: boolean) => THREE.Group; glass?: CarGlass }, id: CarId = 'fuat') => {
+    modelId = id;
     bodySlot.clear();
     bodySlot.add(model.body);
+    glassSlot.clear();
+    glass = model.glass ?? buildFuatGlass();
+    glassSlot.add(glass.group);
     wheels.forEach((w, i) => { w.clear(); w.add(model.wheel(i % 2 === 0)); });
     [bodySlot, ...wheels].forEach((o) => o.traverse((c) => (c.castShadow = true)));
-    if (zones.some((z) => z > 0)) dentCar(bodySlot, zones);
+    if (zones.some((z) => z > 0)) { dentCar(bodySlot, zones, modelId); glass.update(zones, wreck > 0); }
   };
-  applyModel({ body: buildCarMesh('#7cc8a8'), wheel: buildFuatWheel });
+  applyModel({ body: buildCarMesh('#7cc8a8'), wheel: buildFuatWheel, glass }, 'fuat');
   scene.add(mesh, ...wheels);
 
   const api = {
@@ -272,8 +279,12 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
     },
     /** Ammaccature per zona (muso, coda, destra, sinistra, tetto) e contatore versione. */
     damage: () => ({ zones, version: dented }),
-    /** Aggiorna opacità crepe parabrezza in base al danno su muso/tetto. */
-    updateCracks() { cracks.setAmount(Math.max(zones[0], zones[4], 1 - health / 100)); },
+    /** Aggiorna parabrezza, lunotto e finestrini dx/sx e ritorna i vetri appena incrinati/sfondati. */
+    updateGlass: () => glass.update(zones, wreck > 0),
+    /** Ripristina tutti i vetri integri (cambio auto/ripartenza). */
+    resetGlass: () => glass.reset(),
+    /** ID del modello auto corrente (per proteggere la fascia vetri in dentCar). */
+    modelId: () => modelId,
     /** Fattore danno subito per modello d'auto (Fuat 1.0, Porcedes 1.12, Masuki 0.80). */
     setArmor(k: number) { armor = k; },
     /** Ruote visive (per il replay rallentatore dello schianto, ticket 05). */

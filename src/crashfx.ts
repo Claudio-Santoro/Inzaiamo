@@ -5,7 +5,7 @@
 // - guida: tracce nere d'asfalto (skidmarks), fumo gomme e fiammata boost. Tutto in 4 InstancedMesh max.
 import * as THREE from 'three/webgpu';
 
-const SPARKS = 96, PUFFS = 64, SKIDS = 240, DEBRIS = 24;
+const SPARKS = 96, PUFFS = 64, SKIDS = 240, DEBRIS = 24, SHARDS = 72;
 const POSE_CAP = 110; // ~1,8 s di pose registrate per il replay al rallentatore
 // Punto d'urto per zona, nel riferimento dell'auto: muso, coda, fianco destro (+x), fianco sinistro, tetto.
 const AT: [number, number, number][] = [[0, 0, 2.1], [0, 0, -2.1], [0.95, 0, 0], [-0.95, 0, 0], [0, 0.72, -0.1]];
@@ -53,7 +53,11 @@ export function createCrashFx(scene: THREE.Scene) {
     new THREE.MeshBasicMaterial({ color: '#141518', transparent: true, opacity: 0.48, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }), SKIDS);
   const debrisMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1),
     new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.45, metalness: 0.35 }), DEBRIS);
-  for (const m of [spark, puff, skid, debrisMesh]) { m.frustumCulled = false; m.count = 0; scene.add(m); }
+  const shardGeo = new THREE.OctahedronGeometry(0.055, 0);
+  shardGeo.scale(1.65, 0.24, 1.15); // schegge sottili e appuntite di vetro temperato
+  const shardMesh = new THREE.InstancedMesh(shardGeo,
+    new THREE.MeshStandardMaterial({ color: '#e2f5ff', roughness: 0.08, metalness: 0.72, transparent: true, opacity: 0.84 }), SHARDS);
+  for (const m of [spark, puff, skid, debrisMesh, shardMesh]) { m.frustumCulled = false; m.count = 0; scene.add(m); }
   debrisMesh.castShadow = true;
 
   type P = { p: THREE.Vector3; v: THREE.Vector3; life: number; max: number; scale0: number; col: number };
@@ -63,7 +67,8 @@ export function createCrashFx(scene: THREE.Scene) {
     sc: THREE.Vector3; col: number;
     life: number; max: number;
   };
-  const sparks: P[] = [], puffs: P[] = [], debris: Deb[] = [];
+  type Shard = { p: THREE.Vector3; v: THREE.Vector3; q: THREE.Quaternion; w: THREE.Vector3; sc: number; life: number; max: number };
+  const sparks: P[] = [], puffs: P[] = [], debris: Deb[] = [], shards: Shard[] = [];
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), dq = new THREE.Quaternion(), s = new THREE.Vector3(), z = new THREE.Vector3(0, 0, 1);
   const up = new THREE.Vector3(0, 1, 0), tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3(), wPos = new THREE.Vector3();
   const lastSkid = new THREE.Vector3(1e9, 0, 1e9), col = new THREE.Color();
@@ -153,6 +158,30 @@ export function createCrashFx(scene: THREE.Scene) {
         const spec = ZONE_PARTS[i % 3][0];
         const vel = new THREE.Vector3(vx * 0.55 + (Math.random() - 0.5) * 8, 3.8 + Math.random() * 4.5, vz * 0.55 + (Math.random() - 0.5) * 8);
         spawnDebris(at, q.identity(), vel, spec.scale, spec.painted ? pHex : 0x22252b);
+      }
+    },
+
+    /** Schegge di vetro temperato che esplodono dal parabrezza, lunotto o finestrini incrinati/sfondati. */
+    shatterGlass(localPos: [number, number, number], localOut: [number, number, number], shattered: boolean, car: THREE.Object3D, carVel?: [number, number]) {
+      const origin = new THREE.Vector3(...localPos).applyQuaternion(car.quaternion).add(car.position);
+      const out = new THREE.Vector3(...localOut).normalize().applyQuaternion(car.quaternion);
+      const count = shattered ? 24 : 7;
+      for (let i = 0; i < count; i++) {
+        if (shards.length >= SHARDS) shards.shift();
+        const jitter = new THREE.Vector3((Math.random() - 0.5) * 0.75, (Math.random() - 0.5) * 0.35, (Math.random() - 0.5) * 0.75).applyQuaternion(car.quaternion);
+        const vel = out.clone().multiplyScalar((shattered ? 3.2 : 1.8) + Math.random() * (shattered ? 6.5 : 3.2));
+        vel.y += 1.4 + Math.random() * (shattered ? 3.8 : 2.0);
+        vel.x += (Math.random() - 0.5) * 4.5; vel.z += (Math.random() - 0.5) * 4.5;
+        if (carVel) { vel.x += carVel[0] * 0.65; vel.z += carVel[1] * 0.65; }
+        shards.push({
+          p: origin.clone().add(jitter),
+          v: vel,
+          q: new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.random() * 6, Math.random() * 6, Math.random() * 6)),
+          w: new THREE.Vector3((Math.random() - 0.5) * 24, (Math.random() - 0.5) * 24, (Math.random() - 0.5) * 24),
+          sc: shattered ? (0.65 + Math.random() * 1.25) : (0.45 + Math.random() * 0.65),
+          life: 0,
+          max: (shattered ? 3.2 : 1.8) + Math.random() * 1.4,
+        });
       }
     },
 
@@ -329,6 +358,31 @@ export function createCrashFx(scene: THREE.Scene) {
       }
       debrisMesh.count = n; debrisMesh.instanceMatrix.needsUpdate = true;
       if (debrisMesh.instanceColor) debrisMesh.instanceColor.needsUpdate = true;
+
+      n = 0;
+      for (let i = shards.length - 1; i >= 0; i--) {
+        const sh = shards[i]; sh.life += gdt;
+        if (sh.life > sh.max) { shards.splice(i, 1); continue; }
+        sh.v.y -= 12.0 * gdt;
+        sh.p.addScaledVector(sh.v, gdt);
+        const gy = level(sh.p.x, sh.p.z) + 0.025;
+        if (sh.p.y < gy) {
+          sh.p.y = gy;
+          if (Math.abs(sh.v.y) > 0.6) sh.v.y = -sh.v.y * 0.42;
+          else sh.v.y = 0;
+          sh.v.x *= Math.max(0, 1 - gdt * 4.5);
+          sh.v.z *= Math.max(0, 1 - gdt * 4.5);
+          sh.w.multiplyScalar(Math.max(0, 1 - gdt * 5.0));
+        }
+        const wl = sh.w.length();
+        if (wl > 0.01) {
+          dq.setFromAxisAngle(tmp2.copy(sh.w).divideScalar(wl), wl * gdt);
+          sh.q.premultiply(dq).normalize();
+        }
+        const fade = sh.life > sh.max - 0.6 ? Math.max(0, (sh.max - sh.life) / 0.6) : 1;
+        shardMesh.setMatrixAt(n++, m4.compose(sh.p, sh.q, s.setScalar(sh.sc * fade)));
+      }
+      shardMesh.count = n; shardMesh.instanceMatrix.needsUpdate = true;
 
       // Distrutta: la camera gira lenta attorno all'auto (posa di replay), più larga e mai sotto il suolo.
       if (wrecked) {

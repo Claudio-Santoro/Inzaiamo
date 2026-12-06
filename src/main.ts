@@ -169,8 +169,13 @@ renderer.setAnimationLoop((now) => {
   const dmg = car.damage();
   if (dmg.version !== dentVersion) {
     dentVersion = dmg.version;
-    dentCar(car.mesh, dmg.zones);
-    car.updateCracks();
+    dentCar(car.mesh, dmg.zones, car.modelId());
+    const glassEvents = car.updateGlass();
+    if (glassEvents.length) {
+      const anyShattered = glassEvents.some((ge) => ge.shattered);
+      audio.glass(anyShattered);
+      for (const ge of glassEvents) fx.shatterGlass(ge.pos, ge.out, ge.shattered, car.mesh, car.vel());
+    }
     dmgEls.forEach((el, i) => {
       const z = dmg.zones[i] ?? 0;
       el.classList.toggle('bad', z >= 0.65);
@@ -272,7 +277,7 @@ async function selectCar(id: CarId) {
   audio.setCar(id);
   for (const b of carsEl.querySelectorAll<HTMLButtonElement>('[data-car]')) b.setAttribute('aria-pressed', String(b.dataset.car === id));
   const model = await loadCarModel(id);
-  if (carId === id) car.setModel(model);
+  if (carId === id) car.setModel(model, id);
 }
 const initSpec = CARS.find((c) => c.id === carId) ?? CARS[0];
 carPaint = initSpec.paint;

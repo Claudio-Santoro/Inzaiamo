@@ -282,6 +282,33 @@ export function createAudio() {
         }
       }
     },
+    /** Rottura vetro temperato (parabrezza, lunotto, finestrini): schiocco netto se incrinato, cascata cristallina se sfondato. */
+    glass(shattered: boolean) {
+      if (!ctx || muted) return;
+      const now = ctx.currentTime;
+      // 1) Schiocco iniziale ad alta frequenza del vetro temperato
+      const snap = ctx.createBufferSource(), hp = ctx.createBiquadFilter(), sg = ctx.createGain();
+      snap.buffer = noise; hp.type = 'highpass'; hp.frequency.value = shattered ? 3400 : 4400;
+      sg.gain.setValueAtTime(shattered ? 0.46 : 0.24, now);
+      sg.gain.exponentialRampToValueAtTime(0.001, now + (shattered ? 0.14 : 0.055));
+      snap.connect(hp).connect(sg).connect(master);
+      snap.start(now); snap.stop(now + 0.16);
+      // 2) Cascata di tintinnii cristallini (schegge che volano e cadono)
+      const count = shattered ? 10 : 3;
+      for (let i = 0; i < count; i++) {
+        const t = now + 0.015 + i * (0.022 + Math.random() * 0.03);
+        const o = ctx.createOscillator(), g = ctx.createGain();
+        o.type = i % 2 === 0 ? 'sine' : 'triangle';
+        const f = 2900 + Math.random() * 4400;
+        o.frequency.setValueAtTime(f, t);
+        o.frequency.exponentialRampToValueAtTime(f * (0.78 + Math.random() * 0.15), t + 0.065);
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.linearRampToValueAtTime((shattered ? 0.13 : 0.07) * (1 - i / (count + 3)), t + 0.004);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05 + Math.random() * 0.05);
+        o.connect(g).connect(master);
+        o.start(t); o.stop(t + 0.12);
+      }
+    },
     /** Avviso acustico pulsante a salute bassa (ticket 05 Q11, sincronizzato col lampeggio della barra). */
     lowHealth(active: boolean, dt: number) {
       if (!active || !ctx || muted) { lowTimer = 0; return; }
