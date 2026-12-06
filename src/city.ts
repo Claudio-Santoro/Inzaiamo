@@ -292,7 +292,8 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
   parts.forEach((g) => g.dispose());
   roofParts.forEach((g) => g.dispose());
   scene.add(split(shown, facadeMaterial(), Infinity, true, 600));
-  const lmk = addLandmarks(scene, level); // la sagoma della città resta visibile fino alla foschia
+  // la sagoma della città resta visibile fino alla foschia; le Mura di Tramontana stanno fuori da strade e marciapiedi
+  const lmk = addLandmarks(scene, level, (x, z) => drive.all(x, z).length > 0 || hard.top(x, z) !== null, SEA_Y);
 
   // Collisioni edifici: una sola mesh statica con la stessa geometria che si vede.
   const v = bGeo.getAttribute('position').array as Float32Array;
@@ -321,6 +322,8 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
   });
   // alberi e oleandri nuovi: solidi come gli alberi OSM (aggiunti dopo, l'ordine dei corpi esistenti non cambia)
   if (veg.solid.length) world.createStaticCompound(veg.solid.map(([x, y, z, h, hy]) => ({ x, y, z, hx: h, hy, hz: h })));
+  // Mura di Tramontana (Milestone 5): solide, aggiunte in coda come le piante
+  world.createStaticCompound(lmk.solid.map(([x, y, z, hx, hy, hz, a]) => ({ x, y, z, hx, hy, hz, rotation: yq(a) })));
   // Volumetria 3D urbana, micro-arredo italiano, muretti a secco, auto in sosta grafiche e Porto vivo (Milestone 3, solo grafica).
   cullBatches.push(...buildUrbanProps(data, roads3, scene, level, (x, z) => drive.all(x, z).length > 0, SEA_Y).cull);
 

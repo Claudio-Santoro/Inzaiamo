@@ -6,6 +6,12 @@
 # - cattedrale-trapani.glb: Cattedrale di San Lorenzo (Corso V. Emanuele, facciata barocca a 3 archi + cupola maiolicata)
 # - gesuiti-trapani.glb: Chiesa del Collegio dei Gesuiti (Corso V. Emanuele, facciata barocca a due ordini + volute + cupola)
 # - funivia-stazione.glb: Stazione funivia Trapani-Erice (tetto curvo metallico + portale cabine)
+# Milestone 5 (città realistica), misure dalle impronte OSM, facciata verso -Y (= +Z nel gioco):
+# - purgatorio-trapani.glb: Chiesa delle Anime Sante del Purgatorio (facciata barocca a due ordini + cupola maiolicata)
+# - agostino-trapani.glb: Chiesa di Sant'Agostino (gotica: rosone, portale ogivale, contrafforti)
+# - badia-nuova-trapani.glb: Badia Nuova / Santa Maria del Soccorso (facciata barocca stretta + campanile)
+# - senatorio-trapani.glb: Palazzo Senatorio (Cavarretta) con statue e orologi + Torre dell'Orologio
+# Ogni GLB ha il suo sorgente .blend in assets/master/models/ (piano APK HD, docs/apk-hd-plan.md).
 #
 # Convenzione coordinate di gioco (come ligny.glb): Blender Z-up -> glTF Y-up automatico all'export.
 # Un solo attributo colore attivo (COLOR_0) e un solo materiale per GLB, <= 3k triangoli ciascuno.
@@ -18,6 +24,7 @@ import bmesh
 from mathutils import Matrix, Vector
 
 OUT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "src", "models"))
+MASTER_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "assets", "master", "models"))
 
 
 def srgb_to_linear(hex_str: str):
@@ -47,6 +54,31 @@ class Builder:
         verts = set(ret["verts"])
         faces = [f for f in self.bm.faces if all(v in verts for v in f.verts)]
         self._paint(faces, hex_col, jitter)
+
+    def boxy(self, cx, cy, cz, sx, sy, sz, hex_col: str, ry: float = 0.0, jitter: float = 0.04):
+        # come box, ma ruotato attorno a Y: nel piano della facciata (raggi del rosone, volute)
+        mat = Matrix.Translation((cx, cy, cz)) @ Matrix.Rotation(ry, 4, "Y") @ Matrix.Diagonal((sx, sy, sz, 1.0))
+        ret = bmesh.ops.create_cube(self.bm, size=1.0, matrix=mat)
+        verts = set(ret["verts"])
+        self._paint([f for f in self.bm.faces if all(v in verts for v in f.verts)], hex_col, jitter)
+
+    def disc(self, cx, cy, cz, r, depth, segs: int, hex_col: str):
+        # disco nel piano della facciata (asse lungo Y): rosoni, orologi
+        mat = Matrix.Translation((cx, cy, cz)) @ Matrix.Rotation(math.pi / 2, 4, "X")
+        ret = bmesh.ops.create_cone(self.bm, cap_ends=True, cap_tris=False, segments=segs, radius1=r, radius2=r, depth=depth, matrix=mat)
+        verts = set(ret["verts"])
+        self._paint([f for f in self.bm.faces if all(v in verts for v in f.verts)], hex_col, 0.0)
+
+    def ogive(self, cx, cy, z0, w, h, depth, hex_col: str):
+        # apertura ogivale: rettangolo + punta triangolare, estrusa lungo Y
+        self.box(cx, cy, z0 + h * 0.36, w, depth, h * 0.72, hex_col, jitter=0.0)
+        hw, hd = w * 0.5, depth * 0.5
+        zb, zt = z0 + h * 0.72, z0 + h
+        pts = [(-hw, -hd, zb), (hw, -hd, zb), (0, -hd, zt), (-hw, hd, zb), (hw, hd, zb), (0, hd, zt)]
+        vs = [self.bm.verts.new((cx + x, cy + y, z)) for x, y, z in pts]
+        faces = [self.bm.faces.new((vs[0], vs[2], vs[1])), self.bm.faces.new((vs[3], vs[4], vs[5])),
+                 self.bm.faces.new((vs[0], vs[3], vs[5], vs[2])), self.bm.faces.new((vs[1], vs[2], vs[5], vs[4]))]
+        self._paint(faces, hex_col, 0.0)
 
     def cyl(self, cx, cy, cz, r1, r2, h, segs: int, hex_col: str, rz: float = 0.0, jitter: float = 0.03):
         mat = Matrix.Translation((cx, cy, cz)) @ Matrix.Rotation(rz, 4, "Z")
@@ -117,6 +149,7 @@ class Builder:
 
     def export(self, filename: str):
         bpy.ops.wm.read_factory_settings(use_empty=True)
+        os.makedirs(MASTER_DIR, exist_ok=True)
         bmesh.ops.triangulate(self.bm, faces=self.bm.faces)
         bmesh.ops.recalc_face_normals(self.bm, faces=self.bm.faces)
         mesh = bpy.data.meshes.new(self.name)
@@ -145,6 +178,8 @@ class Builder:
         bpy.context.view_layer.objects.active = obj
         obj.select_set(True)
 
+        # sorgente master (.blend) accanto agli altri master HD; il GLB web va in src/models
+        bpy.ops.wm.save_as_mainfile(filepath=os.path.join(MASTER_DIR, filename.replace(".glb", ".blend")), copy=True)
         path = os.path.join(OUT_DIR, filename)
         bpy.ops.export_scene.gltf(
             filepath=path,
@@ -331,42 +366,41 @@ def build_cattedrale_trapani():
     DOME_V = "#4f7c58"   # maiolica verde
     DARK = "#26211c"
 
-    # Corpo basilicale (lungo X ~ 54 m, largo Y ~ 28 m, orientato lungo Corso V. Emanuele)
-    b.box(2, 0, 8.5, 48, 22, 17.0, TUFO)
-    b.gable_roof(2, 0, 17.0, 48.5, 22.6, 3.6, ROOF, along_x=True)
+    # Corpo basilicale sull'impronta OSM (~62 x 21 m): navata lungo X, facciata a -X sul Corso Vittorio Emanuele
+    b.box(2, 0, 8.5, 52, 13, 17.0, TUFO)
+    b.gable_roof(2, 0, 17.0, 52.5, 13.6, 3.0, ROOF, along_x=True)
     # Navate laterali più basse
-    for sy in (-13.5, 13.5):
-        b.box(2, sy, 5.5, 42, 5.5, 11.0, TUFO_DARK)
+    for sy in (-8.5, 8.5):
+        b.box(2, sy, 5.5, 46, 4.0, 11.0, TUFO_DARK)
     # Transetto
-    b.box(12, 0, 9.5, 14, 34, 19.0, TUFO)
-    b.gable_roof(12, 0, 19.0, 14.5, 34.4, 3.0, ROOF, along_x=False)
+    b.box(12, 0, 9.5, 13, 21, 19.0, TUFO)
+    b.gable_roof(12, 0, 19.0, 13.5, 21.4, 2.8, ROOF, along_x=False)
 
-    # Tamburo ottagonale + Cupola maiolicata (icona dello skyline del centro storico di Trapani!)
-    b.cyl(12, 0, 21.5, 6.8, 6.8, 5.0, 8, TUFO_LIGHT)
-    b.dome(12, 0, 24.0, 6.5, 6.2, 12, 6, DOME_G, DOME_V)
-    b.cyl(12, 0, 31.2, 1.2, 1.0, 2.4, 8, TUFO_LIGHT)  # lanterna
-    b.cyl(12, 0, 33.2, 0.2, 0.05, 1.8, 6, DOME_G)
+    # Tamburo ottagonale + Cupola maiolicata (icona dello skyline del centro storico di Trapani)
+    b.cyl(12, 0, 21.5, 5.8, 5.8, 5.0, 8, TUFO_LIGHT)
+    b.dome(12, 0, 24.0, 5.5, 5.6, 12, 6, DOME_G, DOME_V)
+    b.cyl(12, 0, 30.6, 1.1, 0.9, 2.4, 8, TUFO_LIGHT)  # lanterna
+    b.cyl(12, 0, 32.6, 0.2, 0.05, 1.8, 6, DOME_G)
 
-    # Facciata barocca rivolta sul Corso (-Y = nord/Corso V. Emanuele o -X: la facciata di San Lorenzo dà a nord-ovest/Corso!)
-    # Mettiamo il pronao monumentale sul lato sud/nord (facciata lungo il lato ovest -X = -23, fronte piazza)
-    fx = -23.0
-    b.box(fx, 0, 10.5, 2.4, 24.0, 21.0, TUFO_LIGHT)
-    # Pronao a 3 archi (barocco trapanese) con 3 portali scuri ombrosi in profondità
-    b.box(fx - 2.6, 0, 8.6, 3.8, 20.0, 2.2, TUFO_LIGHT)
-    for py in (-9.0, -3.2, 3.2, 9.0):
+    # Facciata barocca sul Corso (-X)
+    fx = -24.0
+    b.box(fx, 0, 10.5, 2.4, 21.0, 21.0, TUFO_LIGHT)
+    # Pronao a 3 archi (barocco trapanese) con 3 portali scuri in profondità
+    b.box(fx - 2.6, 0, 8.6, 3.8, 19.0, 2.2, TUFO_LIGHT)
+    for py in (-8.6, -3.0, 3.0, 8.6):
         b.box(fx - 4.0, py, 3.8, 1.3, 1.3, 7.6, TUFO_LIGHT)
-    for py, pw, ph in [(-6.1, 3.4, 6.0), (0.0, 4.2, 6.8), (6.1, 3.4, 6.0)]:
+    for py, pw, ph in [(-5.8, 3.2, 6.0), (0.0, 4.0, 6.8), (5.8, 3.2, 6.0)]:
         b.box(fx - 1.35, py, ph * 0.5, 0.5, pw, ph, DARK)
     # Ordine superiore con lesene, finestra centrale e timpano barocco
     b.box(fx - 1.2, 0, 15.0, 0.8, 3.2, 4.8, DARK)
-    for py in (-7.5, -4.0, 4.0, 7.5):
+    for py in (-7.0, -3.8, 3.8, 7.0):
         b.box(fx - 1.3, py, 14.5, 0.7, 0.8, 8.8, TUFO_LIGHT)
-    b.gable_roof(fx - 0.3, 0, 21.0, 2.6, 17.5, 3.8, TUFO_LIGHT, along_x=True)
+    b.gable_roof(fx - 0.3, 0, 21.0, 2.6, 16.0, 3.6, TUFO_LIGHT, along_x=True)
 
-    # Campanile laterale (angolo nord-est della facciata)
-    b.box(fx + 2.0, -13.5, 14.5, 6.2, 6.2, 29.0, TUFO_LIGHT)
-    b.box(fx + 2.0, -13.5, 22.0, 6.6, 6.6, 0.6, TUFO_DARK)
-    b.dome(fx + 2.0, -13.5, 29.0, 2.8, 3.6, 8, 4, DOME_G, DOME_V)
+    # Campanile all'angolo della facciata
+    b.box(fx + 2.5, -8.0, 14.5, 5.4, 5.4, 29.0, TUFO_LIGHT)
+    b.box(fx + 2.5, -8.0, 22.0, 5.8, 5.8, 0.6, TUFO_DARK)
+    b.dome(fx + 2.5, -8.0, 29.0, 2.5, 3.4, 8, 4, DOME_G, DOME_V)
 
     b.export("cattedrale-trapani.glb")
 
@@ -438,6 +472,160 @@ def build_funivia_stazione():
     b.export("funivia-stazione.glb")
 
 
+def build_purgatorio_trapani():
+    # Chiesa delle Anime Sante del Purgatorio (Trapani, custodisce i Misteri): impronta OSM 28 x 17,3 m, facciata
+    # barocca in tufo a due ordini su Via San Francesco d'Assisi e grande cupola maiolicata sul presbiterio.
+    b = Builder("PurgatorioTrapani")
+    TUFO, TL, TD, ROOF, DARK = "#d4b47c", "#e6cfa2", "#b08d5a", "#a2583a", "#231d18"
+    b.box(0, 1.0, 7.5, 16.5, 25.5, 15.0, TUFO)
+    b.gable_roof(0, 1.0, 15.0, 17.0, 26.0, 3.0, ROOF, along_x=False)
+    # cupola su tamburo con finestre, lanterna
+    b.cyl(0, 7.5, 18.0, 5.0, 5.0, 4.0, 12, TL)
+    for k in range(6):
+        a = k * math.pi / 3
+        b.box(math.cos(a) * 5.0, 7.5 + math.sin(a) * 5.0, 18.2, 0.9, 0.9, 2.2, DARK, rz=a)
+    b.dome(0, 7.5, 20.0, 4.8, 5.0, 14, 6, "#4f7c58", "#d8b44c")
+    b.cyl(0, 7.5, 25.8, 0.9, 0.7, 2.0, 8, TL)
+    b.cyl(0, 7.5, 27.4, 0.15, 0.04, 1.4, 6, "#d8b44c")
+    # facciata: primo ordine largo, cornicione, secondo ordine stretto con timpano, volute di raccordo
+    fy = -12.6
+    b.box(0, fy, 5.0, 17.3, 1.6, 10.0, TL)
+    b.box(0, fy - 0.25, 10.3, 18.0, 2.1, 0.8, TD)
+    b.box(0, fy, 14.2, 10.5, 1.4, 7.2, TL)
+    b.gable_roof(0, fy, 17.8, 11.2, 1.8, 2.4, TL, along_x=False)
+    for sx in (-1, 1):
+        b.boxy(sx * 6.6, fy, 12.2, 3.4, 1.2, 1.1, TL, ry=sx * 0.55)
+        b.box(sx * 8.2, fy - 0.2, 11.4, 0.9, 0.9, 1.4, TL)  # pinnacoli
+    for lx in (-7.8, -5.2, -2.6, 2.6, 5.2, 7.8):
+        b.box(lx, fy - 0.95, 4.9, 0.7, 0.5, 9.6, TL)
+    for lx in (-4.6, -2.4, 2.4, 4.6):
+        b.box(lx, fy - 0.85, 14.0, 0.6, 0.45, 6.6, TL)
+    b.box(0, fy - 0.9, 2.9, 2.8, 0.4, 5.8, DARK)          # portale
+    b.box(0, fy - 1.05, 6.3, 3.8, 0.7, 0.8, TD)           # timpano del portale
+    b.box(0, fy - 0.85, 14.0, 2.2, 0.4, 3.4, DARK)        # finestrone
+    for sx in (-1, 1):
+        b.box(sx * 4.0, fy - 0.9, 3.4, 1.3, 0.35, 2.6, DARK)  # nicchie laterali
+    # finestre alte sui fianchi
+    for y in (-6.0, 0.0, 6.0):
+        for sx in (-1, 1):
+            b.box(sx * 8.3, y, 11.5, 0.3, 1.4, 2.6, DARK)
+    b.export("purgatorio-trapani.glb")
+
+
+def build_agostino_trapani():
+    # Chiesa di Sant'Agostino (Trapani, XIV sec., Piazzetta Saturno): impronta OSM 35,6 x 13,4 m, facciata gotica
+    # liscia con grande rosone traforato, portale ogivale strombato e contrafforti sui fianchi.
+    b = Builder("AgostinoTrapani")
+    PIETRA, PL, PD, ROOF, DARK = "#cdb68e", "#dfcca6", "#a98f66", "#9a5a3e", "#221c17"
+    b.box(0, 0.5, 7.0, 13.0, 34.5, 14.0, PIETRA)
+    b.gable_roof(0, 0.5, 14.0, 13.5, 35.0, 3.6, ROOF, along_x=False)
+    fy = -17.4
+    b.box(0, fy, 7.5, 13.4, 1.4, 15.0, PL)
+    b.gable_roof(0, fy, 15.0, 13.6, 1.6, 3.8, PL, along_x=False)
+    # rosone: cornice, disco scuro, 12 raggi e mozzo
+    b.disc(0, fy - 0.75, 10.6, 2.9, 0.35, 24, PL)
+    b.disc(0, fy - 0.85, 10.6, 2.45, 0.3, 24, DARK)
+    for k in range(6):
+        b.boxy(0, fy - 1.0, 10.6, 0.16, 0.25, 4.8, PL, ry=k * math.pi / 6)
+    b.disc(0, fy - 1.05, 10.6, 0.55, 0.3, 12, PL)
+    # portale ogivale strombato (tre ghiere che rientrano)
+    for k, (w, h) in enumerate([(5.2, 7.4), (4.4, 6.6), (3.4, 5.6)]):
+        b.ogive(0, fy - 1.1 + k * 0.22, 0, w, h, 0.5, PD if k == 1 else PL)
+    b.ogive(0, fy - 0.5, 0, 2.6, 4.8, 0.5, DARK)
+    # campaniletto a vela sul colmo della facciata
+    b.box(0, fy, 20.0, 2.6, 0.9, 2.4, PL)
+    b.box(0, fy - 0.5, 19.8, 1.0, 0.3, 1.3, DARK)
+    # contrafforti e monofore ogivali sui fianchi
+    for y in (-12.0, -5.5, 1.0, 7.5, 14.0):
+        for sx in (-1, 1):
+            b.box(sx * 6.9, y, 5.0, 1.0, 1.3, 10.0, PD)
+    for y in (-8.8, -2.3, 4.2, 10.8):
+        for sx in (-1, 1):
+            b.ogive(sx * 6.55, y, 7.0, 1.1, 3.6, 0.3, DARK)
+    b.export("agostino-trapani.glb")
+
+
+def build_badia_nuova_trapani():
+    # Badia Nuova / Santa Maria del Soccorso (Trapani): impronta OSM 30 x 9,8 m, facciata barocca stretta a due
+    # ordini con portale a colonne, finestrone e fastigio, campanile sul retro.
+    b = Builder("BadiaNuovaTrapani")
+    TUFO, TL, TD, ROOF, DARK = "#d9bb86", "#ead6ae", "#b4925f", "#a45c3c", "#241e18"
+    b.box(0, 0.6, 8.0, 9.6, 28.8, 16.0, TUFO)
+    b.gable_roof(0, 0.6, 16.0, 10.0, 29.2, 2.6, ROOF, along_x=False)
+    fy = -14.4
+    b.box(0, fy, 6.0, 9.8, 1.4, 12.0, TL)
+    b.box(0, fy - 0.2, 12.3, 10.4, 1.8, 0.7, TD)
+    b.box(0, fy, 15.6, 7.2, 1.2, 6.0, TL)
+    b.gable_roof(0, fy, 18.6, 7.8, 1.6, 2.0, TL, along_x=False)
+    for sx in (-1, 1):
+        b.boxy(sx * 4.3, fy, 13.8, 2.4, 1.0, 0.9, TL, ry=sx * 0.6)
+        b.cyl(sx * 1.9, fy - 1.0, 3.2, 0.32, 0.28, 6.4, 8, TL)  # colonne del portale
+        b.box(sx * 4.3, fy - 0.85, 6.0, 0.7, 0.45, 11.6, TL)    # lesene d'angolo
+        b.box(sx * 3.0, fy - 0.85, 15.4, 0.5, 0.4, 5.4, TL)
+    b.box(0, fy - 1.15, 6.8, 4.8, 0.8, 0.9, TD)   # trabeazione del portale
+    b.box(0, fy - 0.8, 2.9, 2.4, 0.4, 5.8, DARK)
+    b.box(0, fy - 0.8, 15.2, 1.8, 0.4, 3.2, DARK)
+    b.disc(0, fy - 0.75, 9.3, 0.9, 0.3, 16, DARK)  # oculo
+    # campanile sul retro con cella campanaria aperta e cupolino
+    by = 12.5
+    b.box(3.4, by, 11.0, 3.4, 3.4, 22.0, TL)
+    for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+        b.box(3.4 + dx * 1.72, by + dy * 1.72, 20.2, 0.3 if dx else 1.2, 0.3 if dy else 1.2, 2.0, DARK)
+    b.dome(3.4, by, 22.0, 1.9, 2.0, 8, 3, "#4f7c58", "#d8b44c")
+    for y in (-8.0, -2.0, 4.0):
+        for sx in (-1, 1):
+            b.box(sx * 4.85, y, 10.5, 0.3, 1.3, 2.6, DARK)
+    b.export("badia-nuova-trapani.glb")
+
+
+def build_senatorio_trapani():
+    # Palazzo Senatorio (Palazzo Cavarretta, Trapani): chiude il Corso Vittorio Emanuele con la facciata barocca
+    # a due ordini di colonne, attico con statue e due orologi; accanto la Torre dell'Orologio con la cella campanaria.
+    # Facciata larga 12,4 m lungo X, profondità 7,8 m lungo Y (impronta OSM); torre a -X.
+    b = Builder("SenatorioTrapani")
+    MARMO, TL, TD, DARK, STAT = "#e9dfca", "#dcc59b", "#b59765", "#211b16", "#efe9dc"
+    b.box(0, 0.5, 10.0, 12.4, 7.8, 20.0, TL)
+    fy = -3.6
+    # primo ordine: tre arcate scure e quattro colonne
+    for x in (-3.9, 0.0, 3.9):
+        b.box(x, fy - 0.3, 2.6, 2.6, 0.6, 5.2, DARK)
+        b.disc(x, fy - 0.35, 5.2, 1.3, 0.55, 12, DARK)
+    for x in (-5.9, -1.95, 1.95, 5.9):
+        b.cyl(x, fy - 0.9, 3.4, 0.38, 0.34, 6.8, 10, MARMO)
+    b.box(0, fy - 0.8, 7.3, 13.2, 1.2, 1.0, MARMO)   # trabeazione
+    # secondo ordine: balcone continuo, tre finestre, colonne
+    b.box(0, fy - 1.2, 8.1, 11.6, 1.4, 0.25, TD)
+    for x in (-3.9, 0.0, 3.9):
+        b.box(x, fy - 0.3, 10.6, 1.7, 0.5, 3.6, DARK)
+        b.box(x, fy - 0.5, 12.8, 2.2, 0.6, 0.5, MARMO)
+    for x in (-5.9, -1.95, 1.95, 5.9):
+        b.cyl(x, fy - 0.9, 11.0, 0.32, 0.29, 5.4, 10, MARMO)
+    b.box(0, fy - 0.8, 14.2, 13.2, 1.2, 0.9, MARMO)  # cornicione
+    # attico con due orologi e statue sulla balaustra
+    b.box(0, fy, 16.6, 10.0, 1.0, 3.8, MARMO)
+    for x in (-2.6, 2.6):
+        b.disc(x, fy - 0.55, 16.7, 1.15, 0.2, 20, "#3a3128")
+        b.disc(x, fy - 0.68, 16.7, 0.95, 0.15, 20, "#f4efe2")
+        b.boxy(x, fy - 0.8, 16.95, 0.12, 0.08, 0.6, DARK)
+        b.boxy(x + 0.2, fy - 0.8, 16.7, 0.45, 0.08, 0.1, DARK)
+    b.gable_roof(0, fy, 18.5, 5.0, 1.2, 1.6, MARMO, along_x=False)
+    for x in (-5.6, -3.8, 3.8, 5.6):
+        b.cyl(x, fy - 0.2, 15.4, 0.3, 0.3, 0.5, 8, MARMO)
+        b.cyl(x, fy - 0.2, 16.4, 0.22, 0.28, 1.6, 8, STAT)
+        b.cyl(x, fy - 0.2, 17.4, 0.18, 0.18, 0.4, 8, STAT)
+    # Torre dell'Orologio: fusto, quadranti su due lati, cella campanaria aperta e cuspide
+    tx, ty = -8.9, 1.8
+    b.box(tx, ty, 10.5, 4.7, 6.2, 21.0, "#cfb487")
+    b.box(tx, ty, 21.2, 5.1, 6.6, 0.5, TD)
+    b.disc(tx, ty - 3.15, 18.0, 1.3, 0.2, 20, "#2f3a52")
+    b.disc(tx, ty - 3.28, 18.0, 1.05, 0.15, 20, "#e8d58c")
+    for dx, dy in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
+        b.box(tx + dx * 2.0, ty + dy * 2.7, 22.6, 0.5, 0.5, 2.4, "#cfb487")
+    b.box(tx, ty, 23.9, 4.9, 6.4, 0.4, TD)
+    b.cyl(tx, ty, 25.0, 1.8, 0.1, 1.9, 4, "#8d6e4c", rz=math.pi / 4)
+    b.export("senatorio-trapani.glb")
+
+
 if __name__ == "__main__":
     os.makedirs(OUT_DIR, exist_ok=True)
     build_castello_venere()
@@ -447,4 +635,8 @@ if __name__ == "__main__":
     build_cattedrale_trapani()
     build_gesuiti_trapani()
     build_funivia_stazione()
+    build_purgatorio_trapani()
+    build_agostino_trapani()
+    build_badia_nuova_trapani()
+    build_senatorio_trapani()
     print("ALL LANDMARKS DONE.")

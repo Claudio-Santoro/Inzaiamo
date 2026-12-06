@@ -1,11 +1,13 @@
 // Landmark modellati in Blender (ticket 18): GLB con colori nei vertici, un materiale con grana pietra/tufo TSL,
 // orientati come il gioco (x est, z sud) e posati sulle impronte OSM (solo grafica: le collisioni restano quelle
 // degli edifici OSM in city.ts, così la fisica non cambia). Include la Funivia Trapani–Erice con piloni, funi e
-// 16 cabine animate in 1 InstancedMesh (fuori dal passo fisso).
+// 16 cabine animate in 1 InstancedMesh (fuori dal passo fisso), le Mura di Tramontana (solide, collisioni in
+// city.ts) e i fari architetturali di sera (Milestone 5).
 import * as THREE from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { vertexColor, positionWorld, cameraPosition, distance, smoothstep, mix, float, mx_noise_float, color } from 'three/tsl';
+import { vertexColor, positionWorld, positionLocal, normalLocal, cameraPosition, distance, smoothstep, float, mx_noise_float, color, exp, abs, cos } from 'three/tsl';
+import { nightMix } from './facades';
 import lignyUrl from './models/ligny.glb?url';
 import castelloUrl from './models/castello-venere.glb?url';
 import balioUrl from './models/torri-balio.glb?url';
@@ -14,6 +16,10 @@ import portaUrl from './models/porta-trapani.glb?url';
 import cattedraleUrl from './models/cattedrale-trapani.glb?url';
 import gesuitiUrl from './models/gesuiti-trapani.glb?url';
 import funiviaUrl from './models/funivia-stazione.glb?url';
+import purgatorioUrl from './models/purgatorio-trapani.glb?url';
+import agostinoUrl from './models/agostino-trapani.glb?url';
+import badiaUrl from './models/badia-nuova-trapani.glb?url';
+import senatorioUrl from './models/senatorio-trapani.glb?url';
 
 export type LandmarkSpec = {
   name: string;
@@ -25,6 +31,8 @@ export type LandmarkSpec = {
   hideRadius?: number;
   /** Tinta correttiva moltiplicativa (es. pietra più grigia per la Torre di Ligny). */
   tint?: string;
+  /** Fari architetturali dal basso di sera (intensità; 0 o assente: spenti). */
+  uplight?: number;
 };
 
 // Stazioni della Funivia Trapani–Erice (Casa Santa → piazzale Porta Trapani, 2,80 km in linea retta, libere dalle carreggiate).
@@ -34,13 +42,18 @@ const FUNIVIA_YAW = Math.atan2(FUNIVIA_MONTE[0] - FUNIVIA_VALLE[0], FUNIVIA_MONT
 
 /** Tutti i landmark GLB di Trapani ed Erice (coordinate di gioco, m). */
 export const LANDMARKS: LandmarkSpec[] = [
-  { name: 'Torre di Ligny', url: lignyUrl, x: -2460.3, z: -34.78, yaw: 0, hideRadius: 30, tint: '#d6d4cc' },
-  { name: 'Cattedrale di San Lorenzo', url: cattedraleUrl, x: -1555.1, z: 376.8, yaw: -0.19, hideRadius: 28 },
-  { name: 'Collegio dei Gesuiti', url: gesuitiUrl, x: -1682.5, z: 387.6, yaw: -0.22, hideRadius: 20 },
+  { name: 'Torre di Ligny', url: lignyUrl, x: -2460.3, z: -34.78, yaw: 0, hideRadius: 30, tint: '#d6d4cc', uplight: 1 },
+  // Centro storico sulle impronte OSM, facciata verso la strada (Milestone 5: San Lorenzo e Gesuiti erano su altri isolati)
+  { name: 'Cattedrale di San Lorenzo', url: cattedraleUrl, x: -1503.0, z: 369.7, yaw: 1.37, hideRadius: 6, uplight: 1 },
+  { name: 'Collegio dei Gesuiti', url: gesuitiUrl, x: -1404.0, z: 408.5, yaw: -0.233, hideRadius: 10, uplight: 1 },
+  { name: 'Anime Sante del Purgatorio', url: purgatorioUrl, x: -1560.8, z: 490.3, yaw: 2.919, hideRadius: 6, uplight: 1 },
+  { name: "Sant'Agostino", url: agostinoUrl, x: -1330.6, z: 497.7, yaw: -1.98, hideRadius: 9, uplight: 0.8 },
+  { name: 'Badia Nuova', url: badiaUrl, x: -1305.8, z: 292.7, yaw: 2.794, hideRadius: 6, uplight: 0.8 },
+  { name: 'Palazzo Senatorio e Torre dell\'Orologio', url: senatorioUrl, x: -1350.0, z: 437.8, yaw: -1.753, hideRadius: 10, uplight: 1.1 },
   { name: 'Porta Trapani', url: portaUrl, x: 5144.9, z: -1886.0, yaw: -1.141 },
   { name: 'Real Duomo di Erice', url: duomoUrl, x: 5178.0, z: -1984.0, yaw: -0.78, hideRadius: 24 },
   { name: 'Torri del Balio', url: balioUrl, x: 5681.5, z: -1880.0, yaw: -0.22, hideRadius: 22 },
-  { name: 'Castello di Venere', url: castelloUrl, x: 5786.1, z: -1813.5, yaw: -0.71, hideRadius: 55 },
+  { name: 'Castello di Venere', url: castelloUrl, x: 5786.1, z: -1813.5, yaw: -0.71, hideRadius: 55, uplight: 1.2 },
   { name: 'Funivia Valle', url: funiviaUrl, x: FUNIVIA_VALLE[0], z: FUNIVIA_VALLE[1], yaw: FUNIVIA_YAW + Math.PI },
   { name: 'Funivia Monte', url: funiviaUrl, x: FUNIVIA_MONTE[0], z: FUNIVIA_MONTE[1], yaw: FUNIVIA_YAW },
 ];
@@ -51,8 +64,9 @@ export function isReplacedByLandmark(cx: number, cz: number) {
   return false;
 }
 
-/** Materiale TSL condiviso per i landmark: colori nei vertici + grana pietra/tufo siciliano + roughness viva. */
-function stoneLandmarkMaterial(tintHex?: string) {
+/** Materiale TSL condiviso per i landmark: colori nei vertici + grana pietra/tufo siciliano + roughness viva.
+ *  `uplight`: fari caldi dal basso di sera (solo pareti, coni a ventaglio, sfumano salendo da `y0`): costo quasi zero. */
+function stoneLandmarkMaterial(tintHex?: string, uplight = 0, y0 = 0) {
   const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.88, metalness: 0.04, flatShading: true });
   const distFade = float(1).sub(smoothstep(90, 550, distance(positionWorld, cameraPosition)));
   const g1 = mx_noise_float(positionWorld.mul(0.32));
@@ -62,17 +76,29 @@ function stoneLandmarkMaterial(tintHex?: string) {
   if (tintHex) col = col.mul(color(tintHex));
   m.colorNode = col.mul(float(1).add(grain.mul(0.14).mul(distFade)));
   m.roughnessNode = float(0.86).add(grain.mul(0.08)).clamp(0.76, 0.96);
+  if (uplight) {
+    const y = positionLocal.y.sub(y0);
+    const fall = exp(y.negate().div(5)).mul(0.92).add(0.08).mul(smoothstep(-0.3, 0.8, y));
+    const cones = cos(positionLocal.x.mul(0.7)).mul(cos(positionLocal.z.mul(0.7))).mul(0.5).add(0.5);
+    const walls = float(1).sub(abs(normalLocal.y));
+    m.emissiveNode = col.rgb.mul(color('#ffcf9c')).mul(nightMix.mul(uplight * 0.2).mul(fall).mul(cones).mul(walls));
+  }
   return m;
 }
 
 /** Carica i landmark GLB e costruisce piloni, funi e cabine animate della Funivia Trapani–Erice. */
-export function addLandmarks(scene: THREE.Scene, level: (x: number, z: number) => number = () => 0) {
+export function addLandmarks(
+  scene: THREE.Scene,
+  level: (x: number, z: number) => number = () => 0,
+  paved: (x: number, z: number) => boolean = () => false,
+  seaY = -0.8,
+) {
   const loader = new GLTFLoader();
-  const baseMat = stoneLandmarkMaterial();
   const matCache = new Map<string, THREE.Material>();
 
   for (const l of LANDMARKS) {
-    const mat = l.tint ? (matCache.get(l.tint) ?? matCache.set(l.tint, stoneLandmarkMaterial(l.tint)).get(l.tint)!) : baseMat;
+    const key = `${l.tint ?? ''}|${l.uplight ?? 0}`;
+    const mat = matCache.get(key) ?? matCache.set(key, stoneLandmarkMaterial(l.tint, l.uplight)).get(key)!;
     loader.load(l.url, (g) => {
       const y = l.x < 1500 ? 0 : level(l.x, l.z);
       g.scene.position.set(l.x, y, l.z);
@@ -90,9 +116,67 @@ export function addLandmarks(scene: THREE.Scene, level: (x: number, z: number) =
 
   // Funivia Trapani–Erice: 10 piloni + 2 funi portanti in 1 mesh e 16 cabine rosse/argento animate in 1 InstancedMesh.
   const funivia = buildCableway(scene, level);
+  const mura = buildMura(paved, seaY);
+  scene.add(mura.mesh);
   return {
     update(dt: number) { funivia.update(dt); },
+    /** Collisioni delle Mura di Tramontana: [x, y, z, mezza larghezza, mezza altezza, mezza lunghezza, yaw]. */
+    solid: mura.solid,
   };
+}
+
+// Mura di Tramontana (Trapani, costa nord): tracciato delle vie OSM barrier=city_wall 162153711 e 1243551700 (ODbL).
+// Camminamento sopra, parapetto lato mare, piede nell'acqua; costruite verso il mare, staccate da strade e marciapiedi.
+const MURA: [number, number][][] = [
+  [[-2004.4, 210.7], [-1978.7, 207.7], [-1942.3, 204.6], [-1902.6, 198.8], [-1864.7, 191.4], [-1839.7, 185], [-1830, 182.1]],
+  [[-1818.6, 240], [-1797.9, 265.9], [-1791.2, 274.2], [-1768.5, 288.1], [-1740.5, 301.2], [-1734.4, 314], [-1718.1, 317.1], [-1692.7, 321.3],
+    [-1669.8, 325.6], [-1652.8, 325.8], [-1640, 325.1], [-1619.7, 322.7], [-1596, 313.3], [-1571.6, 312.4], [-1556.2, 306.4]],
+];
+
+function buildMura(paved: (x: number, z: number) => boolean, seaY: number) {
+  const T = 4.5, TOP = 3.2, PAR = 4.3, PT = 0.6, foot = seaY - 1, SCARP = 1.4; // scarpa: il piede sporge verso il mare
+  const pos: number[] = [], col: number[] = [], solid: [number, number, number, number, number, number, number][] = [];
+  const cWall = new THREE.Color('#c7a978'), cTop = new THREE.Color('#b3a487'), cPar = new THREE.Color('#d6bd8f');
+  const quad = (a: number[], b: number[], c: number[], d: number[], k: THREE.Color) => {
+    pos.push(...a, ...b, ...c, ...a, ...c, ...d);
+    for (let i = 0; i < 6; i++) col.push(k.r, k.g, k.b);
+  };
+  for (const line of MURA) {
+    // normale verso il mare (nord, z minore) per vertice, media dei tratti vicini
+    const n = line.map((_, i) => {
+      const a = line[Math.max(0, i - 1)], b = line[Math.min(line.length - 1, i + 1)], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz);
+      return [dz / l, -dx / l];
+    });
+    if (n.reduce((s, v) => s + v[1], 0) > 0) for (const v of n) { v[0] = -v[0]; v[1] = -v[1]; }
+    // bordo interno: almeno 1,5 m dalla linea OSM e fuori da carreggiate e marciapiedi per tutto lo spessore
+    const inner = line.map(([x, z], i) => {
+      let o = 1.5;
+      while (o < 9 && [0, T / 2, T].some((t) => paved(x + n[i][0] * (o + t), z + n[i][1] * (o + t)))) o += 0.5;
+      return o;
+    });
+    const P = (i: number, o: number, y: number) => [line[i][0] + n[i][0] * o, y, line[i][1] + n[i][1] * o];
+    for (let i = 0; i + 1 < line.length; i++) {
+      const a0 = inner[i], b0 = inner[i + 1], a1 = a0 + T, b1 = b0 + T;
+      quad(P(i, a0, 0), P(i + 1, b0, 0), P(i + 1, b0, TOP), P(i, a0, TOP), cWall);                  // fronte verso la città
+      quad(P(i, a0, TOP), P(i + 1, b0, TOP), P(i + 1, b1 - PT, TOP), P(i, a1 - PT, TOP), cTop);     // camminamento
+      quad(P(i, a1 - PT, TOP), P(i + 1, b1 - PT, TOP), P(i + 1, b1 - PT, PAR), P(i, a1 - PT, PAR), cPar);
+      quad(P(i, a1 - PT, PAR), P(i + 1, b1 - PT, PAR), P(i + 1, b1, PAR), P(i, a1, PAR), cPar);     // parapetto
+      quad(P(i, a1, PAR), P(i + 1, b1, PAR), P(i + 1, b1 + SCARP, foot), P(i, a1 + SCARP, foot), cWall); // scarpa sul mare
+      const [ax, , az] = P(i, (a0 + a1) / 2, 0), [bx, , bz] = P(i + 1, (b0 + b1) / 2, 0), len = Math.hypot(bx - ax, bz - az);
+      solid.push([(ax + bx) / 2, (foot + PAR) / 2, (az + bz) / 2, T / 2, (PAR - foot) / 2, len / 2 + 0.3, Math.atan2(bx - ax, bz - az)]);
+    }
+    for (const [i, s] of [[0, 1], [line.length - 1, -1]]) { // testate
+      const o0 = inner[i], o1 = o0 + T, f = s > 0 ? (a: number[], b: number[], c: number[], d: number[]) => quad(a, b, c, d, cWall) : (a: number[], b: number[], c: number[], d: number[]) => quad(d, c, b, a, cWall);
+      f(P(i, o1 + SCARP, foot), P(i, o0, foot), P(i, o0, TOP), P(i, o1, PAR));
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  geo.computeVertexNormals();
+  const mesh = new THREE.Mesh(geo, stoneLandmarkMaterial(undefined, 0.9, seaY));
+  mesh.castShadow = mesh.receiveShadow = true;
+  return { mesh, solid };
 }
 
 function buildCableway(scene: THREE.Scene, level: (x: number, z: number) => number) {
