@@ -34,6 +34,7 @@ export const ASSIST = {
   yaw: 0.4, aMax: 48, grip: 0.24, drift: 0.85, driftGrip: 0.035, driftDecel: 3, steerLow: 0.48, steerHigh: 0.14, L: 2.7,
   steerIn: 10, steerInFall: 3, steerOut: 16, steerCounter: 18, steerCurve: 0.25, driftIn: 12, driftOut: 4.2, brake: 3,
   airLevel: 4, // ticket 30: in volo beccheggio e rollio si smorzano (1/s), si atterra sulle ruote
+  rollMax: 15 * (Math.PI / 180), rollBack: 1.5, // ticket 33: a terra oltre 15° di rollio l'auto torna giù (rad/s)
 };
 
 export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x: number; z: number; heading: number; level?: (x: number, z: number) => number }) {
@@ -250,6 +251,16 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
       if (car.airborne && !wreck && !wet) {
         const av = bi.GetAngularVelocity(id), k = Math.max(0, 1 - ASSIST.airLevel * h);
         sv.Set(av.GetX() * k, av.GetY(), av.GetZ() * k); bi.SetAngularVelocity(id, sv);
+      }
+      // Anti-ribaltamento (ticket 33): il kit ferma il rollio a 60° e l'auto restava su due ruote in curva a 1,4 g.
+      if (!car.airborne && !wreck && !wet) {
+        const q = car.body.GetRotation(), qx = q.GetX(), qy = q.GetY(), qz = q.GetZ(), qw = q.GetW();
+        const ry = 2 * (qx * qy + qw * qz); // quota del fianco destro: seno del rollio
+        if (Math.abs(ry) > Math.sin(ASSIST.rollMax)) {
+          const fx = 2 * (qx * qz + qw * qy), fy = 2 * (qy * qz - qw * qx), fz = 1 - 2 * (qx * qx + qy * qy); // muso
+          const av = bi.GetAngularVelocity(id), wf = av.GetX() * fx + av.GetY() * fy + av.GetZ() * fz, target = -Math.sign(ry) * ASSIST.rollBack;
+          if ((wf - target) * Math.sign(ry) > 0) { const d = (target - wf) * Math.min(1, 10 * h); sv.Set(av.GetX() + fx * d, av.GetY() + fy * d, av.GetZ() + fz * d); bi.SetAngularVelocity(id, sv); }
+        }
       }
       const after = car.body.GetLinearVelocity(); lvx = after.GetX(); lvz = after.GetZ();
     },

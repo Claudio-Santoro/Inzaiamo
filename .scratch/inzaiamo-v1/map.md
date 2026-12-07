@@ -45,6 +45,7 @@ La spec della **v1 giocabile** di Inzaiamo (takedown stile Burnout in città ita
 - [Auto del gioco](issues/23-auto.md): 4 auto ispirate a modelli reali con nomi inventati e senza marchi: Fuat (bilanciata, GLB costruito in Blender), Porcedes (veloce, armor 1,12), Masuki (4x4, 0,80) e Tanky (berlina, 0,85) da Meshy → Blender con script riproducibili `scripts/optimize-*.py`; ≤ 13,3k tri e ≤ 1 MB ciascuna, caricate solo se scelte; vetri separati, `dentCar` e fisica `TUNE` invariati, profilo audio per auto.
 - [Triangoli neri nel cielo su WebGPU](issues/24-triangoli-neri-webgpu.md): era il cielo scartato sul far plane per 1 ULP (z = w) sulle GPU mobili; ora z = 0,9999 w, niente depth test, cubo dentro `camera.far`. Confermato sul telefono.
 - [Feeling di guida](issues/31-feeling-di-guida.md): sterzo al 90% in ~150 ms (prima fino a 517), frenata 32 m, camera senza ritardo e più vicina, linee di velocità col boost; sul telefono da 35–44 a 60 fps: il limite era l'HUD ridisegnato a ogni frame, non la scena 3D (misura automatica `?misura`). Banco di guida `scripts/guida.mjs`.
+- [Incroci inclinati](issues/33-incroci-inclinati.md): sulle strade ripide gli incroci sono piani inclinati (pendenza presa dalle strade, al più 16%, 12% di traverso alle bocche), piano comune per gli incroci vicini, piatti quelli a cuneo; anti-ribaltamento a terra oltre 15°. SP31: in discesa a 108 km/h nessun urto, in salita uno da 10 g a Sant'Anna sud (residuo noto); difetti della rete 2344.
 
 ## Not yet specified
 
@@ -72,7 +73,6 @@ La spec della **v1 giocabile** di Inzaiamo (takedown stile Burnout in città ita
 - Ordine e taglio delle altre città (Palermo con la v1.1, poi Catania, Napoli, Roma) e quali circuiti per ognuna.
 - Salto di qualità grafico di case, strade, vegetazione e luce, con riferimenti reali: aperto nel [ticket 32](issues/32-grafica-citta.md).
 - Terreno con dislivello: heightfield e strade sul profilo già fatti (`salita.bin`); guida rimisurata in salita e discesa aperta nel [ticket 30](issues/30-salita-guida-rimisurata.md).
-- Incroci inclinati sulle strade ripide (bocche con pendenza trasversale), gli ultimi colpi sulla SP31: aperto nel [ticket 33](issues/33-incroci-inclinati.md).
 - Menu, onboarding, salvataggi e progressione lato UI: menu nel [ticket 25](issues/25-menu.md) con auto, stelle per evento, lingua, audio e tastiera rimappabile; restano gamepad rimappabile, garage completo (ticket 23) e onboarding.
 
 ## Out of scope

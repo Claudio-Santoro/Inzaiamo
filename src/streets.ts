@@ -2,8 +2,9 @@
 // mettere l'arredo (lampioni sui marciapiedi, auto parcheggiate lungo le strade di quartiere).
 // Ogni strada arriva con la sua linea 3D (roadnet.ts) e viene spezzata agli incroci e accorciata di un raggio libero:
 // lì finiscono carreggiata, marciapiedi e mezzeria, e l'incrocio diventa un poligono a sé (guscio convesso delle
-// bocche, alla quota comune dell'incrocio), con il marciapiede sugli angoli. Tutto quello che sta accanto a una strada
-// prende la quota dalla sua linea: la sezione è piana in traverso.
+// bocche, sul piano dell'incrocio), con il marciapiede sugli angoli. Tutto quello che sta accanto a una strada
+// prende la quota dalla sua linea: la sezione è piana in traverso, tranne vicino a un incrocio inclinato (ticket 33),
+// dove alla bocca ha la pendenza trasversale del piano e torna piana in XF metri.
 // Sulle strade in salita (hill) i pezzi vanno in un builder a parte (con fisica) e i bordi esterni diventano le
 // catene da cui partono le scarpate (roadnet.ts, embankments).
 import * as THREE from 'three/webgpu';
@@ -15,6 +16,7 @@ type Road = { name: string; w: number; pts: P3[]; surf?: 'p' | 'c' };
 const KERB = 0.15; // altezza del cordolo
 const ROAD_Y = 0.03, PAINT_Y = 0.05, SHOULDER_Y = 0.01; // banchina: 2 cm sotto l'asfalto, mai sotto il suolo
 const DASH = 3, GAP = 6; // mezzeria
+const XF = 15; // metri in cui la pendenza trasversale della bocca di un incrocio inclinato torna a zero (ticket 33)
 const rgb = (hex: string) => new THREE.Color(hex).toArray() as RGB;
 export const ROAD_COLOR = '#4a4846'; // grigio caldo: sotto il cielo un grigio freddo vira al blu
 const C_ROAD = rgb(ROAD_COLOR), C_BASOLATO = rgb('#97948c'), C_ERICE_PAVE = rgb('#8c867b');
@@ -69,6 +71,29 @@ export function streetDetails(roads: Road[], hill: boolean[] = [], builtUp: (p: 
   });
   const E = edges.length; // proprietari: tratto = indice, incrocio = E + indice
 
+  // Pendenza del piano di ogni incrocio (ticket 33; in salita gli incroci sono inclinati, roadnet.ts), dalle quote delle
+  // bocche, che stanno sul piano: due strade non allineate la danno esatta, strade allineate solo lungo di loro.
+  const tilt = new Map<string, Pt>(), acc = new Map<string, number[]>();
+  for (const e of edges) {
+    const L = length(e.pts);
+    for (const pts of [e.pts, [...e.pts].reverse()]) {
+      const j = pts[0];
+      if (node(j).n < 2) continue;
+      const d = Math.min(radius(j), L), c = cut(pts, d, d)[0], dx = c[0] - j[0], dz = c[1] - j[1], dy = c[2] - j[2], t = acc.get(nk(j)) ?? [0, 0, 0, 0, 0];
+      t[0] += dx * dx; t[1] += dx * dz; t[2] += dz * dz; t[3] += dx * dy; t[4] += dz * dy; acc.set(nk(j), t);
+    }
+  }
+  for (const [k, [a, b, d, ex, ez]] of acc) {
+    if (!ex && !ez) continue;
+    const det = a * d - b * b;
+    if (det > 0.05 * ((a + d) / 2) ** 2) { tilt.set(k, [(ex * d - ez * b) / det, (ez * a - ex * b) / det]); continue; }
+    const th = 0.5 * Math.atan2(2 * b, a - d), ux = Math.cos(th), uz = Math.sin(th), pp = ux * ux * a + 2 * ux * uz * b + uz * uz * d;
+    if (pp > 1e-6) { const g = (ux * ex + uz * ez) / pp; tilt.set(k, [g * ux, g * uz]); }
+  }
+  /** Quota sul piano dell'incrocio k nel punto (x, z), partendo da un punto del piano. */
+  const plane = (k: string, base: P3, x: number, z: number) => { const g = tilt.get(k); return base[2] + (g ? g[0] * (x - base[0]) + g[1] * (z - base[1]) : 0); };
+  const xfall = (k: string, n: Pt) => { const g = tilt.get(k); return g ? g[0] * n[0] + g[1] * n[1] : 0; }; // quota per metro lungo n
+
   const onRoad = ribbonTest(roads), onSide = sideTest(roads, bare);
   const atNode = new Map<string, Set<number>>(); // nodo d'incrocio → strade che vi arrivano
   roads.forEach((r, id) => { for (const p of r.pts) if (node(p).n > 1) { const k = nk(p); if (!atNode.has(k)) atNode.set(k, new Set()); atNode.get(k)!.add(id); } });
@@ -95,8 +120,9 @@ export function streetDetails(roads: Road[], hill: boolean[] = [], builtUp: (p: 
       // gli angoli della bocca, e gli stessi spostati fino al nodo: nelle curve strette il nodo sta fuori dal poligono
       // delle sole bocche, e con loro l'asfalto arriva fino allo spigolo esterno
       for (const sg of [1, -1]) {
-        const p = off(c, n, sg * hw), sn: Pt = [n[0] * sg, n[1] * sg], side = (fromStart ? 1 : -1) * sg;
-        list.push({ p, d: dir, sn, src, eid, side, start: fromStart, hill: up }, { p: [p[0] + dir[0] * d, p[1] + dir[1] * d, p[2]], d: dir, sn, src: -1 - src * 2 - (sg > 0 ? 0 : 1), eid: -1, side, start: fromStart, hill: up });
+        const p0 = off(c, n, sg * hw), p: P3 = [p0[0], p0[1], plane(nk(j), c, p0[0], p0[1])], sn: Pt = [n[0] * sg, n[1] * sg], side = (fromStart ? 1 : -1) * sg;
+        const pn: Pt = [p[0] + dir[0] * d, p[1] + dir[1] * d];
+        list.push({ p, d: dir, sn, src, eid, side, start: fromStart, hill: up }, { p: [pn[0], pn[1], plane(nk(j), c, pn[0], pn[1])], d: dir, sn, src: -1 - src * 2 - (sg > 0 ? 0 : 1), eid: -1, side, start: fromStart, hill: up });
       }
       ends.set(nk(j), list); src++;
       // Strisce pedonali sugli incroci veri (tre o più strade) dell'abitato, sulle strade asfaltate larghe e non troppo corte,
@@ -104,7 +130,7 @@ export function streetDetails(roads: Road[], hill: boolean[] = [], builtUp: (p: 
       if (roadSurf[e.id] === 0 && node(j).n >= 3 && e.w >= 7 && L > r + 8 && !bare(e.id) && builtUp([j[0], j[1]])) {
         const z = cut(pts, r - 3, r - 0.5), zm = cut(pts, r - 1.75, r - 1.75)[0];
         if (![-hw + 1, 0, hw - 1].some((o) => onRoad(off(zm, n, o), e.id))) {
-          const ez = edOf(z);
+          const ez0 = edOf(z), xf = xfall(nk(j), n), ez: Ed = xf ? (i, o) => { const q = ez0(i, o); return [q[0], q[1], q[2] + xf * o]; } : ez0;
           for (let o = -hw + 0.6; o + 0.5 <= hw - 0.4; o += 1) strip(B, ez, z.length, o, o + 0.5, PAINT_Y, C_PAINT, CAT.paint, eid);
           // Linea trasversale di arresto prima delle strisce pedonali (solo pianura, non tocca salita.bin).
           if (!up && L > r + 9) {
@@ -126,15 +152,31 @@ export function streetDetails(roads: Road[], hill: boolean[] = [], builtUp: (p: 
     const own = [nk(e.pts[0]), nk(e.pts[e.pts.length - 1])]; // i suoi incroci
     const r0 = radius(e.pts[0]), r1 = radius(e.pts[e.pts.length - 1]);
     if (L < r0 + r1 + 0.01) return; // tratto tutto dentro gli incroci (es. l'attraversamento di uno spartitraffico)
-    const trimmed = cut(e.pts, r0, L - r1), tl = L - r0 - r1;
+    let trimmed = cut(e.pts, r0, L - r1);
+    const tl = L - r0 - r1;
+    // ai capi la normale della bocca (la stessa dell'incrocio), non quella della corda fino alla stazione dopo
+    const tangent = (c: P3[]) => unitNormal(c[0], c[c.length - 1]);
+    const nA = tangent(cut(trimmed, 0, Math.min(0.5, tl))), nB = tangent(cut(trimmed, Math.max(0, tl - 0.5), tl));
+    // pendenza trasversale alle bocche (incroci inclinati), che si annulla in XF metri: lì una stazione ogni 1,5 m,
+    // perché il quadrilatero torto tra due stazioni si piega sulla diagonale (ogni metro e mezzo: < 4 cm al centro)
+    const xA = up ? xfall(own[0], nA) : 0, xB = up ? xfall(own[1], nB) : 0;
+    const xl = xA && xB && tl < 2 * XF ? tl : Math.min(XF, tl); // tra due bocche inclinate vicine: da una all'altra, lineare
+    const extra = [...(xA ? Array.from({ length: Math.ceil(xl / 1.5) }, (_, k) => (k + 1) * 1.5) : []), ...(xB ? Array.from({ length: Math.ceil(xl / 1.5) }, (_, k) => tl - (k + 1) * 1.5) : [])]
+      .filter((sv) => sv > 0.3 && sv < tl - 0.3).sort((a, b) => a - b);
+    // le stazioni di prima (senza quelle fitte): lampioni e auto in sosta restano dove erano
+    const baseAt = arcs(resample(trimmed, up ? 20 : 10));
+    if (extra.length) { const out: P3[] = []; let a = 0; for (const sv of [...extra, tl]) { if (sv - a < 0.3 && sv < tl) continue; out.push(...cut(trimmed, a, sv).slice(out.length ? 1 : 0)); a = sv; } trimmed = out; }
     // Stazioni ogni 10 m (più i punti della linea): in salita carreggiata, lati e scarpate hanno le stesse, con le
     // stesse normali, così combaciano.
     const t = resample(trimmed, up ? 20 : 10), ns = normals(t), every = up ? 2 : 4; // lampioni ogni 40 m
-    // ai capi la normale della bocca (la stessa dell'incrocio), non quella della corda fino alla stazione dopo
-    const tangent = (c: P3[]) => unitNormal(c[0], c[c.length - 1]);
-    ns[0] = tangent(cut(trimmed, 0, Math.min(0.5, tl))); ns[ns.length - 1] = tangent(cut(trimmed, Math.max(0, tl - 0.5), tl));
+    ns[0] = nA; ns[ns.length - 1] = nB;
+    const at0 = arcs(t);
+    // pezzo di prima di cui il pezzo i contiene il punto medio (-1: nessuno)
+    const baseOf = (i: number) => { for (let b = 0; b + 1 < baseAt.length; b++) { const m = (baseAt[b] + baseAt[b + 1]) / 2; if (m >= at0[i] - 1e-6 && m < at0[i + 1] - 1e-6) return b; } return -1; };
+    const xs = at0.map((sv) => xA * Math.max(0, 1 - sv / xl) + xB * Math.max(0, 1 - (tl - sv) / xl)); // quota per metro di scostamento
     const surf = roadSurf[e.id], rCol = surfColor(surf);
-    const E = edOf(t, ns, up ? hw : 0); // tutti i bordi in salita da qui: stessi punti per carreggiata, lati e scarpate
+    const E0 = edOf(t, ns, up ? hw : 0); // tutti i bordi in salita da qui: stessi punti per carreggiata, lati e scarpate
+    const E: Ed = xA || xB ? (i, o) => { const q = E0(i, o); return [q[0], q[1], q[2] + xs[i] * o]; } : E0;
     if (up) strip(H, E, t.length, -hw, hw, ROAD_Y, rCol, CAT.road, eid); else strip(A, edOf(trimmed), trimmed.length, -hw, hw, ROAD_Y, rCol, CAT.road, eid); // carreggiata
     if (surf === 0 && e.w >= 6) for (const d of dashes(trimmed, tl)) strip(B, edOf(d), d.length, -0.07, 0.07, PAINT_Y, C_PAINT, CAT.paint, eid);
     if (e.w < 7 && !up) return;
@@ -164,14 +206,15 @@ export function streetDetails(roads: Road[], hill: boolean[] = [], builtUp: (p: 
       for (let i = 0; i + 1 < t.length; i++) {
         if (kind[i] !== 1) { flush(i); continue; }
         const m = mid(t[i], t[i + 1]), nm = mid2(ns[i], ns[i + 1]);
-        if ((i + (s > 0 ? 0 : every / 2)) % every === 0) { // un lampione ogni 40 m per lato, sfalsati
+        const bi = extra.length ? baseOf(i) : i; // con le stazioni fitte delle bocche inclinate: il pezzo di prima
+        if (bi >= 0 && (bi + (s > 0 ? 0 : every / 2)) % every === 0) { // un lampione ogni 40 m per lato, sfalsati
           const p = off(m, nm, s * (hw + sw - 0.45));
-          lamps.push([p[0], p[1], Math.atan2(s * nm[1], -s * nm[0]), p[2] + KERB]);
+          lamps.push([p[0], p[1], Math.atan2(s * nm[1], -s * nm[0]), p[2] + KERB + ((xs[i] + xs[i + 1]) / 2) * s * (hw + sw - 0.45)]);
         }
         // Auto in sosta sui viali (da 9 m: restano due corsie libere), circa una piazzola su due (pseudo-casuale fisso).
-        if (e.w >= 9 && ((e.id * 7919 + i * 104729 + (s > 0 ? 1 : 0) * 15485863) >>> 0) % 100 < 45) {
+        if (e.w >= 9 && bi >= 0 && ((e.id * 7919 + bi * 104729 + (s > 0 ? 1 : 0) * 15485863) >>> 0) % 100 < 45) {
           const p = off(m, nm, s * (hw - 1.15)), dx = t[i + 1][0] - t[i][0], dz = t[i + 1][1] - t[i][1];
-          parked.push([p[0], p[1], Math.atan2(dx, dz) + (s > 0 ? 0 : Math.PI), p[2]]);
+          parked.push([p[0], p[1], Math.atan2(dx, dz) + (s > 0 ? 0 : Math.PI), p[2] + ((xs[i] + xs[i + 1]) / 2) * s * (hw - 1.15)]);
         }
         if (i0 < 0) i0 = i;
       }
@@ -179,22 +222,23 @@ export function streetDetails(roads: Road[], hill: boolean[] = [], builtUp: (p: 
       if (!up) continue;
       // Banchine e riga di bordo (e raccolta tratti banchina su provinciali/regionali per i guardrail del ticket 21).
       let gStart = -1;
+      const gp = (a: number, b?: number) => t.slice(a, b).map((p, k): P3 => [p[0], p[1], p[2] + xs[a + k] * s * (hw + sw)]);
       for (let i = 0; i + 1 < t.length; i++) {
         if (kind[i] === 2) {
           shoulder(H, sub(E, i), 2, s * hw, s * (hw + sw), eid);
           strip(H, sub(E, i), 2, s * (hw - 0.45), s * (hw - 0.3), PAINT_Y, C_PAINT, CAT.paint, eid);
           if (bare(e.id) && gStart < 0) gStart = i;
         } else if (gStart >= 0) {
-          guardSpans.push({ pts: t.slice(gStart, i + 1), ns: ns.slice(gStart, i + 1), side: s, hw, sideW: sw });
+          guardSpans.push({ pts: gp(gStart, i + 1), ns: ns.slice(gStart, i + 1), side: s, hw, sideW: sw });
           gStart = -1;
         }
       }
-      if (gStart >= 0) guardSpans.push({ pts: t.slice(gStart), ns: ns.slice(gStart), side: s, hw, sideW: sw });
+      if (gStart >= 0) guardSpans.push({ pts: gp(gStart), ns: ns.slice(gStart), side: s, hw, sideW: sw });
       // Catene del bordo esterno per le scarpate: un punto per stazione, sul bordo del lato (o della carreggiata, se
       // il lato non c'è) e alla sua quota; due dove il lato cambia.
       let ch: Edge[] = [];
       const top = (k: number) => (k === 1 ? KERB : k === 2 ? SHOULDER_Y : ROAD_Y);
-      const at = (i: number, k: number): Edge => { const p = E(i, s * (k ? hw + sw : hw)); return { o: [p[0], p[1], t[i][2] + top(k)], n: [ns[i][0] * s, ns[i][1] * s] }; };
+      const at = (i: number, k: number): Edge => { const o = s * (k ? hw + sw : hw), p = E(i, o); return { o: [p[0], p[1], t[i][2] + xs[i] * o + top(k)], n: [ns[i][0] * s, ns[i][1] * s] }; };
       const close = () => { if (ch.length > 1) chains.push({ pts: ch, own: [] }); ch = []; };
       for (let i = 0; i + 1 < t.length; i++) {
         if (!ch.length || kind[i - 1] !== kind[i]) ch.push(at(i, kind[i]));
@@ -210,11 +254,12 @@ export function streetDetails(roads: Road[], hill: boolean[] = [], builtUp: (p: 
       const i = atStart ? 0 : t.length - 1, nb = t[atStart ? 1 : i - 1], ol = Math.hypot(t[i][0] - nb[0], t[i][1] - nb[1]) || 1;
       const out: Pt = [(t[i][0] - nb[0]) / ol, (t[i][1] - nb[1]) / ol]; // verso l'esterno, lungo la strada
       const n = ns[i], edge = (o: number, nn: Pt, dy: number): Edge => { const p = off(t[i], n, o), l = Math.hypot(nn[0], nn[1]); return { o: [p[0], p[1], t[i][2] + dy], n: [nn[0] / l, nn[1] / l] }; };
+      const rim = (o: number) => ROAD_Y + xs[i] * o;
       const side = (s: number) => mouth.get(`${eid},${s},${atStart ? 1 : 0}`);
       const L1 = side(1), R1 = side(-1);
       const pts: Edge[] = [
         ...(L1 ? [L1.e, edge(hw + SIDE, [n[0] + out[0], n[1] + out[1]], L1.e.o[2] - t[i][2])] : []),
-        edge(hw, out, ROAD_Y), edge(-hw, out, ROAD_Y),
+        edge(hw, out, rim(hw)), edge(-hw, out, rim(-hw)),
         ...(R1 ? [edge(-hw - SIDE, [-n[0] + out[0], -n[1] + out[1]], R1.e.o[2] - t[i][2]), R1.e] : []),
       ];
       chains.push({ pts, own: [] });
@@ -249,7 +294,7 @@ export function streetDetails(roads: Road[], hill: boolean[] = [], builtUp: (p: 
       if (onRoad([m[0] + n[0], m[1] + n[1]], -1) || inHull([m[0] + n[0], m[1] + n[1]], [k])) continue;
       // Angolo arrotondato: curva tra le due bocche con il vertice dove si incontrerebbero i due cordoli.
       // L'asfalto tra la corda e la curva si aggiunge a ventaglio.
-      const curve = cornerCurve(a, b, l);
+      const curve = cornerCurve(a, b, l).map((p): P3 => [p[0], p[1], plane(k, a.p, p[0], p[1])]);
       for (let i = 1; i + 1 < curve.length; i++) tri(BA, a.p, curve[i], curve[i + 1], ROAD_Y, jCol, CAT.junction, own);
       const cn = normals(curve).map((m): Pt => (m[0] * n[0] + m[1] * n[1] < 0 ? [-m[0], -m[1]] : m));
       // agli estremi la normale è quella del lato della strada che arriva, così l'angolo combacia con il suo lato
@@ -263,7 +308,8 @@ export function streetDetails(roads: Road[], hill: boolean[] = [], builtUp: (p: 
       const q = curve.map((p, i) => off(p, cn[i], SIDE)), N = q.length - 1;
       const qx = q[N][0] - q[0][0], qz = q[N][1] - q[0][1], pr = (p: P3) => (p[0] - q[0][0]) * qx + (p[1] - q[0][1]) * qz;
       if (q.some((p, i) => i > 0 && pr(p) < pr(q[i - 1])))
-        for (let i = 1; i < N; i++) q[i] = [q[0][0] + qx * (i / N), q[0][1] + qz * (i / N), curve[i][2]];
+        for (let i = 1; i < N; i++) q[i] = [q[0][0] + qx * (i / N), q[0][1] + qz * (i / N), 0];
+      for (const p of q) p[2] = plane(k, a.p, p[0], p[1]);
       for (let i = 0; i < N; i++) {
         const p0 = curve[i], p1 = curve[i + 1], q0 = q[i], q1 = q[i + 1];
         if (walk) {
@@ -272,7 +318,7 @@ export function streetDetails(roads: Road[], hill: boolean[] = [], builtUp: (p: 
         } else quad(B, lift(p0, ROAD_Y), lift(p1, ROAD_Y), lift(q1, SHOULDER_Y), lift(q0, SHOULDER_Y), C_SHOULDER, CAT.shoulder, own);
       }
       if (up) chains.push({
-        pts: [...(ma ? [ma.e] : []), ...q.map((p, i): Edge => ({ o: [p[0], p[1], curve[i][2] + (walk ? KERB : SHOULDER_Y)], n: cn[i] })), ...(mb ? [mb.e] : [])],
+        pts: [...(ma ? [ma.e] : []), ...q.map((p, i): Edge => ({ o: [p[0], p[1], p[2] + (walk ? KERB : SHOULDER_Y)], n: cn[i] })), ...(mb ? [mb.e] : [])],
         own: [],
       });
     }
@@ -313,7 +359,7 @@ export function oneFace(t: ArrayLike<number>, walls = true) {
 }
 
 // Curva quadratica da a a b con controllo nell'incrocio delle due linee dei cordoli; dritta se non si incontrano davanti.
-// La quota passa da quella di a a quella di b (sono uguali: l'incrocio è in piano).
+// La quota passa da quella di a a quella di b (chi la usa la rimette sul piano dell'incrocio).
 function cornerCurve(a: { p: P3; d: Pt }, b: { p: P3; d: Pt }, chord: number): P3[] {
   const den = a.d[0] * b.d[1] - a.d[1] * b.d[0];
   const s = Math.abs(den) < 1e-3 ? -1 : ((b.p[0] - a.p[0]) * b.d[1] - (b.p[1] - a.p[1]) * b.d[0]) / den;
@@ -467,6 +513,7 @@ function normals(pts: (P3 | Pt)[]): Pt[] {
     return l > 1e-4 ? [nx / l, nz / l] : n1;
   });
 }
+const arcs = (pts: P3[]) => pts.reduce<number[]>((a, p, i) => (a.push(i ? a[i - 1] + Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) : 0), a), []);
 const length = (pts: P3[]) => pts.reduce((s, p, i) => (i ? s + Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) : 0), 0);
 
 // Il pezzo di polilinea tra le distanze s0 e s1 dall'inizio (la quota interpolata lungo la strada).

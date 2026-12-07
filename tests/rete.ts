@@ -6,7 +6,7 @@
 // - terreno: terreno, o la scarpata di un'altra strada, più di 5 cm sopra una carreggiata, un incrocio, un
 //   marciapiede o una banchina;
 // - gradino: tra due superfici di marcia (carreggiate e incroci) che si toccano, più di 5 cm; dentro un incrocio
-//   (quota comune) più di 5 cm tra un punto e l'altro;
+//   (un piano, inclinato in salita: ticket 33) un punto più di 5 cm fuori dal piano;
 // - cordolo: un cordolo non è 15 cm sopra la sua carreggiata (12 cm sopra l'asfalto, che sta 3 cm sopra);
 // - arredo: la base di un lampione o di un albero non tocca la superficie (±5 cm);
 // - ostacolo: un lampione sull'asfalto, o un marciapiede sopra l'asfalto di un'altra strada;
@@ -112,12 +112,12 @@ export function verifyNet(d: Debug, area?: [number, number, number, number]) {
 
   // Gradini tra superfici di marcia che si toccano, e quota comune negli incroci.
   for (const P of d.parts) {
-    const jy = new Map<number, [number, number, number, number]>();
+    const jy = new Map<number, number[][]>(); // vertici di ogni incrocio
     for (let t = 0; t < P.cat.length; t++) {
       if (P.cat[t] !== CAT.road && P.cat[t] !== CAT.junction) continue;
       const v = [0, 1, 2].map((i) => [P.pos[t * 9 + i * 3], P.pos[t * 9 + i * 3 + 1], P.pos[t * 9 + i * 3 + 2]]);
       if (!inArea(v[0][0], v[0][2])) continue;
-      if (P.cat[t] === CAT.junction) for (const p of v) { const j = jy.get(P.own[t]) ?? [Infinity, -Infinity, p[0], p[2]]; j[0] = Math.min(j[0], p[1]); j[1] = Math.max(j[1], p[1]); jy.set(P.own[t], j); }
+      if (P.cat[t] === CAT.junction) { const j = jy.get(P.own[t]) ?? []; j.push(...v); jy.set(P.own[t], j); }
       for (let i = 0; i < 3; i++) {
         const p = v[i], r = v[(i + 1) % 3], o = v[(i + 2) % 3], dx = r[0] - p[0], dz = r[2] - p[2], l = Math.hypot(dx, dz);
         if (l < 0.05) continue;
@@ -128,7 +128,14 @@ export function verifyNet(d: Debug, area?: [number, number, number, number]) {
         if (ys.length && Math.min(...ys.map((yy) => Math.abs(yy - y))) > 0.05) add('gradino', x, z, y, Math.min(...ys.map((yy) => Math.abs(yy - y))));
       }
     }
-    for (const [, [lo, hi, x, z]] of jy) if (hi - lo > 0.05) add('gradino', x, z, lo, hi - lo);
+    for (const [, vs] of jy) { // piano ai minimi quadrati, poi lo scarto peggiore
+      const n = vs.length, mx = vs.reduce((t, p) => t + p[0], 0) / n, my = vs.reduce((t, p) => t + p[1], 0) / n, mz = vs.reduce((t, p) => t + p[2], 0) / n;
+      let a = 0, b = 0, d = 0, ex = 0, ez = 0;
+      for (const [x, y, z] of vs) { const dx = x - mx, dz = z - mz, dy = y - my; a += dx * dx; b += dx * dz; d += dz * dz; ex += dx * dy; ez += dz * dy; }
+      const det = a * d - b * b, gx = det > 1e-9 ? (ex * d - ez * b) / det : 0, gz = det > 1e-9 ? (ez * a - ex * b) / det : 0;
+      const w = vs.reduce((best, p) => { const e = Math.abs(p[1] - my - gx * (p[0] - mx) - gz * (p[2] - mz)); return e > best[0] ? [e, p[0], p[2], p[1]] : best; }, [0, 0, 0, 0]);
+      if (w[0] > 0.05) add('gradino', w[1], w[2], w[3], w[0]);
+    }
   }
 
   // Arredo: la base tocca la superficie.

@@ -202,19 +202,103 @@ export function roadNet(roads: Road[], Hn: Hfn) {
     if (worst < 0.01) break;
   }
   const height = (k: string) => hc.get(find(k))!;
+  // Incroci inclinati (ticket 33): ogni gruppo di incroci è un piano per la sua quota, con la pendenza delle strade che
+  // ci arrivano (minimi quadrati sul profilo naturale entro il raggio + 10 m), al più JTILT. Piatti, sulle strade al
+  // 13-21% della SP31 davano un colpo da 8-16 g sul bordo. Le bocche prendono la pendenza trasversale del piano
+  // (streets.ts). Strade passanti allineate: nessuna pendenza di traverso (ridge).
+  // JTILT: pendenza massima del piano; XTILT: pendenza trasversale massima alla bocca di ogni strada che ci arriva (le
+  // bocche torte fanno i difetti, la pendenza lungo la strada no; con 8% a Sant'Anna sud restava un urto da 15 g)
+  const JTILT = 0.16, XTILT = 0.12, tilt = new Map<string, [number, number, number, number]>(); // centro x, z, pendenza x, z
+  const nodes = new Map<string, number[]>();
+  for (const j of jn) { const c = find(j.k), v = nodes.get(c) ?? [0, 0, 0]; v[0] += j.x; v[1] += j.z; v[2]++; nodes.set(c, v); }
+  for (const [c, v] of nodes) tilt.set(c, [v[0] / v[2], v[1] / v[2], 0, 0]);
+  const lsq = new Map<string, number[]>(); // Σdx², Σdx·dz, Σdz², Σdx·dy, Σdz·dy, campioni
+  const dirs = new Map<string, number[][]>(); // strade agli incroci di ogni gruppo: direzione x, z e pendenza naturale
+  occ.forEach((list, ri) => { for (const o of list) {
+    const c = find(o.k), [cx, cz] = tilt.get(c)!, [nx, nz] = o.k.split(',').map(Number), t = lsq.get(c) ?? [0, 0, 0, 0, 0, 0];
+    for (const sg of [1, -1]) { // le due uscite della strada dal nodo (una sola se finisce lì)
+      const i0 = line[ri].findIndex(([x, z]) => x === nx && z === nz);
+      let i = i0 + sg;
+      while (i >= 0 && i < line[ri].length && Math.hypot(line[ri][i][0] - nx, line[ri][i][1] - nz) < o.r + 10) i += sg;
+      if (i0 < 0 || i < 0 || i >= line[ri].length) continue;
+      const [fx, fz] = line[ri][i], l = Math.hypot(fx - nx, fz - nz);
+      dirs.set(c, [...(dirs.get(c) ?? []), [(fx - nx) / l, (fz - nz) / l, (nat[ri][i] - nat[ri][i0]) / l]]);
+    }
+    line[ri].forEach(([x, z], i) => {
+      if (Math.hypot(x - nx, z - nz) > o.r + 10) return;
+      const dx = x - cx, dz = z - cz, dy = nat[ri][i] - hc.get(c)!;
+      t[0] += dx * dx; t[1] += dx * dz; t[2] += dz * dz; t[3] += dx * dy; t[4] += dz * dy; t[5]++;
+    });
+    lsq.set(c, t);
+  } });
+  // Incroci a meno di JOIN l'uno dall'altro lungo una strada: un piano comune (due piani diversi su un raccordo corto
+  // fanno un gradino tra i due), con la pendenza di tutte le loro strade e le quote spostate sul piano tenendo la media.
+  // Se il grappolo è largo più di SPAN o un incrocio si sposterebbe più di MOVE, resta piatto come prima.
+  const SPAN = 40, MOVE = 1.5, sup = new Map<string, string>();
+  const root = (c: string): string => { const p = sup.get(c); return p ? root(p) : c; };
+  for (const [a, b, gap] of links) if (gap < JOIN) { const x = root(a), y = root(b); if (x !== y) sup.set(x, y); }
+  const members = new Map<string, string[]>();
+  for (const c of tilt.keys()) { const k = root(c); members.set(k, [...(members.get(k) ?? []), c]); }
+  const shared = new Set<string>(); // radici dei grappoli con piano comune
+  const hc0 = new Map(hc);
+  /** Piani dei grappoli; fit(ms) dà la pendenza [gx, gz] di un grappolo (null: piatto). */
+  const planes = (fit: (ms: string[]) => [number, number] | null) => {
+  shared.clear();
+  for (const [c, h] of hc0) hc.set(c, h);
+  for (const q of tilt.values()) q[2] = q[3] = 0;
+  for (const [k, ms] of members) {
+    if (ms.some((c) => !hc.get(c))) continue; // in piano: piatti
+    // due strade che escono a cuneo (meno di 40°) con pendenze diverse (più di 6 punti) salgono affiancate a quote
+    // diverse: nessun piano le tiene (Via Pola e la strada al 18% a 2438,-379: gradino di 70 cm), piatti
+    const ds = ms.flatMap((c) => dirs.get(c) ?? []);
+    if (ds.some((u, i) => ds.some((v, j) => j > i && u[0] * v[0] + u[1] * v[1] > Math.cos((40 * Math.PI) / 180) && Math.abs(u[2] - v[2]) > 0.06))) continue;
+    const gg = fit(ms);
+    if (!gg) continue;
+    let [gx, gz] = gg;
+    const g = Math.hypot(gx, gz);
+    if (g > JTILT) { gx *= JTILT / g; gz *= JTILT / g; }
+    const xmax = Math.max(0, ...ms.flatMap((c) => dirs.get(c) ?? []).map(([ux, uz]) => Math.abs(-gx * uz + gz * ux)));
+    if (xmax > XTILT) { gx *= XTILT / xmax; gz *= XTILT / xmax; }
+    if (ms.length > 1) {
+      const cm = ms.map((c) => tilt.get(c)!), mx = cm.reduce((u, q) => u + q[0], 0) / ms.length, mz = cm.reduce((u, q) => u + q[1], 0) / ms.length;
+      const hm = ms.reduce((u, c) => u + hc.get(c)!, 0) / ms.length, nh = cm.map((q) => hm + gx * (q[0] - mx) + gz * (q[1] - mz));
+      if (cm.some((q) => Math.hypot(q[0] - mx, q[1] - mz) > SPAN) || ms.some((c, i) => Math.abs(nh[i] - hc.get(c)!) > MOVE || nh[i] <= 0)) continue;
+      ms.forEach((c, i) => hc.set(c, nh[i]));
+      shared.add(k);
+    }
+    for (const c of ms) { const q = tilt.get(c)!; q[2] = gx; q[3] = gz; }
+  }
+  };
+  // primo giro: la pendenza del rilievo naturale attorno agli incroci (minimi quadrati, ridge 5 m² per campione)
+  planes((ms) => {
+    const t = [0, 0, 0, 0, 0, 0];
+    for (const c of ms) lsq.get(c)?.forEach((v, i) => (t[i] += v));
+    const [a, b, d, ex, ez, m] = t;
+    if (m < 3) return null;
+    const A = a + 5 * m, D = d + 5 * m, det = A * D - b * b;
+    return [(ex * D - ez * b) / det, (ez * A - ex * b) / det];
+  });
+  /** I due incroci stanno sullo stesso piano comune: la strada tra i due parte dal piano. */
+  const samePlane = (k1: string, k2: string) => { const a = root(find(k1)); return shared.has(a) && a === root(find(k2)); };
+  const planeY = (k: string, x: number, z: number) => { const c = find(k), [cx, cz, gx, gz] = tilt.get(c)!; return Math.max(0, hc.get(c)! + gx * (x - cx) + gz * (z - cz)); };
   // In piano ma con un incrocio sopra lo zero (attacco della salita): linea fitta, senza levigarla.
   const hill = roads.map((_, ri) => relief[ri] || occ[ri].some((o) => height(o.k) !== 0));
   roads.forEach((_, ri) => { if (hill[ri] && !relief[ri]) densify(ri, false); });
 
-  // Profili: in piano sugli incroci (raggio + 1 m), raccordo di JOIN metri col profilo naturale.
+  // Profili: sul piano dell'incrocio fino al raggio + 1 m, raccordo di JOIN metri col profilo naturale.
+  const build = () => {
   const prof = roads.map((r, ri) => {
     if (!hill[ri]) return null;
     let p = line[ri], y = nat[ri], s = arc(p);
-    const L = s[s.length - 1], plat: [number, number, number][] = [];
+    const L = s[s.length - 1], s0 = s, p0 = p;
+    const posAt = (sv: number): Pt => { let i = 1; while (i < s0.length - 1 && s0[i] < sv) i++; const t = Math.max(0, Math.min(1, (sv - s0[i - 1]) / (s0[i] - s0[i - 1] || 1))); return [p0[i - 1][0] + (p0[i][0] - p0[i - 1][0]) * t, p0[i - 1][1] + (p0[i][1] - p0[i - 1][1]) * t]; };
+    // altipiano: [inizio, fine, quota all'inizio, quota alla fine, incrocio]
+    const plat: [number, number, number, number, string][] = [];
     for (const o of occ[ri]) {
-      const a = Math.max(0, o.s - o.r - 1), b = Math.min(L, o.s + o.r + 1), h = height(o.k), last = plat[plat.length - 1];
-      if (last && a <= last[1]) last[1] = Math.max(last[1], b); else plat.push([a, b, h]);
+      const a = Math.max(0, o.s - o.r - 1), b = Math.min(L, o.s + o.r + 1), last = plat[plat.length - 1];
+      if (last && a <= last[1]) last[1] = Math.max(last[1], b); else plat.push([a, b, 0, 0, o.k]);
     }
+    for (const q of plat) { q[2] = planeY(q[4], ...posAt(q[0])); q[3] = planeY(q[4], ...posAt(q[1])); }
     // punti esatti sui bordi degli altipiani: lì la quota è esattamente quella dell'incrocio
     const cuts = plat.flatMap(([a, b]) => [a, b]).filter((c) => c > 1e-6 && c < L - 1e-6);
     if (cuts.length) {
@@ -231,17 +315,19 @@ export function roadNet(roads: Road[], Hn: Hfn) {
     }
     const natAt = (sv: number) => { let i = 1; while (i < s.length - 1 && s[i] < sv) i++; const t = (sv - s[i - 1]) / (s[i] - s[i - 1] || 1); return y[i - 1] + (y[i] - y[i - 1]) * Math.max(0, Math.min(1, t)); };
     const yy = s.map((sv, i) => {
-      let L0: [number, number, number] | null = null, R0: [number, number, number] | null = null;
-      for (const q of plat) { if (sv >= q[0] - 1e-9 && sv <= q[1] + 1e-9) return q[2]; if (q[1] < sv) L0 = q; else if (!R0 && q[0] > sv) R0 = q; }
-      const cL = L0 ? L0[2] - natAt(L0[1]) : 0, cR = R0 ? R0[2] - natAt(R0[0]) : 0;
+      let L0: (typeof plat)[number] | null = null, R0: (typeof plat)[number] | null = null;
+      for (const q of plat) { if (sv >= q[0] - 1e-9 && sv <= q[1] + 1e-9) return planeY(q[4], ...p[i]); if (q[1] < sv) L0 = q; else if (!R0 && q[0] > sv) R0 = q; }
+      const cL = L0 ? L0[3] - natAt(L0[1]) : 0, cR = R0 ? R0[2] - natAt(R0[0]) : 0;
+      // tra due incroci sullo stesso piano comune: sul piano (non fermo: le strade affiancate la possono spostare)
+      if (L0 && R0 && samePlane(L0[4], R0[4])) return planeY(L0[4], ...p[i]);
       // tra due altipiani vicini: dall'uno all'altro, in piano agli estremi
-      if (L0 && R0 && R0[0] - L0[1] < 2 * JOIN) return Math.max(0, L0[2] + (R0[2] - L0[2]) * sm((sv - L0[1]) / (R0[0] - L0[1])));
+      if (L0 && R0 && R0[0] - L0[1] < 2 * JOIN) return Math.max(0, L0[3] + (R0[2] - L0[3]) * sm((sv - L0[1]) / (R0[0] - L0[1])));
       // altrimenti il profilo naturale spostato per arrivare alla quota dell'altipiano, e accanto all'altipiano lo
       // scarto da quella quota che cresce piano (pendenza zero sul bordo: niente spigolo nel cambio di pendenza)
       const uL = L0 ? sv - L0[1] : Infinity, uR = R0 ? R0[0] - sv : Infinity;
       const base = y[i] + (L0 ? cL * (1 - sm(uL / JOIN)) : 0) + (R0 ? cR * (1 - sm(uR / JOIN)) : 0);
-      const near = uL < uR ? L0 : R0, u = Math.min(uL, uR);
-      return Math.max(0, near && u < JOIN ? near[2] + (base - near[2]) * sm(u / JOIN) : base);
+      const near = uL < uR ? L0 : R0, u = Math.min(uL, uR), hn = uL < uR ? L0?.[3] ?? 0 : R0?.[2] ?? 0;
+      return Math.max(0, near && u < JOIN ? hn + (base - hn) * sm(u / JOIN) : base);
     });
     const flat = s.map((sv) => plat.some((q) => sv >= q[0] - 1e-9 && sv <= q[1] + 1e-9));
     // Raccordo con l'altipiano: lo scarto dal profilo naturale (c) cambia al più di FADE per metro, così il raccordo
@@ -344,6 +430,34 @@ export function roadNet(roads: Road[], Hn: Hfn) {
       if (worst < 1e-5) break;
     }
   }
+  return prof;
+  };
+  let prof = build();
+  // Secondo giro (ticket 33): la pendenza del piano dalle strade finite, appena fuori dall'altipiano (tra r + 6 e
+  // r + 20 m dal nodo), così la strada entra nell'incrocio senza cambiare pendenza. Il rilievo naturale dava l'8-10% a
+  // Sant'Anna sud, dove la SP31 sale al 18%.
+  const exits = new Map<string, number[][]>(); // [ux, uz, pendenza] per gruppo
+  occ.forEach((list, ri) => { const q = prof[ri]; if (q) for (const o of list) {
+    const [nx, nz] = o.k.split(',').map(Number), i0 = q.p.findIndex(([x, z]) => x === nx && z === nz);
+    if (i0 < 0) continue;
+    for (const sg of [1, -1]) {
+      const d = (i: number) => Math.hypot(q.p[i][0] - nx, q.p[i][1] - nz);
+      let a = i0; while (a >= 0 && a < q.p.length && d(a) < o.r + 6) a += sg;
+      let b = a; while (b >= 0 && b < q.p.length && d(b) < o.r + 20) b += sg;
+      if (a < 0 || a >= q.p.length || b < 0 || b >= q.p.length || a === b) continue;
+      const l = Math.hypot(q.p[b][0] - q.p[a][0], q.p[b][1] - q.p[a][1]), u = Math.hypot(q.p[a][0] - nx, q.p[a][1] - nz);
+      const c = find(o.k);
+      exits.set(c, [...(exits.get(c) ?? []), [(q.p[a][0] - nx) / u, (q.p[a][1] - nz) / u, (q.yy[b] - q.yy[a]) / Math.abs(q.s[b] - q.s[a] || l)]]);
+    }
+  } });
+  planes((ms) => { // minimi quadrati su G·u = pendenza di ogni uscita (ridge piccolo per le strade allineate)
+    let a = 0.05, b = 0, d = 0.05, ex = 0, ez = 0, m = 0;
+    for (const c of ms) for (const [ux, uz, g] of exits.get(c) ?? []) { a += ux * ux; b += ux * uz; d += uz * uz; ex += ux * g; ez += uz * g; m++; }
+    if (!m) return null;
+    const det = a * d - b * b;
+    return [(ex * d - ez * b) / det, (ez * a - ex * b) / det];
+  });
+  prof = build();
   const lines: P3[][] = roads.map((r, ri) => {
     const q = prof[ri];
     if (!q) return r.pts.map(([x, z]): P3 => [x, z, 0]);

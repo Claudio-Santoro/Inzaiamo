@@ -47,6 +47,7 @@ if (q.has('profilo')) {
   const AT = q.get('at')?.split(',').map(Number);
   if (AT) { const c = dense.reduce((bi, d, i) => (Math.hypot(d[0] - AT[0], d[1] - AT[1]) < Math.hypot(dense[bi][0] - AT[0], dense[bi][1] - AT[1]) ? i : bi), 0);
     for (let i = Math.max(0, c - 12); i <= Math.min(dense.length - 1, c + 12); i++) out.push(`  ${i - c} ${dense[i][0].toFixed(1)},${dense[i][1].toFixed(1)} y ${y[i].toFixed(3)} pend ${i > 0 ? ((y[i] - y[i - 1]) / Math.hypot(dense[i][0] - dense[i - 1][0], dense[i][1] - dense[i - 1][1]) * 100).toFixed(1) : ''}`); }
+  if (AT) for (const [nm, arr] of [['lampione', city.debug.lamps], ['in sosta', city.debug.parked], ['albero', city.debug.trees]]) for (const e of arr) if (Math.hypot(e[0] - AT[0], e[1] - AT[1]) < 12) out.push(`${nm} ${e.map((v) => v.toFixed(2)).join(', ')} liv ${city.level(e[0], e[1]).toFixed(2)}`);
   if (AT) { const { net, data: d } = city.debug;
     net.lines.forEach((ln, ri) => { const near = ln.map((p, j) => [Math.hypot(p[0] - AT[0], p[1] - AT[1]), j]).filter((e) => e[0] < 25); if (!near.length) return;
       out.push(`strada ${ri} ${d.roads[ri].name} w ${d.roads[ri].w} hill ${net.hill[ri]}`);
@@ -78,12 +79,12 @@ while (n < 60 * 900 && seg < dense.length - 3) {
       if (acc > 80) hits.push(`urto ${(acc / 9.81).toFixed(1)} g a ${s.x.toFixed(1)},${s.z.toFixed(1)} (${(n / 60).toFixed(1)} s, ${(car.speed() * 3.6).toFixed(0)} km/h, sopra la superficie ${(s.y - city.level(s.x, s.z)).toFixed(2)} m)`);
     }
     const hl = car.health(); if (hl < h0 - 0.01) hits.push(`salute ${h0.toFixed(1)} → ${hl.toFixed(1)} a ${s.x.toFixed(1)},${s.z.toFixed(1)}`); h0 = hl;
-    if (TR && n / 60 >= TR[0] && n / 60 <= TR[1] && n % 6 === 0) hits.push(`tr ${(n / 60).toFixed(1)} ${s.x.toFixed(1)},${s.y.toFixed(2)},${s.z.toFixed(1)} v ${(car.speed() * 3.6).toFixed(0)} liv ${city.level(s.x, s.z).toFixed(2)} yaw ${s.yaw.toFixed(2)} sterzo ${err.toFixed(2)}`);
     minGap = Math.min(minGap, s.y - city.level(s.x, s.z));
     // ticket 30: secondi in aria (dossi), rollio massimo (pendenze laterali, ribaltamenti), velocità massima
     if (!car.grounded()) { air++; airRun++; airMax = Math.max(airMax, airRun); } else airRun = 0;
     car.sync(1); const up = new THREE.Vector3(0, 1, 0).applyQuaternion(car.mesh.quaternion), fw = new THREE.Vector3(0, 0, 1).applyQuaternion(car.mesh.quaternion);
     const roll = Math.asin(Math.max(-1, Math.min(1, new THREE.Vector3().crossVectors(fw, new THREE.Vector3(0, 1, 0)).normalize().dot(up)))) * 57.3;
+    if (TR && n / 60 >= TR[0] && n / 60 <= TR[1] && n % (q.has('trf') ? 1 : 6) === 0) hits.push(`tr ${(n / 60).toFixed(1)} ${s.x.toFixed(1)},${s.y.toFixed(2)},${s.z.toFixed(1)} v ${(car.speed() * 3.6).toFixed(0)} liv ${city.level(s.x, s.z).toFixed(2)} trasv ${((city.level(s.x + Math.cos(s.yaw), s.z - Math.sin(s.yaw)) - city.level(s.x - Math.cos(s.yaw), s.z + Math.sin(s.yaw))) * 50).toFixed(1)}% rollio ${roll.toFixed(1)} yaw ${s.yaw.toFixed(2)} sterzo ${err.toFixed(2)}`);
     if (Math.abs(roll) > rollMax) { rollMax = Math.abs(roll); rollAt = `${s.x.toFixed(0)},${s.z.toFixed(0)} a ${(car.speed() * 3.6).toFixed(0)} km/h`; }
     vTop = Math.max(vTop, car.speed());
     prev = s; pv = vel;
