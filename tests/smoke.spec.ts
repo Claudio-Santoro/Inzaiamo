@@ -9,7 +9,7 @@ const sim = async (page: Page, secs: number) => {
 };
 
 test('carica, disegna, l\'auto accelera e sterza a destra', async ({ page }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(240_000); // rendering software in WSL: a volte quasi 3 minuti solo per caricare e guidare
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/');
