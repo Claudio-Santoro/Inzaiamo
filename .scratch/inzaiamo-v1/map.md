@@ -44,6 +44,7 @@ La spec della **v1 giocabile** di Inzaiamo (takedown stile Burnout in città ita
 - [Landmark in Blender](issues/18-landmark-blender.md): 7 nuovi GLB generati in Blender 5.2 (`scripts/build-landmarks.py`, `5.848` tri totali, ciascuno `≤ 2,4k` tri): Castello di Venere, Torri del Balio, Real Duomo di Erice + Torre Campanaria, Porta Trapani, Cattedrale di San Lorenzo, Collegio dei Gesuiti e Stazioni Funivia, più grana pietra/tufo TSL su tutti i landmark (compresa Torre di Ligny) e Funivia Trapani–Erice con 10 piloni, 2 funi e 16 cabine rosse/argento animate (`16–31` draw call totali su WebGL2, `+1,71 KB` JS gzip, `npm test` 5/5). Milestone 5 della città realistica: Purgatorio, Sant'Agostino, Badia Nuova, Palazzo Senatorio + Torre dell'Orologio, Mura di Tramontana solide, San Lorenzo e Gesuiti riposizionati sulle impronte OSM, fari architetturali di sera e master `.blend` in `assets/master/models/`.
 - [Auto del gioco](issues/23-auto.md): 4 auto ispirate a modelli reali con nomi inventati e senza marchi: Fuat (bilanciata, GLB costruito in Blender), Porcedes (veloce, armor 1,12), Masuki (4x4, 0,80) e Tanky (berlina, 0,85) da Meshy → Blender con script riproducibili `scripts/optimize-*.py`; ≤ 13,3k tri e ≤ 1 MB ciascuna, caricate solo se scelte; vetri separati, `dentCar` e fisica `TUNE` invariati, profilo audio per auto.
 - [Triangoli neri nel cielo su WebGPU](issues/24-triangoli-neri-webgpu.md): era il cielo scartato sul far plane per 1 ULP (z = w) sulle GPU mobili; ora z = 0,9999 w, niente depth test, cubo dentro `camera.far`. Confermato sul telefono.
+- [Feeling di guida](issues/31-feeling-di-guida.md): sterzo al 90% in ~150 ms (prima fino a 517), frenata 32 m, camera senza ritardo e più vicina, linee di velocità col boost; sul telefono da 35–44 a 60 fps: il limite era l'HUD ridisegnato a ogni frame, non la scena 3D (misura automatica `?misura`). Banco di guida `scripts/guida.mjs`.
 
 ## Not yet specified
 
@@ -69,7 +70,6 @@ La spec della **v1 giocabile** di Inzaiamo (takedown stile Burnout in città ita
 - Audio: motori, sgommate, crash (bundle GDC di Sonniss), Web Audio e mix su mobile: aperto nel [ticket 29](issues/29-audio.md).
 - Garage e modelli delle auto: stile, provenienza, licenze, personalizzazione.
 - Ordine e taglio delle altre città (Palermo con la v1.1, poi Catania, Napoli, Roma) e quali circuiti per ognuna.
-- Feeling di guida (comandi più immediati, camera più vicina, effetti di qualità): aperto nel [ticket 31](issues/31-feeling-di-guida.md).
 - Salto di qualità grafico di case, strade, vegetazione e luce, con riferimenti reali: aperto nel [ticket 32](issues/32-grafica-citta.md).
 - Terreno con dislivello: heightfield e strade sul profilo già fatti (`salita.bin`); guida rimisurata in salita e discesa aperta nel [ticket 30](issues/30-salita-guida-rimisurata.md).
 - Menu, onboarding, salvataggi e progressione lato UI: menu nel [ticket 25](issues/25-menu.md) con auto, stelle per evento, lingua, audio e tastiera rimappabile; restano gamepad rimappabile, garage completo (ticket 23) e onboarding.

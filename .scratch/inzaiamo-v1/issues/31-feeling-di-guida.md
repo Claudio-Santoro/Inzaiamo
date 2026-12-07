@@ -1,7 +1,7 @@
 # Feeling di guida: comandi immediati, camera più vicina, effetti di qualità
 
 Type: prototype
-Status: claimed
+Status: resolved
 
 ## Question
 
@@ -48,6 +48,20 @@ Vincoli:
 Fatto quando: tabella prima e dopo (tempo a fondo sterzo, ritardo tasto→schermo, 0–100, derapata, fps per preset),
 camera nuova su telefono e desktop, effetti nuovi nei preset, prova dell'utente sul telefono, `npm test` e
 determinismo verdi.
+
+## Answer
+
+Chiuso dall'utente il 2026-12-07 dopo la prova sul telefono.
+- **Comandi** (`src/car.ts`, costanti in `ASSIST`): sterzo pieno al 90% in 150–167 ms (prima 283–517), ritorno 100–133 ms
+  (prima 367–433), frenata 100→0 in 32 m (prima 42,5) con `ASSIST.brake`, derapata a 10° in 200–250 ms; 0-100 e raggi di
+  curva invariati, niente testacoda. Banco `scripts/guida.mjs` (sostituisce quello del ticket 01).
+- **Camera** (`src/main.ts`): niente più ritardo in velocità (era ~8 m in più a 150 km/h), più vicina (telefono 5,0 m,
+  desktop 5,6 m), in curva si vede il fianco.
+- **Effetti:** linee di velocità CSS col boost, vibrazione leggera oltre 120 km/h, rispettano `prefers-reduced-motion`.
+- **Fluidità sul telefono:** da 35–44 a 60 fps fissi. Il limite era l'HUD ridisegnato a ogni frame (minimappa, testi,
+  filtro del tachimetro), non la scena 3D; in più limite a 60 fps e risoluzione dinamica. Misura automatica `?misura`.
+- **Rimandati:** sterzo analogico sul touch; fumo, scintille e bloom migliori (il bloom insieme al ticket 32); cronometro
+  di gara ai centesimi ridisegnato a ogni frame, da guardare se in gara si sentono scatti.
 
 ## Comments
 
