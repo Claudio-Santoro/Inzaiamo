@@ -4,6 +4,7 @@
 # - Decima la scocca a ~12k triangoli preservando UV e normali, sigilla i 4 passaruota (WheelWells)
 # - Genera la ruota sportiva sterzante separata (PorcedesWheel, r=0,36 m, w=0,26 m, 5 doppie razze + pinza rossa)
 # - Ridimensiona e sostituisce le texture packed a 1024 (base/normal) e 512 (roughness/metallic) JPEG (~850 KB totali)
+# Dopo: scripts/debadge-porcedes.py + scripts/glb-replace-images.mjs tolgono gli stemmi del marchio reale (obbligatorio).
 import bpy, bmesh, math, os
 from mathutils import Vector, Matrix
 

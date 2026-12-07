@@ -57,3 +57,9 @@ Prima auto: la Fuat (pilota).
   - `GLASS_BOUNDS.tanky` misurati sul GLB: parabrezza 550 tri, lunotto 264, finestrini 531/447; `dentCar` deforma 11 886 vertici e il parabrezza si sfonda (`tmp-vista/tanky-*.png`).
   - Stemma posteriore: macchia informe, nessun marchio reale; restano solo "TANKY" e la "T" inventate.
   - Verifiche: `npm run build` OK, `npm test` 5/5 verdi. Le quattro auto sono nel gioco.
+- 2026-12-07: **Tolti dalla Porcedes gli stemmi del marchio reale.** Erano rimasti dal modello Meshy: stella nel cerchio sul baule, sua impronta sulla targa e stemma tondo sul cofano.
+  - Come: `scripts/debadge-porcedes.py` (Blender) ridipinge quelle facce col colore della carrozzeria attorno e appiattisce la normal map. `scripts/glb-replace-images.mjs` rimette le due texture nel GLB, senza toccare il resto (952 KB).
+  - Va rilanciato dopo `optimize-porcedes.py`.
+  - La "P" sulla calandra è la marca inventata e resta.
+  - Sul baule si intravede ancora l'arco del rilievo geometrico, senza stella.
+
