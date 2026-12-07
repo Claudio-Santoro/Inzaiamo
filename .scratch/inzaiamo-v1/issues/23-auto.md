@@ -1,7 +1,7 @@
 # Auto del gioco: modelli Fuat, Porcedes, Masuki, Tanky
 
 Type: task
-Status: claimed
+Status: resolved
 
 ## Question
 
