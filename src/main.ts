@@ -155,6 +155,10 @@ const audio = createAudio();
 const linesEl = document.getElementById('speed-lines')!, boostEl = document.getElementById('boost-btn')!, bvEl = document.getElementById('bv')!, bring = document.getElementById('bring')!;
 const speedEl = document.getElementById('speed')!, fpsEl = document.getElementById('fps')!, arcEl = document.getElementById('arc')!, tipEl = document.getElementById('tip')!;
 const ARC_MAX = 240; // km/h a fondo scala (punta dell'auto ~223)
+// HUD: si scrive nel DOM solo ciò che cambia. textContent e gli stili riscritti a ogni frame, anche uguali, facevano
+// ridisegnare l'HUD 60 volte al secondo: sul telefono l'HUD costava 25 fps anche da fermi (misura del ticket 31).
+const drawn = new Map<string, string>();
+const put = (k: string, v: string, apply: (v: string) => void) => { if (drawn.get(k) !== v) { drawn.set(k, v); apply(v); } };
 let last = performance.now(), cpuAvg = 0, fps = 60, simTime = 0, alpha = 1, paused = true, frames = 0, street = '';
 const lastCarPos = new THREE.Vector3();
 // Via in cui si trova l'auto (accanto agli fps): il segmento con nome più vicino entro 30 m, due volte al secondo.
@@ -182,17 +186,19 @@ const probe = () => scene.children.forEach((o) => {
   });
   if (MISURA) sky.sun.castShadow = !OFF.includes('ombre') && !OFF.includes('tutto');
   hudEl.style.visibility = OFF.includes('hud') ? 'hidden' : '';
+  for (const sel of HUD_PARTS) for (const el of document.querySelectorAll<HTMLElement>(sel)) el.style.visibility = OFF.includes(sel) ? 'hidden' : '';
 });
-const hudEl = document.querySelector<HTMLElement>('.hud')!;
+const hudEl = document.querySelector<HTMLElement>('.hud')!, HUD_PARTS = ['#minimap', '#speedo', '#pad-l', '#pad-r', '#boost-btn', '#meta', '#tt', '#osm', '#salute'];
 const probing = MISURA || OFF.length + PLAIN.length > 0;
 if (probing) probe();
 // ?misura: il gioco prova da solo le configurazioni, auto ferma in Via Fardella, senza limite di fps né risoluzione
 // dinamica; 2 s per assestarsi (shader nuovi), 6 s di misura, poi una tabella da fotografare.
-// Seconda misura: nessuna parte della città pesava da sola (42-49 fps), quindi qui cielo, HUD, auto, scena vuota e di
-// nuovo tutto acceso alla fine (se è più basso dell'inizio, il telefono si è scaldato).
+// Misure 1-2 sul telefono: nessuna parte della città pesava da sola, l'HUD sì (35 → 60 fps senza). Corretti minimappa
+// e scritture del DOM a ogni frame; questa terza misura spegne un pezzo di HUD alla volta per vedere cosa resta.
 const BENCH: [string, string[], string[]][] = [
-  ['tutto acceso', [], []], ['senza cielo', ['cielo'], []], ['senza HUD', ['hud'], []], ['senza auto', ['auto'], []],
-  ['senza ombre', ['ombre'], []], ['senza edifici', ['edifici'], []], ['scena vuota (solo HUD)', ['tutto'], []], ['tutto acceso, di nuovo', [], []],
+  ['tutto acceso', [], []], ['senza minimappa', ['#minimap'], []], ['senza tachimetro', ['#speedo'], []],
+  ['senza comandi touch', ['#pad-l', '#pad-r', '#boost-btn'], []], ['senza testi in alto e salute', ['#meta', '#tt', '#osm', '#salute'], []],
+  ['senza HUD', ['hud'], []], ['tutto acceso, di nuovo', [], []],
 ];
 const bench = { step: -1, t: 0, frames: 0, worst: 0, rows: [] as string[] };
 function benchFrame(dt: number) {
@@ -290,10 +296,10 @@ renderer.setAnimationLoop((now) => {
   wasBoosting = car.boosting();
   lastHealth = car.health();
   const b = Math.round(car.boost());
-  bring.style.strokeDashoffset = String(100 - b);
+  put('bring', String(100 - b), (v) => (bring.style.strokeDashoffset = v));
   boostEl.classList.toggle('full', b >= 100 || car.fullBoost()); boostEl.classList.toggle('on', car.boosting());
   linesEl.classList.toggle('on', car.boosting() && !paused); linesEl.classList.toggle('full', car.fullBoost());
-  bvEl.textContent = b >= 100 || car.fullBoost() ? `BOOST ${t.boostMax}` : 'BOOST';
+  put('bv', b >= 100 || car.fullBoost() ? `BOOST ${t.boostMax}` : 'BOOST', (v) => (bvEl.textContent = v));
   const inp = readInput();
   audio.update(car.speed(), inp.gas, car.slip(), car.boosting(), sky.wet());
   audio.lowHealth(!paused && !car.wrecked() && car.health() > 0 && car.health() <= 20, dt);
@@ -320,13 +326,13 @@ renderer.setAnimationLoop((now) => {
   cpuAvg += (cpuMs - cpuAvg) * 0.05;
   fps += (1 / Math.max(dt, 1e-3) - fps) * 0.05;
   const kmh = Math.round(Math.abs(car.speed()) * 3.6);
-  speedEl.textContent = String(kmh);
+  put('speed', String(kmh), (v) => (speedEl.textContent = v));
   const pct = Math.min(100, (kmh / ARC_MAX) * 100);
-  arcEl.style.strokeDashoffset = String(100 - pct);
-  tipEl.style.strokeDasharray = `0 ${Math.max(0, pct - 3)} 3 200`; // ultimi 3 punti dell'arco
+  put('arc', String(100 - pct), (v) => (arcEl.style.strokeDashoffset = v));
+  put('tip', `0 ${Math.max(0, pct - 3)} 3 200`, (v) => (tipEl.style.strokeDasharray = v)); // ultimi 3 punti dell'arco
   if (frames++ % 30 === 0) street = streetAt(car.mesh.position.x, car.mesh.position.z);
   // fps, ms di CPU (JS) per frame e risoluzione dinamica: se la CPU è molto sotto la durata del frame il limite è la GPU
-  if (frames % 15 === 0) fpsEl.textContent = `${Math.round(fps)} fps · CPU ${Math.round(cpuAvg)} ms · ${Math.round(dynRes.scale() * 100)}%${probing ? ` · −${[...OFF, ...PLAIN.map((n) => n + '~')].join(' −')}` : ''}${street ? ` · ${street}` : ''}`;
+  if (frames % 15 === 0) put('fps', `${Math.round(fps)} fps · CPU ${Math.round(cpuAvg)} ms · ${Math.round(dynRes.scale() * 100)}%${probing ? ` · −${[...OFF, ...PLAIN.map((n) => n + '~')].join(' −')}` : ''}${street ? ` · ${street}` : ''}`, (v) => (fpsEl.textContent = v));
 });
 
 // Menu (ticket 25): all'avvio e dal pulsante MENU (o Esc) mette in pausa; un evento porta l'auto 40 m prima del suo

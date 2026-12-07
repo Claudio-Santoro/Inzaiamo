@@ -33,6 +33,7 @@ export function createMinimap(data: CityData, el: HTMLCanvasElement) {
   const ctx = el.getContext('2d')!;
   const citta = getComputedStyle(document.documentElement).getPropertyValue('--citta').trim() || '#ff6a00';
   let range = 200; // metri dal centro al bordo
+  let lastKey = '', lastDraw = 0;
   let route: [number, number][] | null = null, routeLoop = true;
 
   return {
@@ -44,6 +45,11 @@ export function createMinimap(data: CityData, el: HTMLCanvasElement) {
       if (!size) return;
       if (el.width !== size) el.width = el.height = size;
       range += (160 + Math.min(Math.abs(speed), 60) * 3 - range) * 0.05;
+      // Misura sul telefono (ticket 31): l'HUD costava 25 fps anche da fermi e la minimappa era l'unica parte ridisegnata a
+      // ogni frame. Ora si ridisegna solo se qualcosa si è mosso di mezzo pixel, e al massimo 30 volte al secondo.
+      const now = performance.now(), key = `${size}|${route?.length}|${Math.round(p.x * 4)}|${Math.round(p.z * 4)}|${Math.round(Math.atan2(fwd.z, fwd.x) * 300)}|${Math.round(range)}|${target}|${rivals.map((r) => r.map(Math.round)).join()}`;
+      if (key === lastKey || now - lastDraw < 30) return;
+      lastKey = key; lastDraw = now;
       const r = size / 2, k = r / range / S; // px della minimappa per px dell'immagine
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, size, size);

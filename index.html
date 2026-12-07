@@ -38,7 +38,9 @@
 
       /* Tachimetro: arco in basso al centro, tra i pollici e sotto l'auto */
       #speedo { position: absolute; left: 50%; bottom: max(6px, env(safe-area-inset-bottom)); translate: -50% 0; width: clamp(200px, 18vw, 280px); aspect-ratio: 200 / 112; container-type: inline-size; }
-      #speedo svg { position: absolute; inset: 0; overflow: visible; filter: drop-shadow(0 2px 3px rgb(0 0 0 / 0.5)); }
+      /* Ombra dell'arco come tratto scuro sotto (.halo) invece di filter: drop-shadow, che il telefono rifaceva a ogni km/h. */
+      #speedo svg { position: absolute; inset: 0; overflow: visible; }
+      #speedo .halo { stroke: rgb(0 0 0 / 0.35); stroke-width: 13; translate: 0 2px; }
       #speedo path { fill: none; stroke-width: 8; }
       #speedo .track { stroke: var(--track); }
       #arc { stroke: var(--ink); stroke-dasharray: 100; stroke-dashoffset: 100; }
@@ -284,7 +286,7 @@
       <div id="meta"><button id="menu-btn" type="button" data-i18n="menu"></button><span id="fps">– fps</span><span id="help"></span></div>
       <div id="tt"></div>
       <div id="speedo">
-        <svg viewBox="0 0 200 112" aria-hidden="true"><path class="track" d="M20 104 A80 80 0 0 1 180 104" /><path id="arc" pathLength="100" d="M20 104 A80 80 0 0 1 180 104" /><path id="tip" pathLength="100" d="M20 104 A80 80 0 0 1 180 104" /></svg>
+        <svg viewBox="0 0 200 112" aria-hidden="true"><path class="halo" d="M20 104 A80 80 0 0 1 180 104" /><path class="track" d="M20 104 A80 80 0 0 1 180 104" /><path id="arc" pathLength="100" d="M20 104 A80 80 0 0 1 180 104" /><path id="tip" pathLength="100" d="M20 104 A80 80 0 0 1 180 104" /></svg>
         <span id="speed">0</span><small>KM/H</small>
       </div>
       <div id="salute"><div class="meta"><div><span data-i18n="health"></span> <span id="hp">10/10</span></div><div class="bar" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div><svg id="car-dmg" viewBox="0 0 32 56" aria-hidden="true"><rect class="shell" x="6" y="6" width="20" height="44" rx="6" /><rect x="9" y="16" width="14" height="19" rx="2.5" fill="rgb(13 15 20 / 0.55)" stroke="rgb(255 255 255 / 0.35)" stroke-width="1" /><path id="dmg-0" class="zn" d="M9 6 H23" /><path id="dmg-1" class="zn" d="M9 50 H23" /><path id="dmg-2" class="zn" d="M26 11 V45" /><path id="dmg-3" class="zn" d="M6 11 V45" /></svg></div>
