@@ -88,6 +88,32 @@ export function mergeContiguousCells(bm: THREE.BatchedMesh): THREE.BatchedMesh {
   return bm;
 }
 
+/** Risoluzione dinamica (ticket 04, fatta nel 31): ogni secondo guarda gli fps; se per 2 secondi di fila stanno sotto 50
+ *  e la CPU non è il limite (JS del frame < 70% del frame), scala i pixel del 15% fino al 60% del preset. Risale
+ *  dell'8% dopo 3 secondi sopra 57 fps, o se il limite è la CPU (meno pixel non servirebbero).
+ *  ponytail: misura gli fps, non il tempo GPU (i timestamp query non ci sono su tutti i telefoni). */
+export function createDynamicResolution(renderer: THREE.WebGPURenderer, maxRatio: () => number) {
+  let scale = 1, frames = 0, time = 0, cpu = 0, good = 0, bad = 0;
+  const apply = () => { renderer.setPixelRatio(Math.min(devicePixelRatio || 1, maxRatio()) * scale); renderer.setSize(innerWidth, innerHeight); };
+  return {
+    scale: () => scale,
+    /** Nuovo preset o finestra ridimensionata: si riparte dalla risoluzione piena. */
+    reset() { scale = 1; frames = time = cpu = good = bad = 0; apply(); },
+    /** A fine frame: durata del frame e ms di JS spesi nel frame. */
+    frame(dt: number, cpuMs: number) {
+      frames++; time += dt; cpu += cpuMs;
+      if (time < 1) return;
+      const fps = frames / time, cpuShare = cpu / frames / (1000 / fps);
+      frames = time = cpu = 0;
+      const gpuBound = fps < 50 && cpuShare < 0.7;
+      bad = gpuBound ? bad + 1 : 0;
+      good = !gpuBound && (fps > 57 || cpuShare >= 0.85) ? good + 1 : 0;
+      if (bad >= 2 && scale > 0.6) { scale = Math.max(0.6, scale * 0.85); bad = 0; apply(); }
+      else if (good >= 3 && scale < 1) { scale = Math.min(1, scale * 1.08); good = 0; apply(); }
+    },
+  };
+}
+
 export function isWebGPU(renderer: THREE.WebGPURenderer): boolean {
   return Boolean((renderer as unknown as { backend?: { isWebGPUBackend?: boolean } }).backend?.isWebGPUBackend);
 }

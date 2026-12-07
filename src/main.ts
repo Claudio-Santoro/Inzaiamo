@@ -17,7 +17,7 @@ import { createCrashFx } from './crashfx';
 import { createRace } from './race';
 import { setupSky, MOODS, type MoodId } from './sky';
 import { ASSET_TIER, haptic, isNative, onAppPause, registerServiceWorker, storage } from './platform';
-import { applyQuality, isWebGPU, loadQualityChoice, nextQualityChoice, resolveQuality, saveQualityChoice, type QualityChoice, type QualityLevel } from './graphics';
+import { applyQuality, createDynamicResolution, isWebGPU, loadQualityChoice, nextQualityChoice, resolveQuality, saveQualityChoice, type QualityChoice, type QualityLevel } from './graphics';
 
 // WebGPU dove c'è, altrimenti three passa da solo a WebGL2.
 const renderer = new THREE.WebGPURenderer({ antialias: true });
@@ -40,11 +40,11 @@ const backdrop = createBackdrop(scene, terrain.backdrop(), data);
 const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.3, 2500);
 let qualityChoice: QualityChoice = loadQualityChoice();
 let quality = applyQuality(resolveQuality(qualityChoice, renderer), { renderer, sky, scene, camera });
+const dynRes = createDynamicResolution(renderer, () => quality.maxPixelRatio);
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
-  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, quality.maxPixelRatio));
-  renderer.setSize(innerWidth, innerHeight);
+  dynRes.reset();
 });
 
 const world: any = createJoltWorld(Jolt); // kit JS senza tipi (src/physics/)
@@ -150,7 +150,7 @@ const audio = createAudio();
 const linesEl = document.getElementById('speed-lines')!, boostEl = document.getElementById('boost-btn')!, bvEl = document.getElementById('bv')!, bring = document.getElementById('bring')!;
 const speedEl = document.getElementById('speed')!, fpsEl = document.getElementById('fps')!, arcEl = document.getElementById('arc')!, tipEl = document.getElementById('tip')!;
 const ARC_MAX = 240; // km/h a fondo scala (punta dell'auto ~223)
-let last = performance.now(), fps = 60, simTime = 0, alpha = 1, paused = true, frames = 0, street = '';
+let last = performance.now(), cpuAvg = 0, fps = 60, simTime = 0, alpha = 1, paused = true, frames = 0, street = '';
 const lastCarPos = new THREE.Vector3();
 // Via in cui si trova l'auto (accanto agli fps): il segmento con nome più vicino entro 30 m, due volte al secondo.
 // ponytail: scansione di tutti i segmenti (pochi millesimi di ms); una griglia se le città crescono.
@@ -173,6 +173,7 @@ chase(10);
 cullCity(camera.position, quality.cullScale, camera);
 await renderer.compileAsync(scene, camera);
 renderer.setAnimationLoop((now) => {
+  const cpu0 = performance.now();
   const dt = Math.min((now - last) / 1000, 0.25);
   last = now;
   if (!paused) alpha = world.step(dt * fx.timeScale(), (h: number) => {
@@ -255,6 +256,9 @@ renderer.setAnimationLoop((now) => {
   city.updateLandmarks(dt);
   cullCity(camera.position, quality.cullScale, camera); // dopo scossa e orbita dello schianto: la camera vera
   renderer.render(scene, camera);
+  const cpuMs = performance.now() - cpu0;
+  if (!paused) dynRes.frame(dt, cpuMs);
+  cpuAvg += (cpuMs - cpuAvg) * 0.05;
   fps += (1 / Math.max(dt, 1e-3) - fps) * 0.05;
   const kmh = Math.round(Math.abs(car.speed()) * 3.6);
   speedEl.textContent = String(kmh);
@@ -262,7 +266,8 @@ renderer.setAnimationLoop((now) => {
   arcEl.style.strokeDashoffset = String(100 - pct);
   tipEl.style.strokeDasharray = `0 ${Math.max(0, pct - 3)} 3 200`; // ultimi 3 punti dell'arco
   if (frames++ % 30 === 0) street = streetAt(car.mesh.position.x, car.mesh.position.z);
-  fpsEl.textContent = street ? `${Math.round(fps)} fps · ${street}` : `${Math.round(fps)} fps`;
+  // fps, ms di CPU (JS) per frame e risoluzione dinamica: se la CPU è molto sotto la durata del frame il limite è la GPU
+  if (frames % 15 === 0) fpsEl.textContent = `${Math.round(fps)} fps · CPU ${Math.round(cpuAvg)} ms · ${Math.round(dynRes.scale() * 100)}%${street ? ` · ${street}` : ''}`;
 });
 
 // Menu (ticket 25): all'avvio e dal pulsante MENU (o Esc) mette in pausa; un evento porta l'auto 40 m prima del suo
@@ -443,6 +448,7 @@ qualityBtn.addEventListener('click', () => {
   qualityChoice = nextQualityChoice(qualityChoice);
   saveQualityChoice(qualityChoice);
   quality = applyQuality(resolveQuality(qualityChoice, renderer), { renderer, sky, scene, camera });
+  dynRes.reset();
   cullCity(camera.position, quality.cullScale, camera);
   showQuality();
   haptic('ui');
