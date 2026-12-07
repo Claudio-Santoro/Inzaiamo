@@ -92,3 +92,13 @@ determinismo verdi.
   del ticket. Con la risoluzione dinamica (`createDynamicResolution` in `src/graphics.ts`, commit `3d81c27`) non scende
   sotto 50 fps e arriva a 90: Via Fardella 49–66 fps al 66–84% della risoluzione, Corso Mattarella 56 fps al 100%.
   CPU 7–8 ms per frame: **il limite è la GPU**. Per tenere il 100% servono risparmi di GPU (ombre, shader, sovrapposizioni).
+- 2026-12-07: **Misure GPU automatiche sul telefono** (`?misura`, tabella da fotografare; commit `f634585`, `1c2d27d`, `0f41dea`).
+  - Misura 1: togliendo una parte della città alla volta (ombre, facciate, edifici, alberi, terreno, arredo, lontano) 42–49 fps,
+    nessuna pesa da sola.
+  - Misura 2: tutto acceso 35, senza cielo 36, **senza HUD 60**, scena vuota con HUD 49, ripetizione finale 37 (niente
+    riscaldamento). Il limite era l'HUD.
+  - Correzioni: minimappa ridisegnata solo se l'auto si muove (max 30/s), testi e stili dell'HUD scritti solo quando cambiano,
+    ombra del tachimetro come tratto SVG invece di `filter: drop-shadow`.
+  - Misura 3: **tutto acceso 60 fps** (prima 35), frame peggiore 17–35 ms (prima 83); ogni variante a 60 (tetto dello schermo).
+  - Anche: limite a 60 fps predefinito (pillola FPS: 60 / MAX), risoluzione dinamica che scende solo se il limite è la GPU.
+  - Da verificare guidando: in gara il cronometro cambia a ogni frame (centesimi) e si ridisegna con l'ombra del testo.
