@@ -30,7 +30,12 @@ const [Jolt, data, , terrain, salita] = await Promise.all([
   loadTerrain(), // rilievo di Erice (TINITALY)
   fetch('/data/salita.bin').then(async (r) => (r.ok ? new Uint8Array(await r.arrayBuffer()) : undefined)), // precalcolo (salita.ts)
 ]);
-renderer.shadowMap.enabled = true;
+// Misura della GPU sul telefono (ticket 31): ?spegni=ombre,edifici,... toglie una parte alla volta, ?semplice=edifici,...
+// le dà un materiale piatto (costo dello shader). Nomi: prefissi dei nomi degli oggetti (edifici, terreno, veg, arredo,
+// strade, asfalto, mare, lontano, monumenti, traffico, ...). Solo per misurare: nel gioco normale non fa nulla.
+const qs = new URLSearchParams(location.search), MISURA = qs.has('misura');
+let OFF = qs.get('spegni')?.split(',') ?? [], PLAIN = qs.get('semplice')?.split(',') ?? [];
+renderer.shadowMap.enabled = !OFF.includes('ombre');
 document.getElementById('game')!.append(renderer.domElement);
 
 const scene = new THREE.Scene();
@@ -165,6 +170,47 @@ function streetAt(x: number, z: number) {
   }
   return best;
 }
+const plainMat = new THREE.MeshBasicMaterial({ color: '#9a9a9a' }), savedMat = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
+const probe = () => scene.children.forEach((o) => {
+  const off = OFF.some((n) => o.name.startsWith(n)), plain = PLAIN.some((n) => o.name.startsWith(n));
+  o.traverse((c) => {
+    c.layers.set(off ? 31 : 0); // 31: fuori dai layer della camera e delle ombre
+    const m = c as THREE.Mesh;
+    if (!m.isMesh) return;
+    if (plain && m.material !== plainMat) { savedMat.set(m, m.material); m.material = plainMat; }
+    else if (!plain && savedMat.has(m)) { m.material = savedMat.get(m)!; savedMat.delete(m); }
+  });
+  if (MISURA) sky.sun.castShadow = !OFF.includes('ombre');
+});
+const probing = MISURA || OFF.length + PLAIN.length > 0;
+if (probing) probe();
+// ?misura: il gioco prova da solo le configurazioni, auto ferma in Via Fardella, senza limite di fps né risoluzione
+// dinamica; 2 s per assestarsi (shader nuovi), 6 s di misura, poi una tabella da fotografare.
+const BENCH: [string, string[], string[]][] = [
+  ['tutto acceso', [], []], ['senza ombre', ['ombre'], []], ['facciate semplici', [], ['edifici']], ['senza edifici', ['edifici'], []],
+  ['senza alberi', ['veg'], []], ['terreno e strade semplici', [], ['terreno', 'asfalto', 'strade', 'dettagli']],
+  ['senza arredo', ['arredo', 'muretti', 'fronti', 'lampioni', 'aloni', 'auto-sosta', 'cisterne'], []], ['senza mare e lontano', ['lontano', 'mare'], []],
+];
+const bench = { step: -1, t: 0, frames: 0, worst: 0, rows: [] as string[] };
+function benchFrame(dt: number) {
+  if (bench.step < 0) { bench.step = 0; bench.t = 0; [, OFF, PLAIN] = BENCH[0]; probe(); }
+  if (bench.step >= BENCH.length) return;
+  bench.t += dt;
+  if (bench.t > 2) { bench.frames++; bench.worst = Math.max(bench.worst, dt); }
+  if (bench.t < 8) return;
+  const [label] = BENCH[bench.step], avg = bench.frames / (bench.t - 2);
+  bench.rows.push(`${bench.step + 1}. ${label}: <b>${Math.round(avg)} fps</b> (peggiore ${Math.round(bench.worst * 1000)} ms)`);
+  bench.step++; bench.t = 0; bench.frames = 0; bench.worst = 0;
+  if (bench.step < BENCH.length) { [, OFF, PLAIN] = BENCH[bench.step]; probe(); }
+  else { OFF = []; PLAIN = []; probe(); }
+  benchEl.innerHTML = `<b>MISURA GPU</b> · ${innerWidth}×${innerHeight} × ${renderer.getPixelRatio().toFixed(2)} · ${isWebGPU(renderer) ? 'WebGPU' : 'WebGL2'}<br>${bench.rows.join('<br>')}${bench.step < BENCH.length ? `<br>${bench.step + 1}/${BENCH.length}…` : '<br>FINITO: fai uno screenshot'}`;
+}
+const benchEl = Object.assign(document.createElement('div'), { id: 'bench' });
+if (MISURA) {
+  benchEl.style.cssText = 'position:fixed;left:50%;top:50%;translate:-50% -50%;z-index:9;background:rgb(0 0 0/.78);color:#fff;font:600 15px/1.5 sans-serif;padding:14px 18px;border-radius:10px;pointer-events:none;max-width:92vw';
+  benchEl.textContent = 'MISURA GPU…';
+  document.body.append(benchEl);
+}
 // Prima del primo fotogramma: camera già dietro l'auto e programmi grafici compilati, così la città non compare a pezzi
 // (il WebGL compila in parallelo e intanto salta gli oggetti non pronti).
 car.sync(1);
@@ -172,7 +218,15 @@ camera.position.copy(car.mesh.position);
 chase(10);
 cullCity(camera.position, quality.cullScale, camera);
 await renderer.compileAsync(scene, camera);
+// Limite a 60 fps (predefinito): sugli schermi a 90-120 Hz il gioco saltava tra 50 e 90 fps (scatti, telefono caldo).
+// Accumula il tempo e disegna quando è passato quasi un sessantesimo: a 120 Hz un frame su due, a 90 Hz due su tre.
+const FPS_KEY = 'inzaiamo.fps';
+let fpsMax = probing || storage.get(FPS_KEY) === 'max',  // in misura: niente limite né risoluzione dinamica
+    frameBudget = 0, prevTick = performance.now();
 renderer.setAnimationLoop((now) => {
+  frameBudget = Math.min(frameBudget + now - prevTick, 50); prevTick = now;
+  if (!fpsMax && frameBudget < 1000 / 60 - 2) return;
+  frameBudget = Math.max(0, frameBudget - 1000 / 60);
   const cpu0 = performance.now();
   const dt = Math.min((now - last) / 1000, 0.25);
   last = now;
@@ -255,9 +309,11 @@ renderer.setAnimationLoop((now) => {
   fx.frame(dt, camera, car.mesh, car.wrecked(), level);
   city.updateLandmarks(dt);
   cullCity(camera.position, quality.cullScale, camera); // dopo scossa e orbita dello schianto: la camera vera
+  if (probing) probe(); // il terreno e il lontano creano o riaccendono oggetti mentre si guida
   renderer.render(scene, camera);
   const cpuMs = performance.now() - cpu0;
-  if (!paused) dynRes.frame(dt, cpuMs);
+  if (!paused && !probing) dynRes.frame(dt, cpuMs);
+  if (MISURA && !paused) benchFrame(dt);
   cpuAvg += (cpuMs - cpuAvg) * 0.05;
   fps += (1 / Math.max(dt, 1e-3) - fps) * 0.05;
   const kmh = Math.round(Math.abs(car.speed()) * 3.6);
@@ -267,7 +323,7 @@ renderer.setAnimationLoop((now) => {
   tipEl.style.strokeDasharray = `0 ${Math.max(0, pct - 3)} 3 200`; // ultimi 3 punti dell'arco
   if (frames++ % 30 === 0) street = streetAt(car.mesh.position.x, car.mesh.position.z);
   // fps, ms di CPU (JS) per frame e risoluzione dinamica: se la CPU è molto sotto la durata del frame il limite è la GPU
-  if (frames % 15 === 0) fpsEl.textContent = `${Math.round(fps)} fps · CPU ${Math.round(cpuAvg)} ms · ${Math.round(dynRes.scale() * 100)}%${street ? ` · ${street}` : ''}`;
+  if (frames % 15 === 0) fpsEl.textContent = `${Math.round(fps)} fps · CPU ${Math.round(cpuAvg)} ms · ${Math.round(dynRes.scale() * 100)}%${probing ? ` · −${[...OFF, ...PLAIN.map((n) => n + '~')].join(' −')}` : ''}${street ? ` · ${street}` : ''}`;
 });
 
 // Menu (ticket 25): all'avvio e dal pulsante MENU (o Esc) mette in pausa; un evento porta l'auto 40 m prima del suo
@@ -468,6 +524,10 @@ const showAudio = () => (audioBtn.textContent = `${t.audio}: ${audio.muted() ? t
 const toggleAudio = () => { audio.setMuted(!audio.muted()); showAudio(); haptic('ui'); };
 showAudio();
 audioBtn.addEventListener('click', toggleAudio);
+const fpsBtn = document.getElementById('opt-fps') as HTMLButtonElement;
+const showFps = () => (fpsBtn.textContent = `FPS: ${fpsMax ? t.fpsMax : 60}`);
+showFps();
+fpsBtn.addEventListener('click', () => { fpsMax = !fpsMax; storage.set(FPS_KEY, fpsMax ? 'max' : '60'); showFps(); haptic('ui'); });
 // Lingua: si salva e si ricarica la pagina (si riparte dal menu).
 // ponytail: ricarica invece di ridisegnare ogni testo; se un giorno si cambia lingua in gara, rendere `t` reattivo.
 const langBtn = document.getElementById('opt-lang') as HTMLButtonElement;
@@ -529,7 +589,7 @@ addEventListener('keydown', (e) => {
   else if (isKey('audio', e.code) && !e.repeat) toggleAudio();
 });
 onAppPause(() => { clearTouch(); if (started && !paused) openMenu(true); });
-openMenu(true);
+if (MISURA) play(-1); else openMenu(true); // ?misura parte da solo in guida libera, auto ferma
 
 
 registerServiceWorker('/sw.js');

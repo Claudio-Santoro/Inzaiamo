@@ -6,7 +6,7 @@ const b = await chromium.launch({ executablePath: process.env.HOME + '/.cache/ms
 const p = await b.newPage({ viewport: { width: 640, height: 360 } });
 await p.route('**/@vite/client', (route) => route.fulfill({ contentType: 'application/javascript', body: '' }));
 p.on('pageerror', (e) => console.error('PAGEERROR', e.message));
-await p.addInitScript(() => localStorage.setItem('inzaiamo.quality', 'ultra'));
+await p.addInitScript((q) => localStorage.setItem('inzaiamo.quality', q), process.env.Q ?? 'ultra');
 await p.goto('http://localhost:5173/');
 await p.waitForFunction(() => window.__game?.ready, null, { timeout: 300000 });
 await p.evaluate(() => document.querySelector('[data-ev="-1"]').click()); // p.click resta appeso su WebGL2 software

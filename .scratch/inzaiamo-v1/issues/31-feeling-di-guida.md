@@ -88,3 +88,7 @@ determinismo verdi.
     - touch: sterzo analogico, aree più grandi;
     - fumo, scintille e tracce migliori, bloom (da condividere col ticket 32), hit-stop negli urti;
     - un tasto premuto e lasciato tra due fotogrammi oggi si perde (a 60 fps serve un colpo < 17 ms, raro).
+- 2026-12-07: **fps sul telefono dell'utente** (qualità Media, schermo a 120 Hz). Prima 40 fps con scatti, c'erano già prima
+  del ticket. Con la risoluzione dinamica (`createDynamicResolution` in `src/graphics.ts`, commit `3d81c27`) non scende
+  sotto 50 fps e arriva a 90: Via Fardella 49–66 fps al 66–84% della risoluzione, Corso Mattarella 56 fps al 100%.
+  CPU 7–8 ms per frame: **il limite è la GPU**. Per tenere il 100% servono risparmi di GPU (ombre, shader, sovrapposizioni).

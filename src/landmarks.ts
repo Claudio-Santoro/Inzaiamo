@@ -110,6 +110,7 @@ export function addLandmarks(
         mesh.castShadow = true;
         mesh.receiveShadow = true;
       });
+      g.scene.name = 'monumenti';
       scene.add(g.scene);
     });
   }
@@ -117,6 +118,7 @@ export function addLandmarks(
   // Funivia Trapani–Erice: 10 piloni + 2 funi portanti in 1 mesh e 16 cabine rosse/argento animate in 1 InstancedMesh.
   const funivia = buildCableway(scene, level);
   const mura = buildMura(paved, seaY);
+  mura.mesh.name = 'monumenti-mura';
   scene.add(mura.mesh);
   return {
     update(dt: number) { funivia.update(dt); },
@@ -252,6 +254,7 @@ function buildCableway(scene: THREE.Scene, level: (x: number, z: number) => numb
     new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.45, side: THREE.DoubleSide }),
   );
   parts.forEach((p) => p.dispose());
+  infraMesh.name = 'funivia';
   scene.add(infraMesh);
 
   // 2) 16 cabine rosse/argento animate in 1 solo InstancedMesh (+1 draw call)
@@ -269,6 +272,7 @@ function buildCableway(scene: THREE.Scene, level: (x: number, z: number) => numb
     CABINS,
   );
   cabins.frustumCulled = false;
+  cabins.name = 'funivia-cabine';
   scene.add(cabins);
 
   const sampleCable = (t: number) => {

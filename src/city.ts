@@ -57,6 +57,7 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
     new THREE.ShapeGeometry(new THREE.Shape(pts.map(([x, z]) => new THREE.Vector2(x, -z)))).rotateX(-Math.PI / 2)))!;
   const land = new THREE.Mesh(landGeo, new THREE.MeshStandardMaterial({ color: '#a69c7d', roughness: 1 }));
   land.receiveShadow = true;
+  land.name = 'terraferma';
   scene.add(land);
   // Riva: banchina verticale di pietra, tranne davanti alle spiagge dove la sabbia scende in acqua per 10 m.
   const beaches = data.beach ?? [];
@@ -85,9 +86,10 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
       new THREE.ShapeGeometry(new THREE.Shape(pts.map(([x, z]) => new THREE.Vector2(x, -z)))).rotateX(-Math.PI / 2)))!, sand);
     b.position.y = 0.02;
     b.receiveShadow = true;
+    b.name = 'spiaggia';
     scene.add(b);
   }
-  scene.add(sea());
+  scene.add(Object.assign(sea(), { name: 'mare' }));
   // Abitato: celle di 20 m con un vertice di edificio entro una cella. Fuori, niente marciapiedi né arredo, e in salita
   // le strade hanno la sezione completa (banchine e scarpate).
   const built = new Set<number>(), bk = (x: number, z: number) => (Math.floor(x / 20) + 4096) * 8192 + Math.floor(z / 20) + 4096;
@@ -139,6 +141,7 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
   // con i colori del terreno (strade, marciapiedi, scarpate, guardrail SP31) che resta visibile fino a 1,5 km (+0 draw call).
   const asphalt = new THREE.Mesh(details.asphalt, detailMaterial(null));
   asphalt.receiveShadow = true;
+  asphalt.name = 'asfalto';
   scene.add(asphalt);
   const guard = buildGuardrails(details.guardSpans, terrain.H, (x, z) => drive.all(x, z).length > 0);
   if (H.pos.length + soft.pos.length + guard.pos.length) {
@@ -289,7 +292,7 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
   const legs = new THREE.BoxGeometry(1.1, 0.3, 1.1).translate(0, 0.15, 0).toNonIndexed();
   const TANKS = ['#e8e4da', '#cfd6dc', '#d9cdb3', '#9aa4ad'];
   scene.add(instances(mergeGeometries([tankGeo, legs])!, new THREE.MeshStandardMaterial({ roughness: 0.5 }), tanks, (i) => TANKS[tanks[i][2] % TANKS.length], undefined, false, NEAR, 'cisterne'));
-  scene.add(landmarks());
+  scene.add(Object.assign(landmarks(), { name: 'monumenti-colombaia' }));
   parts.forEach((g) => g.dispose());
   roofParts.forEach((g) => g.dispose());
   scene.add(split(shown, facadeMaterial(), Infinity, true, 600, 'edifici'));

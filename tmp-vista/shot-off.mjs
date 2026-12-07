@@ -1,0 +1,11 @@
+import { chromium } from '@playwright/test';
+const b = await chromium.launch({ executablePath: process.env.HOME + '/.cache/ms-playwright/chromium-1228/chrome-linux64/chrome', args: ['--enable-unsafe-swiftshader'] });
+const p = await b.newPage({ viewport: { width: 844, height: 390 } });
+await p.route('**/@vite/client', (r) => r.fulfill({ contentType: 'application/javascript', body: '' }));
+p.on('pageerror', (e) => console.error('PAGEERROR', e.message));
+await p.goto('http://localhost:5173/' + process.argv[2]);
+await p.waitForFunction(() => window.__game?.ready, null, { timeout: 300000 });
+if (!process.argv[2].includes('misura')) await p.evaluate(() => document.querySelector('[data-ev="-1"]').click());
+await p.waitForTimeout(+(process.env.WAIT ?? 6000));
+await p.screenshot({ path: process.argv[3] });
+await b.close();

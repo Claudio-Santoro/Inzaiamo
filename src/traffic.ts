@@ -64,6 +64,7 @@ export function createTraffic(Jolt: any, world: any, scene: THREE.Scene, data: C
   im.castShadow = true; im.frustumCulled = false;
   const col = new THREE.Color(), m4 = new THREE.Matrix4(), qt = new THREE.Quaternion(), sc = new THREE.Vector3(1, 1, 1), at = new THREE.Vector3();
   for (let i = 0; i < COUNT; i++) im.setColorAt(i, col.set(COLORS[i % COLORS.length]));
+  im.name = 'traffico';
   scene.add(im);
   for (let i = 0; i < COUNT; i++) {
     const body = world.createDynamicBox({ x: 0, y: -100, z: 0, hx: 0.9, hy: 0.6, hz: 2.1, mass: 1300, friction: 0.6, activate: true });

@@ -30,6 +30,8 @@ tmp-vista/**
 !tmp-vista/tri.mjs
 !tmp-vista/tri.html
 !tmp-vista/camera.mjs
+!tmp-vista/shot-off.mjs
+!tmp-vista/perf-game.mjs
 !tmp-vista/garage/garage.mjs
 !tmp-vista/garage/load.mjs
 !tmp-vista/garage/shot.mjs

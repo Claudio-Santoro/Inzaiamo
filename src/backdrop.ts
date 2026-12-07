@@ -74,6 +74,7 @@ export function createBackdrop(scene: THREE.Scene, extra: THREE.Mesh | null = nu
   farSea.matrixAutoUpdate = false;
   farSea.renderOrder = -5;
   farSea.frustumCulled = false;
+  farSea.name = 'lontano-mare';
   scene.add(farSea);
   entries.push({ m: farSea, x: 0, z: 0, r: 55000, scaleCap: 2260 });
 
@@ -87,6 +88,7 @@ export function createBackdrop(scene: THREE.Scene, extra: THREE.Mesh | null = nu
   egadi.matrixAutoUpdate = false;
   egadi.renderOrder = -4;
   egadi.frustumCulled = false;
+  egadi.name = 'lontano-egadi';
   scene.add(egadi);
   entries.push({
     m: egadi,
@@ -112,6 +114,7 @@ export function createBackdrop(scene: THREE.Scene, extra: THREE.Mesh | null = nu
     coast.renderOrder = -3;
     coast.frustumCulled = false;
     coast.visible = false;
+    coast.name = 'lontano-costa';
     scene.add(coast);
     entries.push({
       m: coast,
@@ -129,6 +132,7 @@ export function createBackdrop(scene: THREE.Scene, extra: THREE.Mesh | null = nu
     const { center, radius } = extra.geometry.boundingSphere!;
     extra.matrixAutoUpdate = false; extra.renderOrder = -2; extra.frustumCulled = false;
     (extra.material as THREE.Material).depthTest = (extra.material as THREE.Material).depthWrite = false;
+    extra.name = 'lontano-saline';
     scene.add(extra);
     entries.push({ m: extra, x: center.x, z: center.z, r: radius, scaleCap: 2140 });
   }
