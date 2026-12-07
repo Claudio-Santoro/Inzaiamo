@@ -40,6 +40,11 @@ const PROFILES: Record<CarId, CarSoundProfile> = {
     basePitch: 0.76, subRatio: 0.5, subGain: 0.68, harmRatio: 1.5, harmGain: 0.22,
     drive: 4.4, formant1: 185, formant2: 560, cutoffBase: 240, cutoffGas: 1750, whineGain: 0.065, burble: 0.45,
   },
+  // Tanky (berlina sportiva V6): rombo basso e rotondo, meno ruvido della Masuki, poco fischio e poco scoppiettio.
+  tanky: {
+    basePitch: 0.84, subRatio: 0.5, subGain: 0.58, harmRatio: 1.5, harmGain: 0.30,
+    drive: 3.2, formant1: 220, formant2: 760, cutoffBase: 280, cutoffGas: 2300, whineGain: 0.035, burble: 0.7,
+  },
 };
 
 function makeDistortionCurve(amount: number) {
@@ -174,7 +179,7 @@ export function createAudio() {
       muted = on; storage.set('inzaiamo.muto', muted ? '1' : '0');
       if (ctx) master.gain.setTargetAtTime(muted ? 0 : 0.65, ctx.currentTime, 0.05);
     },
-    /** Cambia timbro motore in base all'auto scelta nel menu (Fuat / Masuki). */
+    /** Cambia timbro motore in base all'auto scelta nel menu (Fuat / Porcedes / Masuki / Tanky). */
     setCar(id: CarId) {
       profile = PROFILES[id] ?? PROFILES.fuat;
       applyProfile();

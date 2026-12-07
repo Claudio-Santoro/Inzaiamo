@@ -286,7 +286,7 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
     resetGlass: () => glass.reset(),
     /** ID del modello auto corrente (per proteggere la fascia vetri in dentCar). */
     modelId: () => modelId,
-    /** Fattore danno subito per modello d'auto (Fuat 1.0, Porcedes 1.12, Masuki 0.80). */
+    /** Fattore danno subito per modello d'auto (Fuat 1.0, Porcedes 1.12, Masuki 0.80, Tanky 0.85). */
     setArmor(k: number) { armor = k; },
     /** Ruote visive (per il replay rallentatore dello schianto, ticket 05). */
     wheels,

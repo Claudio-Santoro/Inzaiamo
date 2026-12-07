@@ -259,7 +259,7 @@ moodsEl.addEventListener('click', (e) => {
   const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-mood]');
   if (b && b.dataset.mood !== moodId) selectMood(b.dataset.mood as MoodId);
 });
-// Selettore auto (ticket 23: Fuat / Porcedes / Masuki): carica il GLB su richiesta e aggiorna l'auto dal vivo dietro al menu.
+// Selettore auto (ticket 23: Fuat / Porcedes / Masuki / Tanky): carica il GLB su richiesta e aggiorna l'auto dal vivo dietro al menu.
 const CAR_KEY = 'inzaiamo.car';
 const savedCar = storage.get(CAR_KEY) as CarId | null;
 let carId: CarId = savedCar && CARS.some((c) => c.id === savedCar) ? savedCar : 'fuat';

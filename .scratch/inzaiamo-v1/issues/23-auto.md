@@ -48,3 +48,12 @@ Prima auto: la Fuat (pilota).
     - texture scalate a `1024×1024` (base 248 KB, normal 102 KB) e `512×512` (mr 68 KB) JPEG: **`952 KB`** (78× più leggero del raw).
   - Caricamento lazy (`loadCarModel` in `src/carModel.ts`): 0 byte aggiunti all'avvio con la Fuat; scelta persistita via `storage` (`inzaiamo.car`); profilo audio dedicato 2.0 turbo con scoppiettio in rilascio in `src/audio.ts`.
   - Verifiche: scatti studio 3 angoli + menu + Via Fardella (`tmp-vista/porcedes-*.png`), verifica dedicata `loadCarModel`/`dentCar` (`5490` vertici deformati, `0` errori), `npm run build` OK (`975 KB` lazy), `npm test` 4/5 verdi (il test 1 su Fuat non ha errori ma ha sfiorato il timeout di 180 s in SwiftShader dopo gli ultimi commit grafici su `main`). Resta solo la Tanky.
+- 2026-12-07: **Tanky berlina integrata nel gioco + selettore a 4 auto (Fuat / Porcedes / Masuki / Tanky).**
+  - Pipeline riproducibile (`scripts/optimize-tanky.py`, derivato da quello della Porcedes; Meshy raw 72 MB / 1,65M tri → Blender 5.2 → `src/models/tanky.glb`):
+    - muso verso −X nel grezzo, passo grezzo 1,129 → scala uniforme 2,391: lunghezza 4,55 m, larghezza 1,89 m, altezza 1,47 m; centro ruota a −0,39 come la Masuki;
+    - `TankyBody` (12,0k tri) + `WheelWells` più ampi (`0,40 × 0,39`, arco 5–175°: niente sfondo visibile tra gomma e passaruota) + `TankyWheel` 10 razze gunmetal (1,1k tri) = 13,3k tri nel GLB (≤ 15k);
+    - texture 1024/512 JPEG: **904 KB**, caricata solo se scelta.
+  - `armor` 0,85 (tank, poco sopra la Masuki), vernice `#24497a`, profilo audio berlina V6 (rombo basso e rotondo).
+  - `GLASS_BOUNDS.tanky` misurati sul GLB: parabrezza 550 tri, lunotto 264, finestrini 531/447; `dentCar` deforma 11 886 vertici e il parabrezza si sfonda (`tmp-vista/tanky-*.png`).
+  - Stemma posteriore: macchia informe, nessun marchio reale; restano solo "TANKY" e la "T" inventate.
+  - Verifiche: `npm run build` OK, `npm test` 5/5 verdi. Le quattro auto sono nel gioco.

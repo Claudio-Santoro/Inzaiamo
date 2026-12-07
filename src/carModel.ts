@@ -7,12 +7,14 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import fuatUrl from './models/fuat.glb?url';
 import porcedesUrl from './models/porcedes.glb?url';
 import masukiUrl from './models/masuki.glb?url';
+import tankyUrl from './models/tanky.glb?url';
 
-export type CarId = 'fuat' | 'porcedes' | 'masuki';
+export type CarId = 'fuat' | 'porcedes' | 'masuki' | 'tanky';
 export const CARS: { id: CarId; name: string; armor: number; paint: string }[] = [
   { id: 'fuat', name: 'Fuat', armor: 1.0, paint: '#4ab89a' },
   { id: 'porcedes', name: 'Porcedes', armor: 1.12, paint: '#d43630' },
   { id: 'masuki', name: 'Masuki', armor: 0.80, paint: '#54734d' },
+  { id: 'tanky', name: 'Tanky', armor: 0.85, paint: '#24497a' },
 ];
 
 const W = 1.84; // larghezza della scocca
@@ -55,6 +57,7 @@ const GLASS_BOUNDS: Record<CarId, { beltY: number; roofY: number; frontZ: number
   fuat: { beltY: 0.49, roofY: 1.04, frontZ: 1.05, rearZ: -2.08, maxX: 0.91, rearMinY: 0.56, rearMinZ: -2.08, cabin: { center: [0, 0.56, -0.56], size: [1.18, 0.46, 1.38] } },
   porcedes: { beltY: 0.35, roofY: 0.73, frontZ: 0.86, rearZ: -1.90, maxX: 0.85, rearMinY: 0.40, rearMinZ: -1.90, cabin: { center: [0, 0.36, -0.56], size: [1.02, 0.34, 1.24] } },
   masuki: { beltY: 0.53, roofY: 1.19, frontZ: 0.66, rearZ: -1.94, maxX: 0.90, rearMinY: 0.76, rearMinZ: -1.92, cabin: { center: [0, 0.68, -0.68], size: [1.18, 0.52, 1.32] } },
+  tanky: { beltY: 0.22, roofY: 0.74, frontZ: 0.92, rearZ: -1.88, maxX: 0.86, rearMinY: 0.30, rearMinZ: -1.88, cabin: { center: [0, 0.40, -0.50], size: [1.10, 0.40, 1.30] } },
 };
 
 /** Estrae i triangoli reali di parabrezza (0), lunotto (1) e finestrini dx/sx (2, 3) dalla mesh GLB dell'auto.
@@ -241,9 +244,10 @@ const CAR_ASSETS: Record<CarId, { url: string; wheel: string }> = {
   fuat: { url: fuatUrl, wheel: 'FuatWheel' },
   porcedes: { url: porcedesUrl, wheel: 'PorcedesWheel' },
   masuki: { url: masukiUrl, wheel: 'MasukiWheel' },
+  tanky: { url: tankyUrl, wheel: 'TankyWheel' },
 };
 
-/** Carica (una sola volta, lazy per Porcedes e Masuki) e clona scocca, vetri 3D separati e generatore ruote. */
+/** Carica (una sola volta, lazy per Porcedes, Masuki e Tanky) e clona scocca, vetri 3D separati e generatore ruote. */
 export async function loadCarModel(id: CarId) {
   const spec = CAR_ASSETS[id];
   const asset = await (cache[id] ??= loadGlb(spec.url, spec.wheel, id));
