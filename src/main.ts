@@ -172,7 +172,7 @@ function streetAt(x: number, z: number) {
 }
 const plainMat = new THREE.MeshBasicMaterial({ color: '#9a9a9a' }), savedMat = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
 const probe = () => scene.children.forEach((o) => {
-  const off = OFF.some((n) => o.name.startsWith(n)), plain = PLAIN.some((n) => o.name.startsWith(n));
+  const off = OFF.includes('tutto') || OFF.some((n) => o.name.startsWith(n)), plain = PLAIN.some((n) => o.name.startsWith(n));
   o.traverse((c) => {
     c.layers.set(off ? 31 : 0); // 31: fuori dai layer della camera e delle ombre
     const m = c as THREE.Mesh;
@@ -180,16 +180,19 @@ const probe = () => scene.children.forEach((o) => {
     if (plain && m.material !== plainMat) { savedMat.set(m, m.material); m.material = plainMat; }
     else if (!plain && savedMat.has(m)) { m.material = savedMat.get(m)!; savedMat.delete(m); }
   });
-  if (MISURA) sky.sun.castShadow = !OFF.includes('ombre');
+  if (MISURA) sky.sun.castShadow = !OFF.includes('ombre') && !OFF.includes('tutto');
+  hudEl.style.visibility = OFF.includes('hud') ? 'hidden' : '';
 });
+const hudEl = document.querySelector<HTMLElement>('.hud')!;
 const probing = MISURA || OFF.length + PLAIN.length > 0;
 if (probing) probe();
 // ?misura: il gioco prova da solo le configurazioni, auto ferma in Via Fardella, senza limite di fps né risoluzione
 // dinamica; 2 s per assestarsi (shader nuovi), 6 s di misura, poi una tabella da fotografare.
+// Seconda misura: nessuna parte della città pesava da sola (42-49 fps), quindi qui cielo, HUD, auto, scena vuota e di
+// nuovo tutto acceso alla fine (se è più basso dell'inizio, il telefono si è scaldato).
 const BENCH: [string, string[], string[]][] = [
-  ['tutto acceso', [], []], ['senza ombre', ['ombre'], []], ['facciate semplici', [], ['edifici']], ['senza edifici', ['edifici'], []],
-  ['senza alberi', ['veg'], []], ['terreno e strade semplici', [], ['terreno', 'asfalto', 'strade', 'dettagli']],
-  ['senza arredo', ['arredo', 'muretti', 'fronti', 'lampioni', 'aloni', 'auto-sosta', 'cisterne'], []], ['senza mare e lontano', ['lontano', 'mare'], []],
+  ['tutto acceso', [], []], ['senza cielo', ['cielo'], []], ['senza HUD', ['hud'], []], ['senza auto', ['auto'], []],
+  ['senza ombre', ['ombre'], []], ['senza edifici', ['edifici'], []], ['scena vuota (solo HUD)', ['tutto'], []], ['tutto acceso, di nuovo', [], []],
 ];
 const bench = { step: -1, t: 0, frames: 0, worst: 0, rows: [] as string[] };
 function benchFrame(dt: number) {

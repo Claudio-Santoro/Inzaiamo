@@ -124,6 +124,7 @@ export function setupSky(renderer: THREE.WebGPURenderer, scene: THREE.Scene) {
   sun.shadow.normalBias = 0.03;
   Object.assign(sun.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, near: 1, far: 400 });
   const hemi = new THREE.HemisphereLight('#bcd8f0', '#8a7e68', 0.12);
+  sky.name = 'cielo'; nightDome.name = 'cielo-notte';
   scene.add(sky, nightDome, sun, sun.target, hemi);
 
   let envRT: THREE.RenderTarget | null = null;

@@ -146,6 +146,7 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
     if (zones.some((z) => z > 0)) { dentCar(bodySlot, zones, modelId); glass.update(zones, wreck > 0); }
   };
   applyModel({ body: buildCarMesh('#7cc8a8'), wheel: buildFuatWheel, glass }, 'fuat');
+  mesh.name = 'auto'; wheels.forEach((w) => (w.name = 'auto-ruota'));
   scene.add(mesh, ...wheels);
 
   const api = {
