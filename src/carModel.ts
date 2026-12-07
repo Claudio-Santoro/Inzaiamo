@@ -4,17 +4,24 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { texture, uniform, vec3, vec4, float, dot, normalize, length, max, min, mix, smoothstep } from 'three/tsl';
 import fuatUrl from './models/fuat.glb?url';
 import porcedesUrl from './models/porcedes.glb?url';
 import masukiUrl from './models/masuki.glb?url';
 import tankyUrl from './models/tanky.glb?url';
 
 export type CarId = 'fuat' | 'porcedes' | 'masuki' | 'tanky';
-export const CARS: { id: CarId; name: string; armor: number; paint: string }[] = [
-  { id: 'fuat', name: 'Fuat', armor: 1.0, paint: '#4ab89a' },
-  { id: 'porcedes', name: 'Porcedes', armor: 1.12, paint: '#d43630' },
-  { id: 'masuki', name: 'Masuki', armor: 0.80, paint: '#54734d' },
-  { id: 'tanky', name: 'Tanky', armor: 0.85, paint: '#24497a' },
+// paint: vernice di serie (anche colore dei detriti); paints: tinte del garage (null = di serie), nomi in i18n `paintNames`.
+export type PaintId = 'stock' | 'red' | 'yellow' | 'sand' | 'white' | 'blue' | 'black' | 'night' | 'olive' | 'silver' | 'grey' | 'wine';
+export const PAINT_HEX: Record<Exclude<PaintId, 'stock'>, string> = {
+  red: '#b3221c', yellow: '#e0b21c', sand: '#c4ab80', white: '#e9e8e3', blue: '#1f4f9e', black: '#17181b',
+  night: '#1c2a52', olive: '#56653a', silver: '#a9acb2', grey: '#5a5e64', wine: '#6a1a20',
+};
+export const CARS: { id: CarId; name: string; armor: number; paint: string; paints: PaintId[] }[] = [
+  { id: 'fuat', name: 'Fuat', armor: 1.0, paint: '#4ab89a', paints: ['stock', 'red', 'yellow', 'sand', 'white', 'blue'] },
+  { id: 'porcedes', name: 'Porcedes', armor: 1.12, paint: '#b9babd', paints: ['stock', 'black', 'red', 'night', 'grey', 'yellow'] },
+  { id: 'masuki', name: 'Masuki', armor: 0.80, paint: '#ecebe6', paints: ['stock', 'olive', 'sand', 'yellow', 'black', 'red'] },
+  { id: 'tanky', name: 'Tanky', armor: 0.85, paint: '#24497a', paints: ['stock', 'black', 'silver', 'grey', 'white', 'wine'] },
 ];
 
 const W = 1.84; // larghezza della scocca
@@ -204,16 +211,61 @@ async function loadGlb(url: string, wheelName: string, id: CarId): Promise<CarAs
 const fuatAsset = await loadGlb(fuatUrl, 'FuatWheel', 'fuat');
 cache.fuat = Promise.resolve(fuatAsset);
 
-function cloneBody(src: THREE.Group) {
+// Vernice del garage: la tinta sta nella texture baseColor, quindi si tingono solo i suoi pixel di carrozzeria.
+// Maschera misurata sulle texture (lineari): Fuat e Tanky per tinta (verde acqua, blu), Porcedes e Masuki (argento,
+// bianco) per luminosità con saturazione bassa. La nuova tinta conserva l'ombreggiatura: tinta × L / L tipica.
+// ponytail: fari e cromature chiari di Porcedes e Masuki si tingono un poco; una maschera dipinta a mano se stona.
+const PAINT_MASK: Record<CarId, { ref?: [number, number, number]; light?: number; lref: number }> = {
+  fuat: { ref: [0.017, 0.640, 0.422], lref: 0.58 },
+  porcedes: { light: 0.2, lref: 0.45 },
+  masuki: { light: 0.3, lref: 0.95 },
+  tanky: { ref: [0.018, 0.078, 0.184], lref: 0.075 },
+};
+function paintableMaterial(src: THREE.MeshStandardMaterial, id: CarId) {
+  const k = PAINT_MASK[id], tint = uniform(new THREE.Color()), on = uniform(0);
+  const m = new THREE.MeshStandardNodeMaterial({
+    map: src.map, normalMap: src.normalMap, normalScale: src.normalScale, roughnessMap: src.roughnessMap, metalnessMap: src.metalnessMap,
+    roughness: src.roughness, metalness: src.metalness, side: src.side,
+  });
+  m.name = src.name;
+  const tex = texture(src.map!), rgb = tex.rgb, L = dot(rgb, vec3(0.2126, 0.7152, 0.0722)), chroma = rgb.sub(L);
+  let mask;
+  if (k.ref) {
+    const r = new THREE.Vector3(...k.ref), rl = 0.2126 * r.x + 0.7152 * r.y + 0.0722 * r.z;
+    const dir = r.subScalar(rl).normalize();
+    const sim = dot(normalize(chroma.add(vec3(1e-4, 0, 0))), vec3(dir.x, dir.y, dir.z));
+    mask = smoothstep(0.7, 0.88, sim).mul(smoothstep(0.08, 0.2, length(chroma).div(max(L, 0.01))));
+  } else {
+    const sat = max(rgb.r, max(rgb.g, rgb.b)).sub(min(rgb.r, min(rgb.g, rgb.b))).div(max(L, 0.01));
+    mask = smoothstep(k.light! * 0.7, k.light!, L).mul(smoothstep(0.16, 0.08, sat));
+  }
+  const tinted = min(tint.mul(L.div(k.lref)), float(1.25));
+  m.colorNode = vec4(mix(rgb, tinted, mask.mul(on)), tex.a);
+  return { m, paint: { tint, on } };
+}
+
+function cloneBody(src: THREE.Group, id: CarId = 'fuat') {
   const mesh = src.clone(true);
   mesh.traverse((o) => {
     if (!(o instanceof THREE.Mesh) || o.userData.noDent) return;
     if (/wheelwell/i.test(o.name)) { o.userData.noDent = true; return; }
     o.geometry = o.geometry.clone(); // dentCar sposta i vertici: ogni auto i suoi
-    o.material = (o.material as THREE.MeshStandardMaterial).clone();
+    const src = o.material as THREE.MeshStandardMaterial;
+    if (src.map) { const { m, paint } = paintableMaterial(src, id); o.material = m; mesh.userData.paint = paint; }
+    else o.material = src.clone();
     o.castShadow = true;
   });
   return mesh;
+}
+
+/** Vernice del garage su una scocca clonata o su un gruppo che la contiene: un colore (#rrggbb) o null per quella di serie. */
+export function paintCar(root: THREE.Object3D, hex: string | null) {
+  root.traverse((o) => {
+    const p = o.userData.paint as { tint: { value: THREE.Color }; on: { value: number } } | undefined;
+    if (!p) return;
+    if (hex) p.tint.value.set(hex);
+    p.on.value = hex ? 1 : 0;
+  });
 }
 
 function cloneWheel(src: THREE.Object3D | null, right: boolean) {
@@ -252,7 +304,7 @@ export async function loadCarModel(id: CarId) {
   const spec = CAR_ASSETS[id];
   const asset = await (cache[id] ??= loadGlb(spec.url, spec.wheel, id));
   return {
-    body: cloneBody(asset.body),
+    body: cloneBody(asset.body, id),
     wheel: (right: boolean) => cloneWheel(asset.wheel, right),
     glass: buildCarGlassFromAsset(asset),
   };

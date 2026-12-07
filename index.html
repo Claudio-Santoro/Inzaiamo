@@ -156,14 +156,22 @@
         background: linear-gradient(90deg, rgb(13 15 20 / 0.85), rgb(13 15 20 / 0.4)); }
       #menu[hidden] { display: none; }
       body:has(#menu:not([hidden])) .hud { visibility: hidden; } /* in pausa l'HUD si toglie: resta solo la scelta */
-      #menu .panel { width: min(100%, 780px); display: grid; gap: 12px; justify-items: start; }
-      #menu h1 { font-size: clamp(40px, 8vw, 72px); font-weight: 800; line-height: 0.9; letter-spacing: 0.01em; }
+      /* Gerarchia (ticket 25 bis): testata compatta, poi la scelta dell'evento (azione principale, in vista senza scorrere
+         anche a 844 × 390), poi auto e opzioni in una riga, infine i crediti. Ritmo: 6px dentro i gruppi, 16px tra i gruppi. */
+      #menu .panel { width: min(100%, 1040px); display: grid; gap: 16px; justify-items: start; }
+      #menu .head { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px 22px; }
+      #menu .head > div { display: grid; gap: 6px; padding-bottom: 0.3em; }
+      #menu h1 { font-size: clamp(36px, min(7vw, 11vh), 72px); font-weight: 800; line-height: 0.9; letter-spacing: 0.01em; }
+      #menu .label { font-size: 12px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; margin-bottom: -10px; }
       #menu .city { display: inline-flex; align-items: center; gap: 10px; font-size: 14px; letter-spacing: 0.2em; }
       #menu .city::before { content: ''; width: 28px; height: 6px; background: var(--citta); transform: skewX(-15deg); }
-      #menu .sub { font-size: 13px; font-weight: 500; font-style: normal; opacity: 0.85; }
       #menu .credits { font-size: 11px; font-weight: 500; font-style: normal; opacity: 0.72; line-height: 1.35; }
       #menu .credits a { color: inherit; text-underline-offset: 2px; }
-      #events { width: 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); gap: 10px; }
+      /* Eventi in una fila: se non ci stanno scorre di lato (con aggancio), così la fila resta una e regge anche 12 eventi.
+         Margine negativo + padding: l'anello del fuoco (3 + 3px) non viene tagliato dallo scorrimento. */
+      #events { width: calc(100% + 14px); margin: -7px; padding: 7px; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(176px, 1fr); gap: 10px;
+        overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding-inline: 7px; overscroll-behavior-x: contain; scrollbar-width: thin; scrollbar-color: rgb(255 255 255 / 0.4) transparent; }
+      .ev { scroll-snap-align: start; }
       .ev { display: grid; gap: 4px; align-content: start; min-height: 96px; padding: 12px 14px; text-align: left; border-radius: 14px; cursor: pointer;
         background: var(--pad); border: 2px solid var(--pad-edge); color: var(--ink); font: inherit; transition: transform 120ms var(--ease), background-color 120ms var(--ease); }
       .ev span { font-size: 12px; letter-spacing: 0.12em; }
@@ -175,11 +183,54 @@
       .ev:hover { background-color: rgb(255 255 255 / 0.12); }
       .ev:active { transform: scale(0.97); background-color: rgb(255 255 255 / 0.22); }
       /* Opzioni del menu: pillole come il pulsante MENU; RIPRENDI/RICOMINCIA/ESCI solo a partita in corso. */
-      #ingame, #cars, #moods, #options { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+      #ingame, #options { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
       #menu:not(.ingame) #ingame, #menu:not(.racing) #opt-restart, #menu:not(.racing) #opt-exit { display: none; }
-      #cars span, #moods span, #options span { font-size: 12px; letter-spacing: 0.12em; opacity: 0.85; }
-      #cars .opt[aria-pressed="true"], #moods .opt[aria-pressed="true"] { border-color: var(--citta); background-color: rgb(255 255 255 / 0.16); font-weight: 800; }
-      #cars .opt[aria-pressed="true"]::before, #moods .opt[aria-pressed="true"]::before { content: '▸ '; color: var(--citta); }
+      /* AUTO apre il garage: pallino della vernice scelta + nome; è la prima delle opzioni perché cambia la partita. */
+      #opt-car { display: inline-flex; align-items: center; gap: 9px; padding: 0 12px 0 14px; }
+      #opt-car span b { font-weight: 800; letter-spacing: 0.04em; }
+      #opt-car svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+      #car-dot { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--ink); background: var(--paint, transparent); }
+      /* Garage: velo solo a sinistra dove sta il testo, l'auto resta libera a destra. */
+      #menu.in-garage { background: linear-gradient(90deg, rgb(13 15 20 / 0.86) 0, rgb(13 15 20 / 0.6) 32%, rgb(13 15 20 / 0) 62%); place-items: safe start; cursor: grab; touch-action: none; }
+      #menu.in-garage:active { cursor: grabbing; }
+      #menu.in-garage #menu-main { display: none; }
+      #garage { width: min(100%, 400px); gap: 14px; cursor: auto; }
+      #garage[hidden] { display: none; }
+      .g-nav { display: flex; align-items: center; gap: 10px; }
+      #g-name { font-size: clamp(34px, min(6vw, 10vh), 60px); font-weight: 800; line-height: 0.95; min-width: 5.2ch; text-align: center; }
+      #g-count { font-size: 13px; letter-spacing: 0.1em; font-variant-numeric: tabular-nums; opacity: 0.85; }
+      .opt.round { width: 44px; padding: 0; display: grid; place-items: center; }
+      .opt.round svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+      #g-type { font-size: 15px; font-weight: 600; margin-top: -6px; }
+      /* Caricamento del GLB (la prima volta per auto): riga con barra che corre; l'auto di prima resta finché non arriva. */
+      #g-load { display: none; align-items: center; gap: 10px; font-size: 13px; font-weight: 500; font-style: normal; margin-top: -8px; }
+      #garage.loading #g-load { display: flex; }
+      #g-load::after { content: ''; width: 48px; height: 4px; background: linear-gradient(90deg, var(--citta) 0 40%, var(--track) 0) 0 0 / 200% 100%; transform: skewX(-15deg); animation: gload 0.9s linear infinite; }
+      @keyframes gload { to { background-position: -100% 0; } }
+      @media (prefers-reduced-motion: reduce) { #g-load::after { animation: none; } }
+      .g-specs { display: grid; gap: 8px; }
+      .g-specs > div { display: grid; grid-template-columns: 11ch auto; align-items: center; gap: 12px; }
+      .g-specs dt { font-size: 12px; letter-spacing: 0.12em; opacity: 0.85; }
+      .g-specs dd { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 15px; font-weight: 600; }
+      .g-specs dd b { font-weight: 800; font-variant-numeric: tabular-nums; }
+      .g-specs .bar { display: flex; gap: 3px; transform: skewX(-15deg); filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.6)); }
+      .g-specs .bar i { width: 13px; height: 9px; background: var(--ink); }
+      .g-specs .bar i.off { background: var(--track); }
+      /* Vernici: cerchi da 34px in un bersaglio da 44px; la scelta ha l'anello città e la spunta, e il nome sta scritto sopra. */
+      #g-swatches { display: flex; flex-wrap: wrap; gap: 2px; margin: -5px; }
+      .sw { width: 44px; height: 44px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; }
+      .sw i { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--c); border: 2px solid var(--pad-edge); box-shadow: 0 1px 3px rgb(0 0 0 / 0.5); transition: transform 120ms var(--ease); }
+      .sw.stock i { background: conic-gradient(var(--c) 0 50%, rgb(13 15 20 / 0.5) 0); }
+      .sw[aria-pressed="true"] i { width: 34px; height: 34px; border: 3px solid var(--citta); }
+      .sw svg { width: 16px; height: 16px; fill: none; stroke: var(--ink); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 0 1.5px rgb(0 0 0 / 0.9)); visibility: hidden; }
+      .sw[aria-pressed="true"] svg { visibility: visible; }
+      .sw:active i { transform: scale(0.9); }
+      .sw:focus-visible { outline: 3px solid var(--citta); outline-offset: 0; }
+      #garage .row { display: flex; flex-wrap: wrap; gap: 10px; }
+      #g-ok { border-color: var(--citta); }
+      #garage .hint { font-size: 12px; font-weight: 500; font-style: normal; opacity: 0.8; }
+      @media (prefers-reduced-motion: reduce) { .sw i { transition-duration: 1ms; } }
+      @media (max-height: 430px) { #garage { gap: 10px; } #garage .hint { display: none; } }
       @media (pointer: fine) { #opt-gyro { display: none; } } /* il giroscopio c'è solo sui telefoni */
       .opt { height: 44px; padding: 0 18px; border-radius: 999px; background: var(--pad); border: 2px solid var(--pad-edge); color: var(--ink); font: inherit; font-size: 13px; letter-spacing: 0.08em; cursor: pointer; }
       #opt-resume { border-color: var(--citta); }
@@ -245,18 +296,33 @@
       </div>
     </div>
     <div id="menu" class="shadow" hidden>
-      <div class="panel">
-        <h1>INZAIAMO</h1>
-        <p class="city">TRAPANI</p>
-        <p id="progress"></p>
-        <p class="sub" data-i18n="play"></p>
+      <div class="panel" id="menu-main">
+        <header class="head"><h1>INZAIAMO</h1><div><p class="city">TRAPANI</p><p id="progress"></p></div></header>
         <div id="ingame"><button type="button" class="opt" id="opt-resume" data-i18n="resume"></button><button type="button" class="opt" id="opt-restart" data-i18n="restart"></button><button type="button" class="opt" id="opt-exit" data-i18n="exit"></button></div>
-        <div id="cars"><span data-i18n="car"></span></div>
-        <div id="moods"><span data-i18n="mood"></span></div>
-        <div id="events"></div>
-        <div id="options"><span data-i18n="options"></span><button type="button" class="opt" id="opt-quality"></button><button type="button" class="opt" id="opt-audio"></button><button type="button" class="opt" id="opt-lang"></button><button type="button" class="opt" id="opt-keys" data-i18n="controls" aria-haspopup="dialog"></button><button type="button" class="opt" id="opt-gyro"></button></div>
-        <p class="credits"><span data-i18n="lidarCredit"></span> · © <a href="https://esa-worldcover.org" target="_blank" rel="noopener">ESA WorldCover project 2021</a> / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium · Contains modified Copernicus Sentinel data 2025</p>
+        <h2 class="label" id="play-label" data-i18n="play"></h2>
+        <div id="events" role="group" aria-labelledby="play-label"></div>
+        <div id="options"><button type="button" class="opt" id="opt-car"><i id="car-dot" aria-hidden="true"></i><span></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg></button><button type="button" class="opt" id="opt-sky"></button><button type="button" class="opt" id="opt-quality"></button><button type="button" class="opt" id="opt-audio"></button><button type="button" class="opt" id="opt-lang"></button><button type="button" class="opt" id="opt-keys" data-i18n="controls" aria-haspopup="dialog"></button><button type="button" class="opt" id="opt-gyro"></button></div>
+        <p class="credits">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors (ODbL) · <a href="https://doi.org/10.13127/tinitaly/1.1" target="_blank" rel="noopener">TINITALY/1.1 INGV</a> CC BY 4.0 · <span data-i18n="lidarCredit"></span> · © <a href="https://esa-worldcover.org" target="_blank" rel="noopener">ESA WorldCover project 2021</a> / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium · Contains modified Copernicus Sentinel data 2025</p>
       </div>
+      <!-- Garage (ticket 25): vista del menu, non una finestra; a destra l'auto vera con la camera che le gira attorno. -->
+      <section class="panel" id="garage" hidden aria-labelledby="g-name">
+        <div class="g-nav">
+          <button type="button" class="opt round" id="g-prev" data-i18n-label="prevCar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg></button>
+          <h2 id="g-name" aria-live="polite"></h2>
+          <button type="button" class="opt round" id="g-next" data-i18n-label="nextCar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg></button>
+          <span id="g-count"></span>
+        </div>
+        <p id="g-type"></p>
+        <p id="g-load" role="status" aria-live="polite"></p>
+        <dl class="g-specs">
+          <div><dt data-i18n="resistance"></dt><dd><b id="g-res"></b><span class="bar" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></dd></div>
+          <div><dt data-i18n="engine"></dt><dd id="g-engine"></dd></div>
+          <div><dt data-i18n="paint"></dt><dd><b id="g-paint-name"></b></dd></div>
+        </dl>
+        <div id="g-swatches" role="group" data-i18n-label="paint"></div>
+        <div class="row"><button type="button" class="opt" id="g-ok" data-i18n="choose"></button><button type="button" class="opt" id="g-cancel" data-i18n="cancel"></button></div>
+        <p class="hint" data-i18n="garageHint"></p>
+      </section>
     </div>
     <!-- Comandi da tastiera (ticket 25): finestra modale, perché mentre aspetta il tasto deve tenere il fuoco. -->
     <dialog id="keys" class="shadow" aria-labelledby="keys-title">

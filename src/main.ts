@@ -8,7 +8,7 @@ import { LANG_KEY, otherLang, t } from './i18n';
 import { createMinimap } from './minimap';
 import { createBackdrop } from './backdrop';
 import { loadTerrain } from './terrain';
-import { dentCar, CARS, loadCarModel, type CarId } from './carModel';
+import { dentCar, CARS, PAINT_HEX, loadCarModel, paintCar, type CarId, type PaintId } from './carModel';
 import { buildRoute, ANELLO_FARDELLA, ANELLO_LUNGOMARE, ANELLO_CENTRO, SALITA_ERICE, pointAt } from './route';
 import { createTimeTrial } from './timetrial';
 import { createAudio } from './audio';
@@ -89,8 +89,33 @@ let lookInit = false;
 // Sul telefono lo schermo è piccolo: camera più vicina e più bassa, l'auto si legge meglio.
 // ly: altezza del punto guardato; più bassa = l'auto sale nell'inquadratura e lascia libero il tachimetro.
 const CAM = matchMedia('(pointer: coarse)').matches ? { d: 5.8, h: 2.3, ly: 0.4 } : { d: 7.5, h: 2.8, ly: 1 };
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+let garageOn = false, orbit = 0, dragX: number | null = null; // garage (vedi sotto): stato letto anche dalla camera
 function chase(dt: number) {
   fwd.set(0, 0, 1).applyQuaternion(car.mesh.quaternion).setY(0).normalize();
+  if (garageOn) garageCam(dt);
+  else followCam(dt);
+  sky.follow(camera.position);
+  terrain.update(camera.position);
+  backdrop.update(camera.position);
+  minimap.update(car.mesh.position, fwd, car.speed(), shown.target(), 'rivals' in shown ? shown.rivals() : []);
+}
+// Garage: la camera gira lenta attorno all'auto ferma (tre quarti anteriore all'apertura), più bassa e con FOV stretto;
+// l'inquadratura è spostata a destra (setViewOffset) per lasciare a sinistra il pannello.
+// ponytail: nessun controllo contro i palazzi; il raggio di 5,4 m resta dentro la carreggiata quasi ovunque.
+function garageCam(dt: number) {
+  const still = reduceMotion.matches;
+  if (!still && dragX === null) orbit += dt * 0.22;
+  const p = car.mesh.position, a = Math.atan2(fwd.x, fwd.z) + 0.75 + orbit;
+  back.set(p.x + Math.sin(a) * 5.4, p.y + 1.45, p.z + Math.cos(a) * 5.4);
+  camera.position.lerp(back, still || dt > 1 ? 1 : 1 - Math.exp(-dt * 6));
+  camera.position.y = Math.max(camera.position.y, level(camera.position.x, camera.position.z) + 0.8);
+  smoothLook.set(p.x, p.y + 0.3, p.z);
+  camera.lookAt(smoothLook);
+  camera.fov = 48;
+  camera.setViewOffset(innerWidth, innerHeight, -innerWidth * 0.19, 0, innerWidth, innerHeight); // aggiorna anche la proiezione
+}
+function followCam(dt: number) {
   back.copy(car.mesh.position).addScaledVector(fwd, -CAM.d).setY(car.mesh.position.y + CAM.h);
   camera.position.lerp(back, 1 - Math.exp(-dt * 5.2));
   // mai sotto il terreno: su un pendio che sale alle spalle la camera ci finiva dentro e sembrava di cadere sotto
@@ -102,10 +127,6 @@ function chase(dt: number) {
   const boostFov = car.boosting() ? (car.fullBoost() ? 10 : 6) : 0;
   camera.fov = THREE.MathUtils.lerp(camera.fov, 62 + Math.min(Math.abs(car.speed()), 60) * 0.35 + boostFov, 1 - Math.exp(-dt * 4));
   camera.updateProjectionMatrix();
-  sky.follow(camera.position);
-  terrain.update(camera.position);
-  backdrop.update(camera.position);
-  minimap.update(car.mesh.position, fwd, car.speed(), shown.target(), 'rivals' in shown ? shown.rivals() : []);
 }
 
 const saluteEl = document.getElementById('salute')!, hpEl = document.getElementById('hp')!, segs = [...saluteEl.querySelectorAll('i')], crashEl = document.getElementById('crash')!;
@@ -234,61 +255,125 @@ renderer.setAnimationLoop((now) => {
 
 // Menu (ticket 25): all'avvio e dal pulsante MENU (o Esc) mette in pausa; un evento porta l'auto 40 m prima del suo
 // portale, ferma e nuova: la partenza è lanciata come in guida libera. GUIDA LIBERA riprende da dove si era.
-const menu = document.getElementById('menu')!, list = document.getElementById('events')!, carsEl = document.getElementById('cars')!, moodsEl = document.getElementById('moods')!;
-// Selettore atmosfera (Pomeriggio / Tramonto / Sera bagnata): cambia cielo, PMREM, bagnato asfalto e luci in tempo reale.
+const menu = document.getElementById('menu')!, list = document.getElementById('events')!;
+// Cielo (Pomeriggio / Tramonto / Sera bagnata): una pillola tra le opzioni che cambia a ogni tocco; cielo, PMREM,
+// bagnato dell'asfalto e luci cambiano in tempo reale.
 const MOOD_KEY = 'inzaiamo.mood';
 const moodLabel: Record<MoodId, string> = { day: t.moodDay, sunset: t.moodSunset, night: t.moodNight };
 const savedMood = storage.get(MOOD_KEY) as MoodId | null;
 let moodId: MoodId = savedMood && MOODS.includes(savedMood) ? savedMood : 'day';
-for (const m of MOODS) {
-  const b = document.createElement('button');
-  b.type = 'button'; b.className = 'opt'; b.dataset.mood = m; b.textContent = moodLabel[m];
-  b.setAttribute('aria-pressed', String(m === moodId));
-  moodsEl.append(b);
-}
+const skyBtn = document.getElementById('opt-sky') as HTMLButtonElement;
+const showSky = () => (skyBtn.textContent = `${t.sky}: ${moodLabel[moodId].toUpperCase()}`);
 function selectMood(id: MoodId) {
   moodId = id;
   storage.set(MOOD_KEY, id);
-  for (const b of moodsEl.querySelectorAll<HTMLButtonElement>('[data-mood]')) b.setAttribute('aria-pressed', String(b.dataset.mood === id));
   sky.setMood(id);
   city.setLampGlow(sky.night());
   car.updateLights(0, sky.night());
+  showSky();
 }
+showSky();
 if (moodId !== 'day') selectMood(moodId);
-moodsEl.addEventListener('click', (e) => {
-  const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-mood]');
-  if (b && b.dataset.mood !== moodId) selectMood(b.dataset.mood as MoodId);
-});
-// Selettore auto (ticket 23: Fuat / Porcedes / Masuki / Tanky): carica il GLB su richiesta e aggiorna l'auto dal vivo dietro al menu.
-const CAR_KEY = 'inzaiamo.car';
+skyBtn.addEventListener('click', () => { selectMood(MOODS[(MOODS.indexOf(moodId) + 1) % MOODS.length]); haptic('ui'); });
+
+// Auto e vernice (ticket 23 e 25): la pillola AUTO apre il garage. Il GLB si carica su richiesta e l'auto cambia dal
+// vivo dietro al menu, con resistenza ai danni e suono; la vernice si salva per auto.
+const CAR_KEY = 'inzaiamo.car', PAINT_KEY = 'inzaiamo.vernice';
+const garageEl = document.getElementById('garage')!, gSw = document.getElementById('g-swatches')!;
+const gEl = (id: string) => document.getElementById(id)!;
+const specOf = (id: CarId) => CARS.find((c) => c.id === id) ?? CARS[0];
 const savedCar = storage.get(CAR_KEY) as CarId | null;
 let carId: CarId = savedCar && CARS.some((c) => c.id === savedCar) ? savedCar : 'fuat';
-for (const c of CARS) {
-  const b = document.createElement('button');
-  b.type = 'button'; b.className = 'opt'; b.dataset.car = c.id; b.textContent = c.name;
-  b.setAttribute('aria-pressed', String(c.id === carId));
-  carsEl.append(b);
-}
-async function selectCar(id: CarId) {
-  carId = id;
-  storage.set(CAR_KEY, id);
-  const spec = CARS.find((c) => c.id === id) ?? CARS[0];
-  carPaint = spec.paint;
-  car.setArmor(spec.armor);
+let paints: Partial<Record<CarId, PaintId>> = {};
+try { paints = JSON.parse(storage.get(PAINT_KEY) ?? '{}'); } catch { /* vernici illeggibili: di serie */ }
+const paintOf = (id: CarId): PaintId => { const p = paints[id]; return p && specOf(id).paints.includes(p) ? p : 'stock'; };
+const hexOf = (id: CarId, p: PaintId) => (p === 'stock' ? specOf(id).paint : PAINT_HEX[p]);
+let modelOn: CarId = 'fuat', loadSeq = 0;
+/** Mette sull'auto del giocatore modello, vernice, resistenza e suono (anche solo in anteprima, dal garage). */
+async function showCar(id: CarId, paint: PaintId) {
+  const seq = ++loadSeq;
+  carPaint = hexOf(id, paint);
+  car.setArmor(specOf(id).armor);
   audio.setCar(id);
-  for (const b of carsEl.querySelectorAll<HTMLButtonElement>('[data-car]')) b.setAttribute('aria-pressed', String(b.dataset.car === id));
-  const model = await loadCarModel(id);
-  if (carId === id) car.setModel(model, id);
+  if (id !== modelOn) {
+    garageEl.classList.add('loading'); gEl('g-load').textContent = t.loadingCar;
+    const model = await loadCarModel(id);
+    if (seq !== loadSeq) return; // nel frattempo si è passati a un'altra auto
+    car.setModel(model, id); modelOn = id;
+  }
+  garageEl.classList.remove('loading'); gEl('g-load').textContent = '';
+  paintCar(car.mesh, paint === 'stock' ? null : PAINT_HEX[paint]);
 }
-const initSpec = CARS.find((c) => c.id === carId) ?? CARS[0];
-carPaint = initSpec.paint;
-car.setArmor(initSpec.armor);
-audio.setCar(carId);
-if (carId !== 'fuat') selectCar(carId);
-carsEl.addEventListener('click', (e) => {
-  const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-car]');
-  if (b && b.dataset.car !== carId) selectCar(b.dataset.car as CarId);
+const carBtn = document.getElementById('opt-car') as HTMLButtonElement, carDot = document.getElementById('car-dot')!;
+function showCarPill() {
+  const p = paintOf(carId), name = specOf(carId).name;
+  carBtn.querySelector('span')!.innerHTML = `${t.carPill}: <b>${name}</b>`;
+  carDot.style.setProperty('--paint', hexOf(carId, p));
+  carBtn.setAttribute('aria-label', `${t.carPill}: ${name}, ${t.paintNames[p]}`);
+}
+showCarPill();
+showCar(carId, paintOf(carId));
+
+// Garage: vista dentro il menu (non una finestra), a destra l'auto vera e la camera che le gira attorno (chase).
+// ponytail: niente gamepad qui finché il menu stesso non si naviga col pad (ticket 25, gamepad rimappabile).
+const gBar = [...garageEl.querySelectorAll('.bar i')];
+let gIdx = 0, gPaint: PaintId = 'stock';
+// Resistenza in decimi dal fattore danno: Masuki 0,80 → 10, Tanky 0,85 → 9, Fuat 1,0 → 7, Porcedes 1,12 → 5.
+const toughness = (armor: number) => Math.round(Math.min(10, Math.max(1, (1.4 - armor) / 0.06)));
+const tick = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>';
+function renderGarage() {
+  const c = CARS[gIdx], res = toughness(c.armor);
+  gEl('g-name').textContent = c.name;
+  gEl('g-count').textContent = `${gIdx + 1}/${CARS.length}`;
+  gEl('g-type').textContent = t.carType[c.id];
+  gEl('g-res').textContent = `${res}/10`;
+  gBar.forEach((b, i) => b.classList.toggle('off', i >= res));
+  gEl('g-engine').textContent = t.engineName[c.id];
+  gEl('g-paint-name').textContent = t.paintNames[gPaint];
+  gSw.innerHTML = c.paints.map((p) => `<button type="button" class="sw${p === 'stock' ? ' stock' : ''}" data-paint="${p}" aria-pressed="${p === gPaint}" aria-label="${t.paintNames[p]}" style="--c: ${hexOf(c.id, p)}"><i>${tick}</i></button>`).join('');
+}
+function openGarage() {
+  garageOn = true; gIdx = CARS.findIndex((c) => c.id === carId); gPaint = paintOf(carId); orbit = 0;
+  menu.classList.add('in-garage'); garageEl.hidden = false; menu.scrollTop = 0;
+  renderGarage();
+  gEl('g-ok').focus({ preventScroll: true });
+}
+function closeGarage(ok: boolean) {
+  if (ok) {
+    carId = CARS[gIdx].id; paints[carId] = gPaint;
+    storage.set(CAR_KEY, carId); storage.set(PAINT_KEY, JSON.stringify(paints));
+    haptic('ui');
+  } else showCar(carId, paintOf(carId)); // annulla: torna l'auto di prima
+  garageOn = false; dragX = null;
+  menu.classList.remove('in-garage'); garageEl.hidden = true;
+  camera.clearViewOffset();
+  showCarPill();
+  carBtn.focus({ preventScroll: true });
+}
+function gStep(d: number) {
+  gIdx = (gIdx + d + CARS.length) % CARS.length; gPaint = paintOf(CARS[gIdx].id);
+  renderGarage(); showCar(CARS[gIdx].id, gPaint); haptic('ui');
+}
+carBtn.addEventListener('click', openGarage);
+gEl('g-prev').addEventListener('click', () => gStep(-1));
+gEl('g-next').addEventListener('click', () => gStep(1));
+gEl('g-ok').addEventListener('click', () => closeGarage(true));
+gEl('g-cancel').addEventListener('click', () => closeGarage(false));
+gSw.addEventListener('click', (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-paint]');
+  if (!b) return;
+  gPaint = b.dataset.paint as PaintId;
+  for (const s of gSw.querySelectorAll('[data-paint]')) s.setAttribute('aria-pressed', String(s === b));
+  gEl('g-paint-name').textContent = t.paintNames[gPaint];
+  showCar(CARS[gIdx].id, gPaint); haptic('ui');
 });
+// Trascinando fuori dal pannello l'auto gira (dito o mouse).
+menu.addEventListener('pointerdown', (e) => {
+  if (!garageOn || (e.target as HTMLElement).closest('#garage')) return;
+  dragX = e.clientX; menu.setPointerCapture(e.pointerId);
+});
+menu.addEventListener('pointermove', (e) => { if (dragX !== null) { orbit -= (e.clientX - dragX) * 0.009; dragX = e.clientX; } });
+for (const ev of ['pointerup', 'pointercancel'] as const) menu.addEventListener(ev, () => (dragX = null));
 // Stelle (ticket 25): 0–3 per evento dai record salvati (1°/2°/3° posto, oro/argento/bronzo), totale sotto TRAPANI.
 const star = (on: boolean) => `<svg${on ? ' class="on"' : ''} viewBox="0 0 24 24" aria-hidden="true"><use href="#star" /></svg>`;
 const progressEl = document.getElementById('progress')!;
@@ -417,6 +502,11 @@ keysDlg.addEventListener('cancel', (e) => { if (swallowCancel) e.preventDefault(
 keysDlg.addEventListener('close', () => { capturing = null; keysHint.textContent = ''; });
 document.getElementById('menu-btn')!.addEventListener('click', () => openMenu(true));
 addEventListener('keydown', (e) => {
+  if (garageOn && !keysDlg.open) {
+    if (e.code === 'Escape') closeGarage(false);
+    else if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') { e.preventDefault(); gStep(e.code === 'ArrowLeft' ? -1 : 1); }
+    return;
+  }
   if (e.code === 'Escape' && !keysDlg.open) openMenu(!paused);
   else if (isKey('audio', e.code) && !e.repeat) toggleAudio();
 });

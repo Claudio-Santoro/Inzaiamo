@@ -39,3 +39,34 @@ Cosa c'è nel menu della v1 e come si presenta (IT + EN, telefono in orizzontale
 - gamepad rimappabile (oggi mappatura "standard" fissa, scritta nella finestra comandi) e disposizione del touch;
 - garage completo (Tanky, colori), quando arriva il ticket 23;
 - eventi oltre i 4 di oggi (il ticket 06 ne prevede 12).
+
+## Comments
+
+- 2026-12-07: **Menu riordinato e garage** (prompt `docs/prompt-menu-garage.md`). Decisioni dell'utente: colori sì (4–6 tinte per auto), auto tutte libere (con 12 stelle massime oggi la soglia di 22 sarebbe irraggiungibile), cielo tra le opzioni.
+  - **Menu:**
+    - prima schermata = scelta dell'evento: testata compatta, fila di schede che scorre di lato se serve, poi pillole AUTO + opzioni, poi crediti;
+    - a 844 × 390 il menu non scorre più: prima scorreva di 283 px e gli eventi erano sotto la piega;
+    - auto e cielo usciti dal menu: CIELO è una pillola che cambia a ogni tocco;
+    - corretto un difetto di licenza: a menu aperto l'attribuzione OSM non si vedeva (HUD nascosto e crediti del menu senza OSM). Ora i crediti del menu cominciano con OSM (ODbL) e TINITALY.
+  - **Garage:** vista del menu con l'auto vera a destra e la camera che le gira attorno (trascinabile).
+    - Contenuto: 4 auto con tipo, resistenza in decimi (da `armor`), motore in parole e vernice.
+    - Comandi: SCEGLI / ANNULLA, ← →, Esc.
+    - Vernici salvate per auto in `inzaiamo.vernice`.
+    - Mentre il GLB arriva compare la riga "Arriva in garage…".
+  - **Vernice:** `paintCar` in `src/carModel.ts` tinge in TSL solo i pixel di carrozzeria della texture.
+    - Maschere misurate sulle texture: Fuat e Tanky per tinta, Porcedes e Masuki per luminosità.
+    - Scatti di tutte le tinte sulle 4 auto: `tmp-vista/garage/paint-a.png` e `paint-b.png`.
+    - In gioco: `tmp-vista/garage/load-sheet.png`.
+    - Il colore va anche ai detriti. Corretti i colori di serie dei detriti di Porcedes (era rosso, è argento) e Masuki (era verde, è bianca).
+  - **Verifiche:**
+    - scatti IT ed EN a 1280 × 720 e 844 × 390 in `tmp-vista/garage/`; script: `garage.mjs` (flussi SCEGLI, Esc, CIELO) e `load.mjs` (attende il caricamento di ogni auto);
+    - `impeccable detect` layout pulito;
+    - `npm run build`: JS +1,7 KB gzip, HTML +1,1 KB gzip;
+    - `npm test` 5/5.
+  - **Da misurare sul telefono:** fps nel garage e tempo di cambio auto. In SwiftShader il primo cambio impiega 30–40 s, ma è il rendering software che occupa il thread principale.
+  - **Ancora aperto:**
+    - gamepad nel menu e nel garage: oggi il menu non si naviga col pad;
+    - eventi oltre i 4 di oggi;
+    - auto bloccate dalle stelle, quando gli eventi saranno 12.
+  - **Problema trovato e risolto lo stesso giorno:** la Porcedes aveva gli stemmi Mercedes (stella sul baule e sulla targa, stemma sul cofano); tolti, vedi ticket 23.
+
