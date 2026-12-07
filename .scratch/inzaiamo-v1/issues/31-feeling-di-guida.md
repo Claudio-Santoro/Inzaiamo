@@ -1,7 +1,7 @@
 # Feeling di guida: comandi immediati, camera più vicina, effetti di qualità
 
 Type: prototype
-Status: open
+Status: claimed
 
 ## Question
 
@@ -48,3 +48,43 @@ Vincoli:
 Fatto quando: tabella prima e dopo (tempo a fondo sterzo, ritardo tasto→schermo, 0–100, derapata, fps per preset),
 camera nuova su telefono e desktop, effetti nuovi nei preset, prova dell'utente sul telefono, `npm test` e
 determinismo verdi.
+
+## Comments
+
+- 2026-12-07: **Prima parte: comandi e camera** (in attesa della prova dell'utente sul telefono).
+  - **Banco nuovo** `scripts/guida.mjs` + `tests/guida.page.ts` (erede di `turn.prototype.mjs` del ticket 01): auto vera di
+    `car.ts` su un piano; accetta ritocchi JSON di `TUNE`/`ASSIST` senza toccare il codice. Serve `npm run dev`.
+  - **Costanti dello sterzo spostate in `ASSIST`** (`steerIn`, `steerInFall`, `steerOut`, `steerCounter`, `steerCurve`,
+    `driftIn`, `driftOut`): con i valori di prima le misure tornano identiche al bit.
+  - **Taratura nuova:** `yaw` 0,19 → 0,4; volante in attacco 5,4 → 10/s (−3 a velocità massima), ritorno 9 → 16/s,
+    controsterzo 10,5 → 18/s, curva vicino al centro 0,45 → 0,25, entrata in derapata 7,5 → 12/s; nuovo `ASSIST.brake`
+    = 3 m/s² oltre l'aderenza delle gomme (alzare `maxBrakeTorque` non serve: frena l'aderenza, non la coppia).
+
+    | Misura | Prima | Dopo |
+    |---|---|---|
+    | Sterzo pieno, 90% dell'imbardata a 50 / 100 / 150 km/h | 283 / 517 / 400 ms | 150 / 150 / 167 ms |
+    | Imbardata sotto il 10% dopo il rilascio, 50 / 100 km/h | 367 / 433 ms | 100 / 133 ms |
+    | Colpetto di 150 ms a 100 km/h: rotazione, spostamento laterale in 1 s | 11°, 4,2 m | 16,8°, 6,6 m |
+    | Imbardata a regime e raggio a 100 km/h | 94°/s, 16,6 m | 97°/s, 16,2 m |
+    | Sovraelongazione, ritorno oltre il rilascio | 4–11%, 0° | 4–13%, 0° |
+    | 0-100 km/h | 3,63 s | 3,65 s |
+    | Frenata 100 → 0 | 42,5 m, 3,05 s | 32,3 m, 2,35 s |
+    | Derapata a 60 / 90 km/h: tempo a 10°, angolo massimo | 317 / 350 ms, 38 / 31° | 200 / 250 ms, 42 / 36° |
+    | Derapata: riallineata dopo il freno a mano | 0,25 s | 0,23 s (niente testacoda) |
+
+    A 150 km/h il "ritorno al 10%" resta ~400 ms: è un residuo di 5–7°/s (circa 2° in tutto), non si sente.
+  - **Camera** (`src/main.ts`): smorzava la posizione nel mondo, quindi in velocità restava indietro di v/5,2 m (≈ 8 m in
+    più a 150 km/h). Ora si smorzano solo la direzione (7/s, in curva si vede il fianco) e la quota (8/s); la distanza è
+    fissa più un piccolo arretramento in velocità. Telefono 5,0 m dietro / 2,05 m su (prima 5,8 / 2,3 più il ritardo),
+    desktop 5,6 / 2,15 (prima 7,5 / 2,8). Sul telefono il paraurti sfiora il bordo alto dell'arco del tachimetro, il
+    numero resta leggibile. Scatti prima/dopo in `tmp-vista/camera/` (script `tmp-vista/camera.mjs`).
+  - **Effetti:** linee di velocità col boost in un solo livello CSS sopra il canvas (0 draw call, animazione di sola
+    trasformazione, ridotte con `prefers-reduced-motion`); vibrazione della camera di pochi cm oltre ~120 km/h, più
+    forte col boost, spenta con riduzione del movimento.
+  - **Verifiche:** determinismo identico al bit su Chromium, Firefox, WebKit (`REF` `cb6d3bf8e8374e16`, aggiornato in
+    `prova.html`); `npm test` 5/5; pilota automatico SP31 100% con salute 100 (615 s, prima 619 s).
+  - **Ancora aperto:**
+    - prova dell'utente sul telefono (sterzo, freno, camera) e fps per preset;
+    - touch: sterzo analogico, aree più grandi;
+    - fumo, scintille e tracce migliori, bloom (da condividere col ticket 32), hit-stop negli urti;
+    - un tasto premuto e lasciato tra due fotogrammi oggi si perde (a 60 fps serve un colpo < 17 ms, raro).

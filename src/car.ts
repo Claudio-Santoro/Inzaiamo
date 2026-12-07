@@ -24,7 +24,15 @@ export const TUNE = {
 //   grip: quanto la velocità viene ruotata verso il muso a ogni passo (l'auto va dove punta)
 //   drift / driftGrip / driftDecel: col freno a mano, rotazione (×), aderenza residua, velocità persa al massimo (m/s²)
 //   steerLow / steerHigh / L: angolo di sterzo da fermo e a velocità massima (rad), passo (m)
-export const ASSIST = { yaw: 0.19, aMax: 48, grip: 0.24, drift: 0.85, driftGrip: 0.035, driftDecel: 3, steerLow: 0.48, steerHigh: 0.14, L: 2.7 };
+//   steerIn / steerInFall / steerOut / steerCounter: velocità del volante (corse al secondo) in attacco da fermo, quanto
+//     cala a velocità massima, nel ritorno al centro e nel controsterzo; steerCurve: quanto ammorbidisce vicino al centro
+//   driftIn / driftOut: rapidità di entrata e uscita dalla derapata col freno a mano (1/s)
+//   brake: decelerazione in più del freno, oltre l'aderenza delle gomme (m/s²)
+export const ASSIST = {
+  // ticket 31: yaw 0,19→0,4, volante e derapata più rapidi, freno +3 m/s² (misure in scripts/guida.mjs)
+  yaw: 0.4, aMax: 48, grip: 0.24, drift: 0.85, driftGrip: 0.035, driftDecel: 3, steerLow: 0.48, steerHigh: 0.14, L: 2.7,
+  steerIn: 10, steerInFall: 3, steerOut: 16, steerCounter: 18, steerCurve: 0.25, driftIn: 12, driftOut: 4.2, brake: 3,
+};
 
 export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x: number; z: number; heading: number; level?: (x: number, z: number) => number }) {
   const heightAt = spawn.level ?? (() => 0); // quota stradale (città piatta, salita a Erice): rete e ripartenze del kit
@@ -69,7 +77,7 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
     const fx = 2 * (qx * qz + qw * qy), fz = 1 - 2 * (qx * qx + qy * qy), fl = Math.hypot(fx, fz) || 1; // muso sul piano
 
     // Transizione morbida in ingresso/uscita derapata (elimina lo strappo quando si rilascia il freno a mano).
-    const dmRate = handbrake ? 7.5 : 4.2;
+    const dmRate = handbrake ? a.driftIn : a.driftOut;
     driftMix += ((handbrake ? 1 : 0) - driftMix) * Math.min(1, dmRate * h);
 
     // Sterzata: curva progressiva verso la velocità angolare "da binario" (v·tan δ / L), con tetto di aderenza laterale.
@@ -207,11 +215,11 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
       const targetSteer = input.steer;
       const counter = targetSteer * smoothSteer < -0.01;
       const returning = Math.abs(targetSteer) < Math.abs(smoothSteer);
-      const steerRate = counter ? 10.5 : returning ? 9.0 : (5.4 - vk * 2.3);
+      const steerRate = counter ? ASSIST.steerCounter : returning ? ASSIST.steerOut : ASSIST.steerIn - vk * ASSIST.steerInFall;
       const maxDelta = steerRate * h;
       const diff = targetSteer - smoothSteer;
       smoothSteer += Math.abs(diff) <= maxDelta ? diff : Math.sign(diff) * maxDelta;
-      const curvedSteer = Math.sign(smoothSteer) * (0.55 * Math.abs(smoothSteer) + 0.45 * smoothSteer * smoothSteer);
+      const curvedSteer = Math.sign(smoothSteer) * ((1 - ASSIST.steerCurve) * Math.abs(smoothSteer) + ASSIST.steerCurve * smoothSteer * smoothSteer);
       car.update(h, { throttle: input.gas, brake: input.brake, steer: curvedSteer, handbrake: input.handbrake }, env);
       assist(curvedSteer, input.handbrake, h);
       const fv = car.fwdSpeed as number;
@@ -229,6 +237,12 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
           sv.Set(lv.GetX() + (fx / fl) * a * h, lv.GetY(), lv.GetZ() + (fz / fl) * a * h);
           bi.SetLinearVelocity(id, sv);
         }
+      }
+      // Frenata arcade: le gomme del kit tengono ~9 m/s², il freno aggiunge ASSIST.brake (solo in avanti: da fermo è retro).
+      if (input.brake > 0 && fv > 2 && !car.airborne && !wreck && !wet) {
+        const lv = bi.GetLinearVelocity(id), sp = Math.hypot(lv.GetX(), lv.GetZ()), k = Math.max(0, 1 - (ASSIST.brake * input.brake * h) / sp);
+        sv.Set(lv.GetX() * k, lv.GetY(), lv.GetZ() * k);
+        bi.SetLinearVelocity(id, sv);
       }
       const after = car.body.GetLinearVelocity(); lvx = after.GetX(); lvz = after.GetZ();
     },

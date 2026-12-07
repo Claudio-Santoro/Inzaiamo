@@ -88,7 +88,9 @@ const back = new THREE.Vector3(), look = new THREE.Vector3(), smoothLook = new T
 let lookInit = false;
 // Sul telefono lo schermo è piccolo: camera più vicina e più bassa, l'auto si legge meglio.
 // ly: altezza del punto guardato; più bassa = l'auto sale nell'inquadratura e lascia libero il tachimetro.
-const CAM = matchMedia('(pointer: coarse)').matches ? { d: 5.8, h: 2.3, ly: 0.4 } : { d: 7.5, h: 2.8, ly: 1 };
+// pull: quanto si allontana alla velocità massima (senso di velocità, insieme al FOV).
+const CAM = matchMedia('(pointer: coarse)').matches ? { d: 5.0, h: 2.05, ly: 0.1, pull: 0.9 } : { d: 5.6, h: 2.15, ly: 0.8, pull: 1.1 };
+let camYaw = 0, camY = 0;
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
 let garageOn = false, orbit = 0, dragX: number | null = null; // garage (vedi sotto): stato letto anche dalla camera
 function chase(dt: number) {
@@ -116,8 +118,17 @@ function garageCam(dt: number) {
   camera.setViewOffset(innerWidth, innerHeight, -innerWidth * 0.19, 0, innerWidth, innerHeight); // aggiorna anche la proiezione
 }
 function followCam(dt: number) {
-  back.copy(car.mesh.position).addScaledVector(fwd, -CAM.d).setY(car.mesh.position.y + CAM.h);
-  camera.position.lerp(back, 1 - Math.exp(-dt * 5.2));
+  // Smorzate solo la direzione (in curva si vede il fianco) e la quota (dossi): la distanza resta CAM.d a ogni velocità.
+  // Prima si smorzava la posizione nel mondo e la camera restava indietro di v/5,2 m (~8 m a 150 km/h).
+  const p = car.mesh.position, target = Math.atan2(fwd.x, fwd.z);
+  if (!lookInit || dt > 1) { camYaw = target; camY = p.y; }
+  camYaw += Math.atan2(Math.sin(target - camYaw), Math.cos(target - camYaw)) * (1 - Math.exp(-dt * 7));
+  camY += (p.y - camY) * (1 - Math.exp(-dt * 8));
+  const dist = CAM.d + (Math.min(Math.abs(car.speed()), 60) / 60) * CAM.pull;
+  camera.position.set(p.x - Math.sin(camYaw) * dist, camY + CAM.h, p.z - Math.cos(camYaw) * dist);
+  // Vibrazione da velocità: oltre ~120 km/h, pochi cm, più forte col boost; spenta con riduzione del movimento.
+  const buzz = reduceMotion.matches ? 0 : Math.max(0, Math.abs(car.speed()) - 33) / 30 * (car.boosting() ? 0.05 : 0.022);
+  if (buzz) { const t = performance.now() / 1000; camera.position.y += Math.sin(t * 61) * buzz; camera.position.x += Math.sin(t * 47 + 1.3) * buzz * 0.6; }
   // mai sotto il terreno: su un pendio che sale alle spalle la camera ci finiva dentro e sembrava di cadere sotto
   camera.position.y = Math.max(camera.position.y, level(camera.position.x, camera.position.z) + 1.2);
   look.copy(car.mesh.position).addScaledVector(fwd, 4.2).setY(car.mesh.position.y + CAM.ly);
@@ -136,7 +147,7 @@ const lastZones = [0, 0, 0, 0, 0], fx = createCrashFx(scene);
 let carPaint = CARS[0].paint;
 let poleHits = 0, wasRunning = false;
 const audio = createAudio();
-const boostEl = document.getElementById('boost-btn')!, bvEl = document.getElementById('bv')!, bring = document.getElementById('bring')!;
+const linesEl = document.getElementById('speed-lines')!, boostEl = document.getElementById('boost-btn')!, bvEl = document.getElementById('bv')!, bring = document.getElementById('bring')!;
 const speedEl = document.getElementById('speed')!, fpsEl = document.getElementById('fps')!, arcEl = document.getElementById('arc')!, tipEl = document.getElementById('tip')!;
 const ARC_MAX = 240; // km/h a fondo scala (punta dell'auto ~223)
 let last = performance.now(), fps = 60, simTime = 0, alpha = 1, paused = true, frames = 0, street = '';
@@ -223,6 +234,7 @@ renderer.setAnimationLoop((now) => {
   const b = Math.round(car.boost());
   bring.style.strokeDashoffset = String(100 - b);
   boostEl.classList.toggle('full', b >= 100 || car.fullBoost()); boostEl.classList.toggle('on', car.boosting());
+  linesEl.classList.toggle('on', car.boosting() && !paused); linesEl.classList.toggle('full', car.fullBoost());
   bvEl.textContent = b >= 100 || car.fullBoost() ? `BOOST ${t.boostMax}` : 'BOOST';
   const inp = readInput();
   audio.update(car.speed(), inp.gas, car.slip(), car.boosting(), sky.wet());
@@ -525,6 +537,7 @@ Object.assign(window, {
     triangles: () => renderer.info.render.triangles,
     traffic: () => traffic.positions(),
     simTime: () => simTime, // secondi simulati: i test non dipendono dagli fps
+    addBoost: (n: number) => car.addBoost(n),
     quality: () => quality.level,
     backend: () => (isWebGPU(renderer) ? 'webgpu' : 'webgl2'),
     tier: () => ASSET_TIER,

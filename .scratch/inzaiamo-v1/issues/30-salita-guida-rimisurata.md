@@ -15,7 +15,7 @@ Oggi:
 - `tests/salita.page.ts` controlla solo che l'auto non scenda sotto la superficie uscendo di strada;
 - i piloti automatici arrivano in cima al 100% con salute 100 (`tmp-vista/auto2.mjs`).
 
-Da misurare, con il banco del ticket 01 (branch `wayfinder/01-rapier-vs-jolt`) adattato alla salita e per tutte e
+Da misurare, con il banco `scripts/guida.mjs` (ticket 31) adattato alla salita e per tutte e
 4 le auto:
 - velocità massima e tempo 0–100 in salita al 6%, 10% e 15%; velocità in discesa e spazio di frenata;
 - tornanti: raggio minimo, derapata col freno a mano, testacoda in discesa;
