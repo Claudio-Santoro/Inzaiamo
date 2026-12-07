@@ -20,7 +20,8 @@ globalThis.self ??= globalThis;
 globalThis.ProgressEvent ??= class extends Event { constructor(t, o) { super(t); Object.assign(this, o); } };
 // le texture (ground.ts, GLTFLoader) si caricano con un <img> o createImageBitmap: in node basta uno stub che risolve subito
 globalThis.createImageBitmap ??= async () => ({ width: 1, height: 1, close() {} });
-const noopCtx = new Proxy({}, { get: () => () => {} });
+// getImageData: carModel.ts legge i pixel della texture per trovare i vetri (qui tutti trasparenti, nessun vetro)
+const noopCtx = new Proxy({}, { get: (_, k) => (k === 'getImageData' ? (_x, _y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }) : () => {}) });
 globalThis.document ??= {
   createElementNS: () => ({ addEventListener(ev, fn) { if (ev === 'load') queueMicrotask(fn); }, removeEventListener() {}, style: {} }),
   createElement: () => ({ width: 0, height: 0, getContext: () => noopCtx }),

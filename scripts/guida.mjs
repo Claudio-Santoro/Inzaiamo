@@ -1,5 +1,6 @@
 // Misure di guida (ticket 31): sterzo, colpetto di tastiera, spinta, frenata, derapata. Serve `npm run dev` acceso.
 // Uso: node scripts/guida.mjs ['{"assist":{"yaw":0.3}}']   (JSON facoltativo: ritocchi di TUNE/ASSIST da provare)
+//      node scripts/guida.mjs '{"slope":0.1}'           (rampa: 10% in salita; -0.1 in discesa, ticket 30)
 import { chromium } from '@playwright/test';
 import os from 'node:os';
 

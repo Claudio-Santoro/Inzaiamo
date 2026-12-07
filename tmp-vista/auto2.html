@@ -24,6 +24,7 @@ if (which === 'sp31') {
   const rev = path.slice(2).map((c, i) => { const a = path[i], b = path[i + 1], d = Math.atan2(c[0] - b[0], c[1] - b[1]) - Math.atan2(b[0] - a[0], b[1] - a[1]); return Math.abs(Math.atan2(Math.sin(d), Math.cos(d))); }).filter((x) => x > 2.6).length;
   console.log('inversioni nel percorso', rev);
 }
+if (q.has('giu')) path = path.slice().reverse(); // ticket 30: discesa da Erice a Trapani
 // percorso fitto (ogni 2 m) per la guida
 const dense = [path[0]];
 for (let i = 1; i < path.length; i++) { const a = path[i - 1], b = path[i], l = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.ceil(l / 2)); for (let k = 1; k <= n; k++) dense.push([a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n]); }
@@ -31,6 +32,30 @@ let L = 0; for (let i = 1; i < dense.length; i++) L += Math.hypot(dense[i][0] - 
 const log = [`${which}: ${(L / 1000).toFixed(2)} km`, ...(typeof rev !== 'undefined' ? [] : [])], hits = [];
 const [a, b] = dense;
 const car = createCar(Jolt, world, scene, { x: a[0], z: a[1], heading: Math.atan2(-(b[1] - a[1]), b[0] - a[0]), level: city.level });
+// ?profilo: niente guida; profilo verticale della strada ogni 2 m: spigoli (salto di pendenza in 4 m) e dossi, con la
+// velocità oltre la quale l'auto si stacca su ogni dosso: v = √(g·R), R raggio verticale su 20 m (ticket 30).
+if (q.has('profilo')) {
+  const y = dense.map(([x, z]) => city.level(x, z)), out = [], spig = [], dossi = [];
+  for (let i = 2; i < dense.length - 2; i++) spig.push([Math.abs((y[i + 2] - y[i]) / 4 - (y[i] - y[i - 2]) / 4) * 100, i]);
+  for (let i = 5; i < dense.length - 5; i++) { const k = ((y[i + 5] - y[i]) / 10 - (y[i] - y[i - 5]) / 10) / 10; if (k < 0) dossi.push([Math.sqrt(9.81 / -k) * 3.6, i]); }
+  const at = (i) => `${dense[i][0].toFixed(0)},${dense[i][1].toFixed(0)} (km ${(i * 2 / 1000).toFixed(2)}, pendenza ${(((y[Math.min(i + 5, y.length - 1)] - y[Math.max(i - 5, 0)]) / 20) * 100).toFixed(1)}%)`;
+  const top = (arr, n, cmp) => { const res = [], used = []; for (const e of arr.sort(cmp)) { if (used.some((u) => Math.abs(u - e[1]) < 15)) continue; used.push(e[1]); res.push(e); if (res.length >= n) break; } return res; };
+  out.push(`spigoli (salto di pendenza in 4 m, punti %): ${spig.filter((e) => e[0] > 3).length} sopra 3`);
+  for (const [d, i] of top(spig, 12, (a, b) => b[0] - a[0])) out.push(`  ${d.toFixed(1)} punti % a ${at(i)}`);
+  out.push(`dossi: si decolla sopra (km/h): ${dossi.filter((e) => e[0] < 100).length} punti sotto 100 km/h`);
+  for (const [v, i] of top(dossi, 12, (a, b) => a[0] - b[0])) out.push(`  ${v.toFixed(0)} km/h a ${at(i)}`);
+  const AT = q.get('at')?.split(',').map(Number);
+  if (AT) { const c = dense.reduce((bi, d, i) => (Math.hypot(d[0] - AT[0], d[1] - AT[1]) < Math.hypot(dense[bi][0] - AT[0], dense[bi][1] - AT[1]) ? i : bi), 0);
+    for (let i = Math.max(0, c - 12); i <= Math.min(dense.length - 1, c + 12); i++) out.push(`  ${i - c} ${dense[i][0].toFixed(1)},${dense[i][1].toFixed(1)} y ${y[i].toFixed(3)} pend ${i > 0 ? ((y[i] - y[i - 1]) / Math.hypot(dense[i][0] - dense[i - 1][0], dense[i][1] - dense[i - 1][1]) * 100).toFixed(1) : ''}`); }
+  if (AT) { const { net, data: d } = city.debug;
+    net.lines.forEach((ln, ri) => { const near = ln.map((p, j) => [Math.hypot(p[0] - AT[0], p[1] - AT[1]), j]).filter((e) => e[0] < 25); if (!near.length) return;
+      out.push(`strada ${ri} ${d.roads[ri].name} w ${d.roads[ri].w} hill ${net.hill[ri]}`);
+      const j0 = Math.min(...near.map((e) => e[1])), j1 = Math.max(...near.map((e) => e[1]));
+      for (let j = Math.max(0, j0 - 2); j <= Math.min(ln.length - 1, j1 + 2); j++) out.push(`   ${j} ${ln[j][0].toFixed(1)},${ln[j][1].toFixed(1)} q ${ln[j][2].toFixed(2)} pend ${j > 0 ? ((ln[j][2] - ln[j - 1][2]) / Math.hypot(ln[j][0] - ln[j - 1][0], ln[j][1] - ln[j - 1][1]) * 100).toFixed(1) : ''}`); }); }
+  window.__log = [`${which}: ${(L / 1000).toFixed(2)} km`, ...out]; window.__done = true;
+  throw new Error('profilo fatto');
+}
+let air = 0, airMax = 0, airRun = 0, rollMax = 0, rollAt = '', vTop = 0;
 let small = 0, seg = 0, n = 0, prev = null, pv = null, h0 = car.health(), minGap = Infinity, stuck = 0, lastSeg = 0, lastMove = 0;
 const VMAX = +(q.get('v') ?? 17), TR = q.get('tr')?.split(',').map(Number);
 while (n < 60 * 900 && seg < dense.length - 3) {
@@ -55,12 +80,19 @@ while (n < 60 * 900 && seg < dense.length - 3) {
     const hl = car.health(); if (hl < h0 - 0.01) hits.push(`salute ${h0.toFixed(1)} → ${hl.toFixed(1)} a ${s.x.toFixed(1)},${s.z.toFixed(1)}`); h0 = hl;
     if (TR && n / 60 >= TR[0] && n / 60 <= TR[1] && n % 6 === 0) hits.push(`tr ${(n / 60).toFixed(1)} ${s.x.toFixed(1)},${s.y.toFixed(2)},${s.z.toFixed(1)} v ${(car.speed() * 3.6).toFixed(0)} liv ${city.level(s.x, s.z).toFixed(2)} yaw ${s.yaw.toFixed(2)} sterzo ${err.toFixed(2)}`);
     minGap = Math.min(minGap, s.y - city.level(s.x, s.z));
+    // ticket 30: secondi in aria (dossi), rollio massimo (pendenze laterali, ribaltamenti), velocità massima
+    if (!car.grounded()) { air++; airRun++; airMax = Math.max(airMax, airRun); } else airRun = 0;
+    car.sync(1); const up = new THREE.Vector3(0, 1, 0).applyQuaternion(car.mesh.quaternion), fw = new THREE.Vector3(0, 0, 1).applyQuaternion(car.mesh.quaternion);
+    const roll = Math.asin(Math.max(-1, Math.min(1, new THREE.Vector3().crossVectors(fw, new THREE.Vector3(0, 1, 0)).normalize().dot(up)))) * 57.3;
+    if (Math.abs(roll) > rollMax) { rollMax = Math.abs(roll); rollAt = `${s.x.toFixed(0)},${s.z.toFixed(0)} a ${(car.speed() * 3.6).toFixed(0)} km/h`; }
+    vTop = Math.max(vTop, car.speed());
     prev = s; pv = vel;
   });
   if (seg > lastSeg) { lastSeg = seg; lastMove = n; } else if (n - lastMove > 60 * 20) { log.push(`fermo a seg ${seg}`); break; }
   if (n % 1800 === 0) { const p = car.pose(); log.push(`${n / 60}s ${(100 * seg / dense.length).toFixed(0)}% pos ${p.x.toFixed(0)},${p.z.toFixed(0)} y ${p.y.toFixed(1)} v ${(car.speed() * 3.6).toFixed(0)}`); }
 }
 log.push(`fine a ${(n / 60).toFixed(0)} s, ${(100 * seg / dense.length).toFixed(0)}% del percorso, scarto minimo auto-superficie ${minGap.toFixed(2)} m, salute ${car.health().toFixed(0)}`);
+log.push(`in aria ${(air / 60).toFixed(1)} s in tutto, al massimo ${(airMax / 60).toFixed(2)} s di fila; rollio massimo ${rollMax.toFixed(0)}° (${rollAt}); velocità massima ${(vTop * 3.6).toFixed(0)} km/h`);
 log.push(`scossoni sopra 3 g: ${small}; urti sopra 8 g e danni: ${hits.length}`, ...hits.slice(0, 400));
 window.__log = log; window.__done = true;
 </script>

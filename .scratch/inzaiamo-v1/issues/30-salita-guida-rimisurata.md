@@ -1,7 +1,7 @@
 # Guida rimisurata in salita e discesa (SP31 → Erice)
 
 Type: prototype
-Status: open
+Status: claimed
 Blocked by: 31
 
 ## Question
@@ -30,3 +30,62 @@ Vincoli:
 
 Fatto quando: tabella delle misure prima e dopo per le 4 auto, eventuali ritocchi motivati dalle misure, guida in
 piano invariata, prova sul telefono in salita.
+
+## Comments
+
+### Misure (7 dicembre 2026)
+
+Le 4 auto hanno la stessa fisica (`TUNE`/`ASSIST` unici; cambiano solo corazza e suono): una misura vale per tutte.
+
+**Banco su rampa** (`node scripts/guida.mjs '{"slope":0.1}'`, rampa a 1000 m di quota: sotto il livello del mare
+`car.ts` considera l'auto in acqua). L'auto regge le pendenze: sterzo, colpetto e derapata uguali al piano (±1°,
+±1 frame), gli aiuti lavorano già sulla velocità orizzontale e non hanno bisogno di ritocchi.
+
+| pendenza | 0–100 | a 10 s (km/h) | frenata da 100 | sterzo al 90% a 150 km/h | derapata 60 km/h |
+|---|---|---|---|---|---|
+| −15% | 3,12 s | 225 | 35,2 m | 150 ms | 43°, riallineata 0,22 s |
+| −10% | 3,28 s | 223 | 34,3 m | 150 ms | 43° |
+| −6% | 3,40 s | 220 | 33,4 m | 167 ms | 42° |
+| piano | 3,65 s | 216 | 32,3 m | 167 ms | 42° |
+| +6% | 3,93 s | 210 | 31,2 m | 200 ms | 41° |
+| +10% | 4,18 s | 206 | 30,4 m | 200 ms | 41° |
+| +15% | 4,50 s | 198 | 29,5 m | 200 ms | 40° |
+
+**Il problema era la strada, non l'auto.** Pilota automatico sulla SP31 (`tmp-vista/auto2.mjs`, ora anche `GIU=1`
+discesa, `V=` velocità di punta in m/s, `PROFILO=1` profilo della strada, `AT=x,z` dettaglio): il profilo aveva
+spigoli (312 punti con salto di pendenza oltre 3 punti in 4 m, fino a 20) e dossi su cui l'auto si staccava a 89 km/h.
+All'incrocio con Via Sant'Anna la SP31 entrava all'8% con uno spigolo da 20 punti.
+
+| giro SP31 (8,84 km) | prima | dopo |
+|---|---|---|
+| su, punta 61 km/h | 615 s, salute 100 | 616 s, salute 100, 2 urti |
+| su, punta 108 km/h | 345 s; 22 urti > 8 g; in aria 1,9 s (0,40 di fila); rollio 6° | 346 s; 3–7 urti; in aria 0,1 s (0,08); rollio 4° |
+| su, punta 160 km/h | 363 s, salute 41; in aria 17,5 s (1,15 di fila); 294 urti | 348 s, salute 39; in aria 7,3 s (0,58 di fila); 178 urti |
+| giù, punta 61 km/h | 584 s, 0 urti | 583 s, 0 urti |
+| giù, punta 108 km/h | — | 336 s, salute 100, 3 urti |
+| profilo: spigoli > 3 punti / peggiore | 312 / 20 punti | 258 / 14,7 punti |
+
+A 160 km/h il pilota automatico (guarda solo 30 m avanti) sbatte nei tornanti: salute e rollio di quel giro misurano
+il pilota, non l'auto.
+
+### Ritocchi
+
+- `roadnet.ts`: raccordo verticale con raggio minimo `R_V` = 150 m (decollo sui dossi oltre ~138 km/h), insieme al
+  limite del 18% a ogni passata (da solo riportava la SP31 al 31% all'incrocio Sant'Anna); dove una strada ripida entra
+  in un incrocio piatto 150 m non ci sta e si stringe a 60 e 25 m. `salita.bin` rigenerato, difetti della rete 2304
+  (limite 2500).
+- `car.ts`: in volo gravità 2,5 (il kit 1,9) e beccheggio e rollio smorzati (`ASSIST.airLevel` 4/s): salti brevi, si
+  atterra sulle ruote. In piano non interviene (scarto di un frame al più nel banco: 0–100 3,65 s invece di 3,63, per
+  l'assestamento iniziale). Impronta di determinismo nuova `e9643b3172c6b38a`, uguale su Chromium, Firefox e WebKit.
+- `scripts/verifica-rete.mjs`: `npm run salita` era rotto dal ticket 25 (lo stub del canvas non dava `getImageData`).
+
+### Resta
+
+- 3 incroci piatti su strada ripida (Sant'Anna 3313,−2336 e 3323,−2322; 2604,−424; 4419,−3197) danno ancora un
+  colpo da 8–16 g a 70–95 km/h, senza danni. La correzione vera sono gli incroci inclinati: provata (minimi quadrati sul
+  profilo naturale, ≤ 12%), toglie gli spigoli ma le bocche delle strade laterali restano orizzontali e il dislivello
+  arriva a ~66 cm (gradini da 181 a 1362). Servono bocche con pendenza trasversale: lavoro del [ticket 33](33-incroci-inclinati.md).
+- Pilota di Casa Santa fermo al 59% (inversione dentro l'incrocio a 2352,−263), uguale con la strada di prima: è il
+  pilota con lo sterzo più rapido del ticket 31, non la strada.
+- Tempo del giro contro i rivali: col ticket 28.
+- Prova sul telefono in salita.

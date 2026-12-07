@@ -16,6 +16,7 @@ export const TUNE = {
   maxBrakeTorque: 3500, differentials: [[0, 1, 0.5], [2, 3, 0.5]], topSpeed: 62,
   // Freno a mano che fa derapare invece di frenare (il kit di serie: 24000 Nm e 12 m/s² di decelerazione).
   maxHandBrakeTorque: 1500, handbrakeDecel: 1,
+  airGravity: 2.5, // ticket 30: salti brevi (il kit: 1,9)
 };
 
 // Aiuti arcade, tarati misurando (vedi ticket 01 + sterzata smooth):
@@ -32,6 +33,7 @@ export const ASSIST = {
   // ticket 31: yaw 0,19→0,4, volante e derapata più rapidi, freno +3 m/s² (misure in scripts/guida.mjs)
   yaw: 0.4, aMax: 48, grip: 0.24, drift: 0.85, driftGrip: 0.035, driftDecel: 3, steerLow: 0.48, steerHigh: 0.14, L: 2.7,
   steerIn: 10, steerInFall: 3, steerOut: 16, steerCounter: 18, steerCurve: 0.25, driftIn: 12, driftOut: 4.2, brake: 3,
+  airLevel: 4, // ticket 30: in volo beccheggio e rollio si smorzano (1/s), si atterra sulle ruote
 };
 
 export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x: number; z: number; heading: number; level?: (x: number, z: number) => number }) {
@@ -244,6 +246,10 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
         const lv = bi.GetLinearVelocity(id), sp = Math.hypot(lv.GetX(), lv.GetZ()), k = Math.max(0, 1 - (ASSIST.brake * input.brake * h) / sp);
         sv.Set(lv.GetX() * k, lv.GetY(), lv.GetZ() * k);
         bi.SetLinearVelocity(id, sv);
+      }
+      if (car.airborne && !wreck && !wet) {
+        const av = bi.GetAngularVelocity(id), k = Math.max(0, 1 - ASSIST.airLevel * h);
+        sv.Set(av.GetX() * k, av.GetY(), av.GetZ() * k); bi.SetAngularVelocity(id, sv);
       }
       const after = car.body.GetLinearVelocity(); lvx = after.GetX(); lvz = after.GetZ();
     },

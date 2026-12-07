@@ -26,6 +26,8 @@ export const roadWidth = (r: { name: string; w: number }) =>
 export const sideWidth = (isBare: boolean) => (isBare ? 1.2 : SIDE);
 export const junctionRadius = (hw: number) => hw + SIDE + 0.5;
 const FADE = 0.12; // pendenza che il raccordo con un incrocio aggiunge al più a quella naturale
+/** Raggio minimo dei raccordi verticali (m): sui dossi l'auto si stacca oltre √(9,81·R_V) (150 m → ~138 km/h). */
+export const R_V = 150;
 const STEP = 2.5, JOIN = 30, CUT = 1, FILL = 1.5, SLOPE_MAX = 30, FEATHER = 15, REACH = 48;
 const key = (x: number, z: number) => x + ',' + z;
 const sm = (t: number) => { const u = Math.max(0, Math.min(1, t)); return u * u * (3 - 2 * u); };
@@ -279,7 +281,7 @@ export function roadNet(roads: Road[], Hn: Hfn) {
   for (const q of prof) {
     if (!q) continue;
     const { s, yy, flat } = q, n = yy.length;
-    for (let pass = 0; pass < 24; pass++) {
+    const grade = (MAX_GRADE: number) => {
       let changed = false;
       for (const dir of [1, -1]) {
         for (let k = 1; k < n; k++) {
@@ -303,8 +305,9 @@ export function roadNet(roads: Road[], Hn: Hfn) {
           }
         }
       }
-      if (!changed) break;
-    }
+      return changed;
+    };
+    for (let pass = 0; pass < 24 && grade(MAX_GRADE); pass++);
     // Raccordo verticale dolce (2 passi) sui punti fuori dagli altipiani: elimina i "trampolini" senza scostare dal DEM.
     for (let pass = 0; pass < 2; pass++) {
       const next = yy.slice();
@@ -315,6 +318,30 @@ export function roadNet(roads: Road[], Hn: Hfn) {
         next[i] = Math.max(0, yy[i] * 0.55 + interp * 0.45);
       }
       for (let i = 0; i < n; i++) yy[i] = next[i];
+    }
+    // Raccordo verticale con raggio minimo R_V (ticket 30): la pendenza cambia al più di 1/R_V per metro, sui dossi e
+    // nelle conche. Prima, ai bordi degli altipiani e nei tratti ripidi, saltava fino a 20 punti % in 4 m (urti oltre
+    // 8 g a 70 km/h) e su alcuni dossi l'auto si staccava già a 89 km/h. Sui dossi ora si stacca oltre √(g·R_V).
+    // Si spostano solo i punti fuori dagli altipiani, ciascuno al più quanto serve a stare nel limite; sul bordo di un
+    // altipiano (punto fermo) si sposta il vicino libero. A ogni passata prima la pendenza massima (da solo, il raccordo
+    // all'incrocio con Via Sant'Anna portava la SP31 al 31%). Dove una strada ripida entra in un incrocio piatto R_V non
+    // ci sta (Sant'Anna, 3313,-2336: 13-21% da tutti e due i lati): lì si stringe a 60 e poi a 25 m, sempre meglio dello
+    // spigolo su un punto solo. ponytail: incroci inclinati se ne restano troppi (servono bocche con pendenza trasversale).
+    for (const R of [R_V, 60, 25]) for (let pass = 0; pass < 600; pass++) {
+      let worst = grade(MAX_GRADE) ? 1 : 0;
+      for (let i = 1; i < n - 1; i++) {
+        const d0 = s[i] - s[i - 1], d1 = s[i + 1] - s[i];
+        if (d0 < 0.05 || d1 < 0.05) continue;
+        const interp = (yy[i - 1] * d1 + yy[i + 1] * d0) / (d0 + d1), k = (2 * (interp - yy[i])) / (d0 * d1); // y''
+        if (Math.abs(k) <= 1 / R) continue;
+        const fix = interp - yy[i] - (Math.sign(k) * d0 * d1) / (2 * R); // di quanto è da spostare yy[i] (o −interp)
+        if (!flat[i]) yy[i] = Math.max(0, yy[i] + fix);
+        else if (!flat[i + 1] && flat[i - 1]) yy[i + 1] = Math.max(0, yy[i + 1] - (fix * (d0 + d1)) / d0);
+        else if (!flat[i - 1] && flat[i + 1]) yy[i - 1] = Math.max(0, yy[i - 1] - (fix * (d0 + d1)) / d1);
+        else continue;
+        worst = Math.max(worst, Math.abs(k) - 1 / R);
+      }
+      if (worst < 1e-5) break;
     }
   }
   const lines: P3[][] = roads.map((r, ri) => {

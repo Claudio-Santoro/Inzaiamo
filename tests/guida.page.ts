@@ -8,13 +8,17 @@ import { createCar, TUNE, ASSIST } from '../src/car';
 const DT = 1 / 60;
 type In = { gas?: number; brake?: number; steer?: number; handbrake?: boolean };
 
-export async function measure(over: { tune?: object; assist?: object } = {}) {
+// slope: pendenza lungo +Z (0,10 = 10% in salita, -0,10 in discesa): l'auto parte sempre verso +Z (ticket 30).
+export async function measure(over: { tune?: object; assist?: object; slope?: number } = {}) {
   Object.assign(TUNE, over.tune); Object.assign(ASSIST, over.assist); // prove di taratura senza toccare il codice
   const Jolt = await initJolt();
   // un solo mondo (ogni PhysicsSystem di Jolt occupa decine di MB): per ogni prova l'auto riparte ferma da (0, 0)
   const world: any = createJoltWorld(Jolt);
-  world.createStaticBox({ x: 0, y: -0.5, z: 0, hx: 4000, hy: 0.5, hz: 4000 });
-  const car = createCar(Jolt, world, new THREE.Scene(), { x: 0, z: 0, heading: 0 });
+  // rampa: una lastra ruotata attorno a X la cui faccia superiore è y = Y0 + slope·z; a 1000 m di quota, perché in discesa
+  // sotto il livello del mare car.ts considera l'auto in acqua (galleggia e frena)
+  const g = over.slope ?? 0, th = Math.atan(g), hy = 0.5, Y0 = 1000;
+  world.createStaticBox({ x: 0, y: Y0 - hy * Math.cos(th), z: hy * Math.sin(th), hx: 600, hy, hz: 4000, rotation: { x: Math.sin(-th / 2), y: 0, z: 0, w: Math.cos(-th / 2) } });
+  const car = createCar(Jolt, world, new THREE.Scene(), { x: 0, z: 0, heading: 0, level: (_x: number, z: number) => Y0 + g * z });
   const mk = () => {
     car.place(0, 0, 0);
     let yawRate = 0, prevYaw = 0;
@@ -89,3 +93,4 @@ export async function measure(over: { tune?: object; assist?: object } = {}) {
   });
   return out;
 }
+
