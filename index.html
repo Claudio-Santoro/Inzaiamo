@@ -151,7 +151,7 @@
 
       /* Menu (ticket 25): sopra la città ferma, velo che scurisce a sinistra dove sta il testo. Eventi come schede da
          toccare (stesso velo e bordo dei comandi); il colore città solo sulla tacca accanto a TRAPANI. */
-      #menu { position: fixed; inset: 0; display: grid; place-items: center; overflow-y: auto;
+      #menu { position: fixed; inset: 0; display: grid; place-items: safe center; overflow-y: auto; /* safe: se è più alto dello schermo parte dall'alto e scorre */
         padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
         background: linear-gradient(90deg, rgb(13 15 20 / 0.85), rgb(13 15 20 / 0.4)); }
       #menu[hidden] { display: none; }
@@ -190,12 +190,38 @@
       @media (pointer: coarse) { #menu-btn { height: 44px; } }
       @media (prefers-reduced-motion: reduce) { .ev { transition-duration: 1ms; } }
       .ev:focus-visible, #menu-btn:focus-visible { outline: 3px solid var(--citta); outline-offset: 3px; }
+      /* Stelle (ticket 25): stella piena nel colore città, vuota a contorno; il numero lo dice anche in testo. */
+      .stars { display: inline-flex; gap: 3px; margin-top: 2px; }
+      .stars svg, #progress svg { width: 18px; height: 18px; transform: skewX(-12deg); fill: none; stroke: rgb(255 255 255 / 0.55); stroke-width: 1.6; stroke-linejoin: round; }
+      .stars svg.on, #progress svg { fill: var(--citta); stroke: var(--citta); filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.5)); }
+      #progress { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 13px; letter-spacing: 0.12em; }
+      #progress b { font-size: 18px; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: 0.02em; }
+      #progress small { font-size: 12px; font-weight: 500; font-style: normal; letter-spacing: 0; opacity: 0.85; }
+      @media (pointer: coarse) { #opt-keys { display: none; } } /* la tastiera c'è solo fuori dai telefoni */
+      /* Finestra comandi: stesso velo del menu, righe azione + due tasti. */
+      #keys { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; border: 0; color: var(--ink); font: inherit;
+        padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+        background: linear-gradient(90deg, rgb(13 15 20 / 0.94), rgb(13 15 20 / 0.7)); overflow-y: auto; }
+      #keys[open] { display: grid; place-items: safe center; }
+      body:has(#keys[open]) #menu .panel { visibility: hidden; } /* sotto la finestra il menu non traspare */
+      #keys::backdrop { background: transparent; }
+      #keys .panel { width: min(100%, 560px); display: grid; gap: 12px; justify-items: start; }
+      #keys h2 { font-size: clamp(26px, 4vw, 36px); font-weight: 800; line-height: 1; }
+      #keys .sub { font-size: 13px; font-weight: 500; font-style: normal; opacity: 0.85; min-height: 1lh; }
+      #keys .sub:empty { min-height: 0; }
+      #keys-list { display: grid; grid-template-columns: minmax(130px, auto) repeat(2, minmax(96px, 150px)); gap: 8px 10px; align-items: center; }
+      #keys-list > span { font-size: 13px; letter-spacing: 0.1em; }
+      .key { min-width: 0; font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+      .key.empty { font-weight: 500; font-style: normal; opacity: 0.7; }
+      .key[aria-busy="true"] { border-color: var(--citta); background-color: rgb(255 255 255 / 0.16); font-size: 13px; }
+      #keys .row { display: flex; flex-wrap: wrap; gap: 10px; }
+      #keys-done { border-color: var(--citta); }
     </style>
   </head>
   <body>
     <div id="game"></div>
     <div class="hud shadow">
-      <div id="meta"><button id="menu-btn" type="button" data-i18n="menu"></button><span id="fps">– fps</span><span id="help" data-i18n="help"></span></div>
+      <div id="meta"><button id="menu-btn" type="button" data-i18n="menu"></button><span id="fps">– fps</span><span id="help"></span></div>
       <div id="tt"></div>
       <div id="speedo">
         <svg viewBox="0 0 200 112" aria-hidden="true"><path class="track" d="M20 104 A80 80 0 0 1 180 104" /><path id="arc" pathLength="100" d="M20 104 A80 80 0 0 1 180 104" /><path id="tip" pathLength="100" d="M20 104 A80 80 0 0 1 180 104" /></svg>
@@ -222,15 +248,27 @@
       <div class="panel">
         <h1>INZAIAMO</h1>
         <p class="city">TRAPANI</p>
+        <p id="progress"></p>
         <p class="sub" data-i18n="play"></p>
         <div id="ingame"><button type="button" class="opt" id="opt-resume" data-i18n="resume"></button><button type="button" class="opt" id="opt-restart" data-i18n="restart"></button><button type="button" class="opt" id="opt-exit" data-i18n="exit"></button></div>
         <div id="cars"><span data-i18n="car"></span></div>
         <div id="moods"><span data-i18n="mood"></span></div>
         <div id="events"></div>
-        <div id="options"><span data-i18n="options"></span><button type="button" class="opt" id="opt-quality"></button><button type="button" class="opt" id="opt-gyro"></button></div>
+        <div id="options"><span data-i18n="options"></span><button type="button" class="opt" id="opt-quality"></button><button type="button" class="opt" id="opt-audio"></button><button type="button" class="opt" id="opt-lang"></button><button type="button" class="opt" id="opt-keys" data-i18n="controls" aria-haspopup="dialog"></button><button type="button" class="opt" id="opt-gyro"></button></div>
         <p class="credits"><span data-i18n="lidarCredit"></span> · © <a href="https://esa-worldcover.org" target="_blank" rel="noopener">ESA WorldCover project 2021</a> / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium · Contains modified Copernicus Sentinel data 2025</p>
       </div>
     </div>
+    <!-- Comandi da tastiera (ticket 25): finestra modale, perché mentre aspetta il tasto deve tenere il fuoco. -->
+    <dialog id="keys" class="shadow" aria-labelledby="keys-title">
+      <div class="panel">
+        <h2 id="keys-title" data-i18n="controlsTitle"></h2>
+        <div id="keys-list"></div>
+        <p id="keys-hint" class="sub" aria-live="polite"></p>
+        <p class="sub" data-i18n="padHelp"></p>
+        <div class="row"><button type="button" class="opt" id="keys-done" data-i18n="done"></button><button type="button" class="opt" id="keys-reset" data-i18n="resetKeys"></button></div>
+      </div>
+    </dialog>
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true"><symbol id="star" viewBox="0 0 24 24"><path d="M12 2.6l2.8 6.1 6.6.7-4.9 4.5 1.4 6.5L12 17.1l-5.9 3.3 1.4-6.5-4.9-4.5 6.6-.7z" /></symbol></svg>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

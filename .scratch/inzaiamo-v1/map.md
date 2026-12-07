@@ -68,8 +68,7 @@ La spec della **v1 giocabile** di Inzaiamo (takedown stile Burnout in città ita
 - Garage e modelli delle auto: stile, provenienza, licenze, personalizzazione.
 - Ordine e taglio delle altre città (Palermo con la v1.1, poi Catania, Napoli, Roma) e quali circuiti per ognuna.
 - Terreno con dislivello: heightfield dal DEM, strade sul profilo, guida rimisurata in salita e discesa (salita di Erice).
-- Menu, onboarding, salvataggi e progressione lato UI: prima versione del menu nel [ticket 25](issues/25-menu.md); restano garage, salvataggi, lingua e rimappatura.
-- Rimappatura dei comandi: dove vive e come si presenta.
+- Menu, onboarding, salvataggi e progressione lato UI: menu nel [ticket 25](issues/25-menu.md) con auto, stelle per evento, lingua, audio e tastiera rimappabile; restano gamepad rimappabile, garage completo (ticket 23) e onboarding.
 
 ## Out of scope
 

@@ -1,4 +1,6 @@
 // Tutti i comandi (tastiera, gamepad, touch, giroscopio) diventano un unico Input, letto a ogni tick di fisica.
+import { storage } from './platform';
+
 export type Input = { gas: number; brake: number; steer: number; handbrake: boolean; reset: boolean; boost?: boolean };
 
 const keys = new Set<string>();
@@ -59,21 +61,56 @@ export async function setGyro(on: boolean) {
   return true;
 }
 
-const key = (...codes: string[]) => (codes.some((c) => keys.has(c)) ? 1 : 0);
+// Tastiera rimappabile (ticket 25): due tasti per azione (e.code, indipendente dal layout), salvati in storage.
+// Il gamepad resta sulla mappatura "standard" e il touch sui suoi pulsanti; Esc apre sempre il menu.
+export type Action = 'gas' | 'brake' | 'left' | 'right' | 'handbrake' | 'boost' | 'reset' | 'audio';
+export const ACTIONS: Action[] = ['gas', 'brake', 'left', 'right', 'handbrake', 'boost', 'reset', 'audio'];
+type Keys = Record<Action, [string, string]>;
+const DEFAULT_KEYS: Keys = {
+  gas: ['KeyW', 'ArrowUp'], brake: ['KeyS', 'ArrowDown'], left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'],
+  handbrake: ['Space', ''], boost: ['ShiftLeft', 'ShiftRight'], reset: ['KeyR', ''], audio: ['KeyM', ''],
+};
+const KEYS_KEY = 'inzaiamo.tasti';
+const bindings: Keys = structuredClone(DEFAULT_KEYS);
+try {
+  const saved = JSON.parse(storage.get(KEYS_KEY) ?? 'null') as Partial<Keys> | null;
+  for (const a of ACTIONS) { const k = saved?.[a]; if (Array.isArray(k) && k.length === 2 && k.every((c) => typeof c === 'string')) bindings[a] = [k[0], k[1]]; }
+} catch { /* tasti illeggibili: restano quelli predefiniti */ }
+export const keysOf = (a: Action): readonly [string, string] => bindings[a];
+export const isKey = (a: Action, code: string) => code !== '' && bindings[a].includes(code);
+/** Assegna `code` allo slot `slot` di `a`; se il tasto era di un'altra azione, lì si libera (un tasto, un'azione). */
+export function setKey(a: Action, slot: 0 | 1, code: string) {
+  for (const b of ACTIONS) bindings[b] = bindings[b].map((c) => (c === code ? '' : c)) as [string, string];
+  bindings[a][slot] = code;
+  storage.set(KEYS_KEY, JSON.stringify(bindings));
+}
+export function resetKeys() {
+  for (const a of ACTIONS) bindings[a] = [...DEFAULT_KEYS[a]];
+  storage.set(KEYS_KEY, JSON.stringify(bindings));
+}
+const ARROWS: Record<string, string> = { ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→' };
+/** Nome breve del tasto (posizione fisica: W resta W anche su AZERTY), `space` è "Spazio" / "Space". */
+export function keyLabel(code: string, space: string): string {
+  if (!code) return '';
+  if (code === 'Space') return space;
+  return ARROWS[code] ?? code.replace(/^(Key|Digit)/, '').replace(/^Numpad/, 'Num ').replace(/(Left|Right)$/, '').replace(/^Control$/, 'Ctrl').replace(/^Meta$/, 'Cmd');
+}
+
+const key = (a: Action) => (bindings[a].some((c) => c !== '' && keys.has(c)) ? 1 : 0);
 const dead = (v: number) => (Math.abs(v) < 0.12 ? 0 : v);
 
 export function readInput(): Input {
   const pad = navigator.getGamepads?.().find((p) => p) ?? null; // mappatura "standard": RT=7, LT=6, A=0, Y=3
   const padSteer = pad ? dead(pad.axes[0] ?? 0) : 0;
-  const keySteer = key('KeyD', 'ArrowRight') - key('KeyA', 'ArrowLeft');
+  const keySteer = key('right') - key('left');
   const touchSteer = (touch.has('right') ? 1 : 0) - (touch.has('left') ? 1 : 0);
   const steer = keySteer || touchSteer || padSteer || (gyro ? tilt : 0);
   return {
-    gas: Math.max(key('KeyW', 'ArrowUp'), touch.has('gas') ? 1 : 0, pad?.buttons[7]?.value ?? 0),
-    brake: Math.max(key('KeyS', 'ArrowDown'), touch.has('brake') ? 1 : 0, pad?.buttons[6]?.value ?? 0),
+    gas: Math.max(key('gas'), touch.has('gas') ? 1 : 0, pad?.buttons[7]?.value ?? 0),
+    brake: Math.max(key('brake'), touch.has('brake') ? 1 : 0, pad?.buttons[6]?.value ?? 0),
     steer: Math.max(-1, Math.min(1, steer)),
-    handbrake: !!(key('Space') || touch.has('handbrake') || pad?.buttons[0]?.pressed),
-    reset: !!(key('KeyR') || pad?.buttons[3]?.pressed),
-    boost: !!(key('ShiftLeft', 'ShiftRight') || touch.has('boost') || pad?.buttons[5]?.pressed), // RB
+    handbrake: !!(key('handbrake') || touch.has('handbrake') || pad?.buttons[0]?.pressed),
+    reset: !!(key('reset') || pad?.buttons[3]?.pressed),
+    boost: !!(key('boost') || touch.has('boost') || pad?.buttons[5]?.pressed), // RB
   };
 }

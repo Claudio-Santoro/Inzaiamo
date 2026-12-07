@@ -1,6 +1,9 @@
-// Italiano + inglese fin da subito (PRODUCT.md). Lingua dal browser; ogni elemento con data-i18n viene riempito.
+// Italiano + inglese fin da subito (PRODUCT.md). Lingua scelta nel menu (storage), altrimenti quella del browser;
+// ogni elemento con data-i18n viene riempito.
+import { storage } from './platform';
+
 const STRINGS = {
-  it: { help: 'WASD / frecce · Spazio freno a mano · R raddrizza · Shift boost · M audio', gyro: 'GIROSCOPIO', on: 'SÌ', off: 'NO', gyroNo: 'Permesso negato', resume: 'RIPRENDI', restart: 'RICOMINCIA', exit: 'ESCI DALLA GARA', options: 'Opzioni', boostMax: 'MAX',
+  it: { gyro: 'GIROSCOPIO', on: 'SÌ', off: 'NO', gyroNo: 'Permesso negato', resume: 'RIPRENDI', restart: 'RICOMINCIA', exit: 'ESCI DALLA GARA', options: 'Opzioni', boostMax: 'MAX',
     left: 'SINISTRA', right: 'DESTRA', gas: 'GAS', brake: 'FRENO', handbrake: 'FRENO A\u00a0MANO', map: 'Mappa: la freccia è la tua auto, in alto è avanti', health: 'SALUTE', crash: 'SCHIANTO!', crashSub: 'AUTO NUOVA IN ARRIVO',
     timeTrial: 'PROVA A TEMPO', ttHint: 'Anello di Via Fardella: segui la linea arancione fino al portale a scacchi', lap: 'GIRO', record: 'RECORD', noRecord: 'nessun record',
     hillclimb: 'CRONOSCALATA', ericeClimb: 'Monte Erice (SP3)', climbInfo: 'salita · fantasma del record',
@@ -12,8 +15,12 @@ const STRINGS = {
     lungomare: 'Lungomare Dante Alighieri', centro: 'Centro storico', fardella: 'Via Fardella', rivalsLaps: '5 rivali · 2 giri', ghostLaps: '2 giri · fantasma del record',
     takedown: 'TAKEDOWN!', raceLost: 'GARA ANNULLATA', places: ['1° POSTO', '2° POSTO', '3° POSTO', '4° POSTO', '5° POSTO', '6° POSTO'],
     lidarCredit: 'Rilievo LiDAR: MASE, Piano Straordinario di Telerilevamento (CC BY 4.0), modificato',
-    quality: 'QUALITÀ', qAuto: 'AUTO', qLow: 'BASSO', qMed: 'MEDIO', qHigh: 'ALTO', qUltra: 'ULTRA' },
-  en: { help: 'WASD / arrows · Space handbrake · R reset · Shift boost · M sound', gyro: 'TILT STEERING', on: 'ON', off: 'OFF', gyroNo: 'Permission denied', resume: 'RESUME', restart: 'RESTART', exit: 'QUIT RACE', options: 'Options', boostMax: 'MAX',
+    quality: 'QUALITÀ', qAuto: 'AUTO', qLow: 'BASSO', qMed: 'MEDIO', qHigh: 'ALTO', qUltra: 'ULTRA',
+    language: 'LINGUA', langName: 'ITALIANO', audio: 'AUDIO', stars: 'STELLE', starsHint: 'Gare: 1°, 2° e 3° posto · Prove: oro, argento e bronzo', starsAria: 'stelle su 3',
+    controls: 'COMANDI', controlsTitle: 'Comandi da tastiera', pressKey: 'Premi un tasto', pressKeyHint: 'Premi il tasto da assegnare, Esc annulla', noKey: 'nessuno', keySlot: 'tasto', resetKeys: 'RIPRISTINA', done: 'FATTO',
+    actReset: 'RADDRIZZA', space: 'Spazio', arrows: 'frecce', hHandbrake: 'freno a mano', hReset: 'raddrizza', hBoost: 'boost', hAudio: 'audio',
+    padHelp: 'Gamepad: levetta sinistra sterzo · RT gas · LT freno · A freno a mano · RB boost · Y raddrizza' },
+  en: { gyro: 'TILT STEERING', on: 'ON', off: 'OFF', gyroNo: 'Permission denied', resume: 'RESUME', restart: 'RESTART', exit: 'QUIT RACE', options: 'Options', boostMax: 'MAX',
     left: 'LEFT', right: 'RIGHT', gas: 'GAS', brake: 'BRAKE', handbrake: 'HANDBRAKE', map: 'Map: the arrow is your car, up is ahead', health: 'HEALTH', crash: 'WRECKED!', crashSub: 'NEW CAR INCOMING',
     timeTrial: 'TIME TRIAL', ttHint: 'Via Fardella loop: follow the orange line to the checkered gate', lap: 'LAP', record: 'RECORD', noRecord: 'no record yet',
     hillclimb: 'HILLCLIMB', ericeClimb: 'Monte Erice (SP3)', climbInfo: 'uphill · record ghost',
@@ -25,9 +32,16 @@ const STRINGS = {
     lungomare: 'Lungomare Dante Alighieri', centro: 'Old town', fardella: 'Via Fardella', rivalsLaps: '5 rivals · 2 laps', ghostLaps: '2 laps · record ghost',
     takedown: 'TAKEDOWN!', raceLost: 'RACE CANCELLED', places: ['1ST PLACE', '2ND PLACE', '3RD PLACE', '4TH PLACE', '5TH PLACE', '6TH PLACE'],
     lidarCredit: 'LiDAR survey: Italian Ministry of Environment (MASE), PST (CC BY 4.0), modified',
-    quality: 'QUALITY', qAuto: 'AUTO', qLow: 'LOW', qMed: 'MEDIUM', qHigh: 'HIGH', qUltra: 'ULTRA' },
+    quality: 'QUALITY', qAuto: 'AUTO', qLow: 'LOW', qMed: 'MEDIUM', qHigh: 'HIGH', qUltra: 'ULTRA',
+    language: 'LANGUAGE', langName: 'ENGLISH', audio: 'SOUND', stars: 'STARS', starsHint: 'Races: 1st, 2nd and 3rd place · Trials: gold, silver and bronze', starsAria: 'stars out of 3',
+    controls: 'CONTROLS', controlsTitle: 'Keyboard controls', pressKey: 'Press a key', pressKeyHint: 'Press the key to assign, Esc cancels', noKey: 'none', keySlot: 'key', resetKeys: 'RESET', done: 'DONE',
+    actReset: 'RESET CAR', space: 'Space', arrows: 'arrows', hHandbrake: 'handbrake', hReset: 'reset', hBoost: 'boost', hAudio: 'sound',
+    padHelp: 'Gamepad: left stick steers · RT gas · LT brake · A handbrake · RB boost · Y reset car' },
 };
-const lang = navigator.language.toLowerCase().startsWith('it') ? 'it' : 'en';
+export const LANG_KEY = 'inzaiamo.lingua';
+const saved = storage.get(LANG_KEY);
+const lang = saved === 'it' || saved === 'en' ? saved : navigator.language.toLowerCase().startsWith('it') ? 'it' : 'en';
+export const otherLang = lang === 'it' ? 'en' : 'it';
 export const t = STRINGS[lang];
 document.documentElement.lang = lang;
 for (const el of document.querySelectorAll<HTMLElement>('[data-i18n]')) el.textContent = String(t[el.dataset.i18n as keyof typeof t]);

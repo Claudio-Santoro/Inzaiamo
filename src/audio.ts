@@ -149,11 +149,6 @@ export function createAudio() {
   };
 
   for (const ev of ['keydown', 'pointerdown']) addEventListener(ev, start, { once: true });
-  addEventListener('keydown', (e) => {
-    if (e.code !== 'KeyM') return;
-    muted = !muted; storage.set('inzaiamo.muto', muted ? '1' : '0');
-    if (ctx) master.gain.setTargetAtTime(muted ? 0 : 0.65, ctx.currentTime, 0.05);
-  });
 
   // Breve scoppiettio/burble di scarico in rilascio ad alti giri.
   const triggerBurble = (intensity: number) => {
@@ -173,6 +168,12 @@ export function createAudio() {
   };
 
   return {
+    muted: () => muted,
+    /** Audio sì/no (tasto rimappabile e menu), ricordato in storage. */
+    setMuted(on: boolean) {
+      muted = on; storage.set('inzaiamo.muto', muted ? '1' : '0');
+      if (ctx) master.gain.setTargetAtTime(muted ? 0 : 0.65, ctx.currentTime, 0.05);
+    },
     /** Cambia timbro motore in base all'auto scelta nel menu (Fuat / Masuki). */
     setCar(id: CarId) {
       profile = PROFILES[id] ?? PROFILES.fuat;

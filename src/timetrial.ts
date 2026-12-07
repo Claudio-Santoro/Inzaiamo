@@ -10,7 +10,8 @@ import { storage } from './platform';
 const PASS = 13, LOST = 320; // m per passare una porta, m per perdersi su anello cittadino
 type Pose = { x: number; y: number; z: number; yaw: number };
 type Best = { steps: number; ghost: number[] };
-export type EventSummary = { badge: string; won: boolean };
+/** Per le schede del menu: record in testo e stelle 0–3 (oro/argento/bronzo, 1°/2°/3° posto). */
+export type EventSummary = { badge: string; won: boolean; stars: number };
 export type TimeTrialOpts = {
   title?: string;
   hint?: string;
@@ -125,8 +126,8 @@ export function createTimeTrial(route: Route, id: string, scene: THREE.Scene, le
       if (!best) return null;
       const m = medals.findIndex((lim) => best!.steps <= lim);
       return m >= 0
-        ? { badge: `★ ${t.medals[m]} · ${clock(best.steps)}`, won: true }
-        : { badge: `${t.record} ${clock(best.steps)}`, won: false };
+        ? { badge: `${t.medals[m]} · ${clock(best.steps)}`, won: true, stars: 3 - m }
+        : { badge: `${t.record} ${clock(best.steps)}`, won: false, stars: 0 };
     },
     /** Dal menu: la prova in corso finisce senza tempo. */
     stop() { state = 'free'; result = null; lost = false; if (placedStart !== 0) { place(startGate, 0); placedStart = 0; } },

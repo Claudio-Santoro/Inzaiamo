@@ -213,10 +213,14 @@ Il protagonista. Un semicerchio vero (arco A80 80 da sinistra a destra, viewBox 
 ### Menu (costruito, ticket 25)
 - **Quando:** all'avvio e dal pulsante MENU (pillola in alto a sinistra, 36px, 44px sui telefoni) o con Esc; il gioco è in pausa e l'HUD sparisce.
 - **Forma:** velo notte che scurisce verso sinistra sopra la città ferma; INZAIAMO in corsivo 800 grande, TRAPANI con la tacca del colore città, una riga di invito.
-- **Eventi:** schede da toccare (raggio 14px, velo e bordo dei comandi), ciascuna con tipo (GARA TAKEDOWN, PROVA A TEMPO, GUIDA LIBERA), luogo in grande e una riga con km, rivali e giri. Il primo evento ha il fuoco all'apertura.
+- **Eventi:** schede da toccare (raggio 14px, velo e bordo dei comandi), ciascuna con tipo (GARA TAKEDOWN, PROVA A TEMPO, GUIDA LIBERA), luogo in grande e una riga con km, rivali e giri. Il primo evento ha il fuoco all'apertura, senza scorrere: sui telefoni resta in vista il titolo.
+- **Stelle:** tre stelle per evento (simbolo SVG `#star`, inclinato di 12°): guadagnata piena nel colore città, mancante a contorno bianco al 55%, quindi si distinguono anche senza colore; `aria-label` "2 stelle su 3". 1°, 2° e 3° posto in gara, oro, argento e bronzo nelle prove. Sotto TRAPANI il totale: stella piena, "STELLE **2/12**" in cifre tabellari e una riga che spiega come si guadagnano.
 
 ### Opzioni (costruite)
-Nel menu, pillole alte 44px con velo e bordo dei comandi. A partita in corso RIPRENDI (bordo nel colore città), RICOMINCIA ed ESCI DALLA GARA (solo dentro un evento). Sotto gli eventi, solo sui telefoni, GIROSCOPIO: SÌ / NO (o "Permesso negato"): non sta più a schermo.
+Nel menu, pillole alte 44px con velo e bordo dei comandi. A partita in corso RIPRENDI (bordo nel colore città), RICOMINCIA ed ESCI DALLA GARA (solo dentro un evento). Sotto gli eventi QUALITÀ, AUDIO: SÌ / NO, LINGUA: ITALIANO / LANGUAGE: ENGLISH (si salva e la pagina si ricarica), COMANDI (solo con puntatore fine: non sui telefoni) e, solo sui telefoni, GIROSCOPIO: SÌ / NO (o "Permesso negato"): non sta più a schermo.
+
+### Comandi da tastiera (costruiti, ticket 25)
+Finestra modale (`<dialog>`, serve il fuoco mentre aspetta il tasto) con lo stesso velo del menu, che sotto si nasconde. Titolo in corsivo 800, poi una riga per azione (GAS, FRENO, SINISTRA, DESTRA, FRENO A MANO, BOOST, RADDRIZZA, AUDIO) con due pillole-tasto (96–150px, cifre tabellari; "nessuno" in tondo attenuato se vuoto). Si tocca una pillola: diventa "Premi un tasto" col bordo nel colore città e una riga viva spiega "Esc annulla"; il tasto premuto va solo lì (non guida, non apre il menu) e, se era di un'altra azione, lì si libera. Sotto, la mappa fissa del gamepad in testo e le pillole FATTO (bordo città) e RIPRISTINA. L'aiuto in alto a sinistra nell'HUD si riscrive dai tasti assegnati.
 
 ### Boost e freno a mano (costruiti)
 - **Boost:** pulsante tondo in basso a destra (sopra il GAS sui telefoni, da solo su desktop) con la carica come anello di 6px attorno, colore città su traccia, che parte dall'alto. A carica piena il pulsante si riempie del colore città, prende il bordo bianco e dice BOOST MAX: partito da lì spinge più forte (16 invece di 10 m/s², fino al 130% della velocità massima invece del 118%). In uso: contorno bianco staccato di 10px.

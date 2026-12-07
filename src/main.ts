@@ -3,8 +3,8 @@ import initJolt from 'jolt-physics/wasm-compat';
 import { createJoltWorld } from './physics/jolt-world.js';
 import { buildCity, cullCity, type CityData } from './city';
 import { createCar } from './car';
-import { clearTouch, readInput, setGyro } from './input';
-import { t } from './i18n';
+import { ACTIONS, clearTouch, isKey, keyLabel, keysOf, readInput, resetKeys, setGyro, setKey, type Action } from './input';
+import { LANG_KEY, otherLang, t } from './i18n';
 import { createMinimap } from './minimap';
 import { createBackdrop } from './backdrop';
 import { loadTerrain } from './terrain';
@@ -289,13 +289,20 @@ carsEl.addEventListener('click', (e) => {
   const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-car]');
   if (b && b.dataset.car !== carId) selectCar(b.dataset.car as CarId);
 });
+// Stelle (ticket 25): 0–3 per evento dai record salvati (1°/2°/3° posto, oro/argento/bronzo), totale sotto TRAPANI.
+const star = (on: boolean) => `<svg${on ? ' class="on"' : ''} viewBox="0 0 24 24" aria-hidden="true"><use href="#star" /></svg>`;
+const progressEl = document.getElementById('progress')!;
 function renderEvents() {
+  let total = 0;
   list.innerHTML = EVENTS.map((e, i) => {
-    const s = e.ev.summary();
+    const s = e.ev.summary(), n = s?.stars ?? 0;
+    total += n;
     const badge = s ? `<em class="badge${s.won ? ' won' : ''}">${s.badge}</em>` : '';
-    return `<button type="button" class="ev" data-ev="${i}"><span>${e.title}</span><b>${e.where}</b><small>${(e.route.length / 1000).toLocaleString(document.documentElement.lang, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} km · ${e.info}</small>${badge}</button>`;
+    const stars = `<span class="stars" role="img" aria-label="${n} ${t.starsAria}">${[0, 1, 2].map((k) => star(k < n)).join('')}</span>`;
+    return `<button type="button" class="ev" data-ev="${i}"><span>${e.title}</span><b>${e.where}</b><small>${(e.route.length / 1000).toLocaleString(document.documentElement.lang, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} km · ${e.info}</small>${stars}${badge}</button>`;
   }).join('')
     + `<button type="button" class="ev" data-ev="-1"><span>${t.freeRide}</span><b>Trapani</b><small>${t.freeHint}</small></button>`;
+  progressEl.innerHTML = `${star(true)}${t.stars} <b>${total}/${EVENTS.length * 3}</b><small>${t.starsHint}</small>`;
 }
 renderEvents();
 // Opzioni a partita in corso: RIPRENDI; in un evento anche RICOMINCIA (di nuovo alla partenza) ed ESCI (evento chiuso,
@@ -305,7 +312,7 @@ function openMenu(on: boolean) {
   paused = on; menu.hidden = !on;
   if (on) { clearTouch(); renderEvents(); }
   menu.classList.toggle('ingame', started); menu.classList.toggle('racing', started && current >= 0);
-  if (on) menu.querySelector<HTMLButtonElement>(started ? '#opt-resume' : '#events button')!.focus();
+  if (on) { menu.scrollTop = 0; menu.querySelector<HTMLButtonElement>(started ? '#opt-resume' : '#events button')!.focus({ preventScroll: true }); } // sui telefoni resta in vista il titolo
 }
 function play(i: number) {
   current = i; started = true;
@@ -352,8 +359,67 @@ gyroBtn.addEventListener('click', async () => {
   if (ok) gyroOn = !gyroOn;
   showGyro(ok ? undefined : t.gyroNo);
 });
+// Audio sì/no: dal menu o dal suo tasto (rimappabile).
+const audioBtn = document.getElementById('opt-audio') as HTMLButtonElement;
+const showAudio = () => (audioBtn.textContent = `${t.audio}: ${audio.muted() ? t.off : t.on}`);
+const toggleAudio = () => { audio.setMuted(!audio.muted()); showAudio(); haptic('ui'); };
+showAudio();
+audioBtn.addEventListener('click', toggleAudio);
+// Lingua: si salva e si ricarica la pagina (si riparte dal menu).
+// ponytail: ricarica invece di ridisegnare ogni testo; se un giorno si cambia lingua in gara, rendere `t` reattivo.
+const langBtn = document.getElementById('opt-lang') as HTMLButtonElement;
+langBtn.textContent = `${t.language}: ${t.langName}`;
+langBtn.addEventListener('click', () => { storage.set(LANG_KEY, otherLang); location.reload(); });
+// Aiuto in alto a sinistra: dai tasti assegnati ("WASD / frecce · Spazio freno a mano · …").
+const helpEl = document.getElementById('help')!;
+const kl = (code: string) => keyLabel(code, t.space);
+const keysText = (a: Action) => [...new Set(keysOf(a).filter(Boolean).map(kl))].join('/') || '–';
+function showHelp() {
+  const drive: Action[] = ['gas', 'left', 'brake', 'right'];
+  const first = drive.map((a) => kl(keysOf(a)[0]) || '–'), second = drive.map((a) => keysOf(a)[1]);
+  const alt = second.every((c) => c.startsWith('Arrow')) ? t.arrows : second.map((c) => kl(c) || '–').join(' ');
+  helpEl.textContent = `${first.every((l) => l.length === 1) ? first.join('') : first.join(' ')} / ${alt} · ${keysText('handbrake')} ${t.hHandbrake} · `
+    + `${keysText('reset')} ${t.hReset} · ${keysText('boost')} ${t.hBoost} · ${keysText('audio')} ${t.hAudio}`;
+}
+showHelp();
+// Comandi da tastiera: due tasti per azione; si tocca uno slot e si preme il tasto (Esc annulla).
+const keysDlg = document.getElementById('keys') as HTMLDialogElement, keysList = document.getElementById('keys-list')!, keysHint = document.getElementById('keys-hint')!;
+const ACT_LABEL: Record<Action, string> = { gas: t.gas, brake: t.brake, left: t.left, right: t.right, handbrake: t.handbrake, boost: 'BOOST', reset: t.actReset, audio: t.audio };
+let capturing: HTMLButtonElement | null = null, swallowCancel = false;
+function renderKeys() {
+  keysList.innerHTML = ACTIONS.map((a) => `<span>${ACT_LABEL[a]}</span>` + ([0, 1] as const).map((slot) => {
+    const label = kl(keysOf(a)[slot]);
+    return `<button type="button" class="opt key${label ? '' : ' empty'}" data-act="${a}" data-slot="${slot}" aria-label="${ACT_LABEL[a]}, ${t.keySlot} ${slot + 1}: ${label || t.noKey}">${label || t.noKey}</button>`;
+  }).join('')).join('');
+}
+document.getElementById('opt-keys')!.addEventListener('click', () => { renderKeys(); keysDlg.showModal(); });
+document.getElementById('keys-done')!.addEventListener('click', () => keysDlg.close());
+document.getElementById('keys-reset')!.addEventListener('click', () => { resetKeys(); renderKeys(); showHelp(); });
+keysList.addEventListener('click', (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-act]');
+  if (!b || capturing) return;
+  capturing = b;
+  b.setAttribute('aria-busy', 'true'); b.textContent = t.pressKey;
+  keysHint.textContent = t.pressKeyHint;
+});
+// In cattura il tasto va solo qui (fase di cattura su window): non guida, non apre il menu, non spegne l'audio.
+addEventListener('keydown', (e) => {
+  if (!capturing) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  const { act, slot } = capturing.dataset;
+  if (e.code === 'Escape') { swallowCancel = true; setTimeout(() => (swallowCancel = false)); } // annulla la cattura, non chiude la finestra
+  else setKey(act as Action, Number(slot) as 0 | 1, e.code);
+  capturing = null; keysHint.textContent = '';
+  renderKeys(); showHelp();
+  keysList.querySelector<HTMLButtonElement>(`[data-act="${act}"][data-slot="${slot}"]`)!.focus();
+}, { capture: true });
+keysDlg.addEventListener('cancel', (e) => { if (swallowCancel) e.preventDefault(); });
+keysDlg.addEventListener('close', () => { capturing = null; keysHint.textContent = ''; });
 document.getElementById('menu-btn')!.addEventListener('click', () => openMenu(true));
-addEventListener('keydown', (e) => { if (e.code === 'Escape') openMenu(!paused); });
+addEventListener('keydown', (e) => {
+  if (e.code === 'Escape' && !keysDlg.open) openMenu(!paused);
+  else if (isKey('audio', e.code) && !e.repeat) toggleAudio();
+});
 onAppPause(() => { clearTouch(); if (started && !paused) openMenu(true); });
 openMenu(true);
 

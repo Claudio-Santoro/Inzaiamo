@@ -179,7 +179,7 @@ export function createRace(Jolt: any, world: any, scene: THREE.Scene, route: Rou
     busy: () => state !== 'free',
     /** Miglior piazzamento salvato per le schede del menu. */
     summary: (): EventSummary | null => best
-      ? { badge: `${best.pos <= 3 ? '★ ' : ''}${t.places[best.pos - 1]}${best.takedowns ? ` · ${best.takedowns} TD` : ''}`, won: best.pos <= 3 }
+      ? { badge: `${t.places[best.pos - 1]}${best.takedowns ? ` · ${best.takedowns} TD` : ''}`, won: best.pos <= 3, stars: Math.max(0, 4 - best.pos) }
       : null,
     /** Dal menu: la gara in corso finisce senza risultato, i rivali tornano al parcheggio. */
     stop() { if (state === 'run') { im.visible = false; rivals.forEach(park); } state = 'free'; result = null; lost = false; },
