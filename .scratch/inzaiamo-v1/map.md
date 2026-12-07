@@ -65,11 +65,13 @@ La spec della **v1 giocabile** di Inzaiamo (takedown stile Burnout in città ita
     - 21, segnaletica;
     - 22, draw call.
 
-- IA avversaria e traffico civile (dipende dal loop di gioco e dal motore fisico).
-- Audio: motori, sgommate, crash (bundle GDC di Sonniss), Web Audio e mix su mobile.
+- IA avversaria e traffico civile: aperto nel [ticket 28](issues/28-ia-avversaria-traffico.md).
+- Audio: motori, sgommate, crash (bundle GDC di Sonniss), Web Audio e mix su mobile: aperto nel [ticket 29](issues/29-audio.md).
 - Garage e modelli delle auto: stile, provenienza, licenze, personalizzazione.
 - Ordine e taglio delle altre città (Palermo con la v1.1, poi Catania, Napoli, Roma) e quali circuiti per ognuna.
-- Terreno con dislivello: heightfield dal DEM, strade sul profilo, guida rimisurata in salita e discesa (salita di Erice).
+- Feeling di guida (comandi più immediati, camera più vicina, effetti di qualità): aperto nel [ticket 31](issues/31-feeling-di-guida.md).
+- Salto di qualità grafico di case, strade, vegetazione e luce, con riferimenti reali: aperto nel [ticket 32](issues/32-grafica-citta.md).
+- Terreno con dislivello: heightfield e strade sul profilo già fatti (`salita.bin`); guida rimisurata in salita e discesa aperta nel [ticket 30](issues/30-salita-guida-rimisurata.md).
 - Menu, onboarding, salvataggi e progressione lato UI: menu nel [ticket 25](issues/25-menu.md) con auto, stelle per evento, lingua, audio e tastiera rimappabile; restano gamepad rimappabile, garage completo (ticket 23) e onboarding.
 
 ## Out of scope
