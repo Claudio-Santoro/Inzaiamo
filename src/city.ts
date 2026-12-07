@@ -12,7 +12,7 @@ import { detailMaterial } from './ground';
 import { addLandmarks, isReplacedByLandmark } from './landmarks';
 import { buildVegetation, type Vegetation, type Species } from './vegetation';
 import { buildUrbanProps, extraParkedSpots } from './urbanProps';
-import { cullCells, type CullCell } from './graphics';
+import { cullCells, mergeContiguousCells, type CullCell } from './graphics';
 import { buildGuardrails, buildSignGeometries, createStreetHardwareMaterial, mapToSteelUV, placeItalianSigns, type SignKind } from './signage';
 import { hazeColor } from './sky';
 import { positionWorld, cameraPosition, distance, smoothstep, mix, color, float, time, mx_noise_vec3, mx_noise_float, vec2, vec3, normalize, transformNormalToView } from 'three/tsl';
@@ -148,7 +148,7 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
     g.computeVertexNormals();
     const m = hazeMaterial();
     m.side = THREE.DoubleSide; // pareti dei cordoli, testate e guardrail
-    scene.add(split(g, m, 1500, false, 380));
+    scene.add(split(g, m, 1500, false, 380, 'strade-salita'));
   }
   // A pezzi da 60k triangoli: una mesh unica da centinaia di migliaia Jolt non riesce a costruirla (e il kit la scarta).
   if (hillSolid.length) {
@@ -167,7 +167,7 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
   const extra = extraParkedSpots(data, roads3, cityParked);
   const extraCols = extra.cols.filter((_, i) => parkFree(extra.spots[i]));
   const parked = [...cityParked, ...extra.spots.filter(parkFree)];
-  scene.add(split(details.geometry, detailMaterial(null, true), 600, false, 450));
+  scene.add(split(details.geometry, detailMaterial(null, true), 600, false, 450, 'dettagli-piano'));
   world.createStaticMeshQueued({ key: 'marciapiedi', positions: details.solid, indices: Uint32Array.from({ length: details.solid.length / 3 }, (_, i) => i), x: 0, y: 0, z: 0 });
 
   // Arredo: lampioni (distruttibili nel passo fisso, ticket 26) + segnaletica stradale italiana in atlante (ticket 21)
@@ -190,6 +190,7 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
     for (const k of usedKinds) maxVerts += signGeos.get(k)!.getAttribute('position').count;
     const hwMat = createStreetHardwareMaterial();
     const bm = new THREE.BatchedMesh(lamps.length + signs.length, maxVerts, 0, hwMat);
+    bm.name = 'lampioni-cartelli';
     bm.castShadow = false; bm.receiveShadow = true; bm.frustumCulled = false; bm.sortObjects = false; bm.perObjectFrustumCulled = false;
     lampGeo.computeBoundingSphere();
     const lampGid = bm.addGeometry(lampGeo);
@@ -230,13 +231,13 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
   // Aloni caldi dei lampioni accesi solo al tramonto/sera (0 draw call di giorno, 1 BatchedMesh di sera).
   const glowGeo = new THREE.SphereGeometry(0.42, 6, 5).translate(1.4, 6.72, 0).toNonIndexed();
   const glowMat = new THREE.MeshBasicMaterial({ color: '#ffcf7d', transparent: true, opacity: 0.72, depthWrite: false, blending: THREE.AdditiveBlending });
-  const lampGlow = instances(glowGeo, glowMat, lamps, undefined, undefined, false, 450);
+  const lampGlow = instances(glowGeo, glowMat, lamps, undefined, undefined, false, 450, 'aloni-lampioni');
   lampGlow.visible = false;
   scene.add(lampGlow);
   const props = breakableProps(lamps, lampRefs);
   const carGeo = bakeCar().translate(0, 0.6, 0); // la stessa auto del traffico, ruote a terra
   const PARKED = ['#d9d6cf', '#8c9196', '#2c3036', '#6d2a2a', '#2f4a63', '#b9b4a6', '#54606b', '#f0eee8'];
-  scene.add(instances(carGeo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.3 }), parked, (i) => (i < cityParked.length ? PARKED[(i * 37) % PARKED.length] : extraCols[i - cityParked.length]), undefined, true));
+  scene.add(instances(carGeo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.3 }), parked, (i) => (i < cityParked.length ? PARKED[(i * 37) % PARKED.length] : extraCols[i - cityParked.length]), undefined, true, NEAR, 'auto-sosta'));
   if (parked.length) world.createStaticCompound(
     parked.map(([x, z, a, y]) => ({ x, y: y + 0.75, z, hx: 0.88, hy: 0.7, hz: 2.05, rotation: yq(a) })),
   );
@@ -287,11 +288,11 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
   const tankGeo = new THREE.CylinderGeometry(0.62, 0.62, 1.3, 10).translate(0, 0.95, 0).toNonIndexed();
   const legs = new THREE.BoxGeometry(1.1, 0.3, 1.1).translate(0, 0.15, 0).toNonIndexed();
   const TANKS = ['#e8e4da', '#cfd6dc', '#d9cdb3', '#9aa4ad'];
-  scene.add(instances(mergeGeometries([tankGeo, legs])!, new THREE.MeshStandardMaterial({ roughness: 0.5 }), tanks, (i) => TANKS[tanks[i][2] % TANKS.length]));
+  scene.add(instances(mergeGeometries([tankGeo, legs])!, new THREE.MeshStandardMaterial({ roughness: 0.5 }), tanks, (i) => TANKS[tanks[i][2] % TANKS.length], undefined, false, NEAR, 'cisterne'));
   scene.add(landmarks());
   parts.forEach((g) => g.dispose());
   roofParts.forEach((g) => g.dispose());
-  scene.add(split(shown, facadeMaterial(), Infinity, true, 600));
+  scene.add(split(shown, facadeMaterial(), Infinity, true, 600, 'edifici'));
   // la sagoma della città resta visibile fino alla foschia; le Mura di Tramontana stanno fuori da strade e marciapiedi
   const lmk = addLandmarks(scene, level, (x, z) => drive.all(x, z).length > 0 || hard.top(x, z) !== null, SEA_Y);
 
@@ -390,7 +391,7 @@ const cullBatches: CullCell[] = [];
 let veg: Vegetation | null = null;
 
 // Geometria non indicizzata → un BatchedMesh a riquadri di `cellSize` metri (triangoli assegnati per baricentro).
-function split(geo: THREE.BufferGeometry, mat: THREE.Material, near: number, shadow: boolean, cellSize = CELL) {
+function split(geo: THREE.BufferGeometry, mat: THREE.Material, near: number, shadow: boolean, cellSize: number, name: string) {
   const P = geo.getAttribute('position').array, names = Object.keys(geo.attributes), byCell = new Map<string, number[]>();
   for (let t = 0; t < P.length / 9; t++) {
     const x = (P[t * 9] + P[t * 9 + 3] + P[t * 9 + 6]) / 3, z = (P[t * 9 + 2] + P[t * 9 + 5] + P[t * 9 + 8]) / 3;
@@ -399,10 +400,14 @@ function split(geo: THREE.BufferGeometry, mat: THREE.Material, near: number, sha
   }
   if (!byCell.size) { geo.dispose(); return new THREE.Group(); }
   const bm = new THREE.BatchedMesh(byCell.size, geo.getAttribute('position').count, 0, mat);
+  bm.name = name;
   bm.castShadow = shadow; bm.receiveShadow = true; bm.frustumCulled = false; bm.sortObjects = false;
   // con ombre (o senza celle di culling) resta il culling per istanza di three, che serve anche alla mappa d'ombra
   bm.perObjectFrustumCulled = shadow || near === Infinity;
-  for (const tris of byCell.values()) {
+  mergeContiguousCells(bm);
+  // per righe (z, poi x): su WebGPU i riquadri visibili contigui nel buffer diventano una chiamata sola
+  const rows = [...byCell].map(([k, tris]) => { const [x, z] = k.split(',').map(Number); return { x, z, tris }; }).sort((a, b) => a.z - b.z || a.x - b.x);
+  for (const { tris } of rows) {
     const g = new THREE.BufferGeometry();
     for (const name of names) {
       const a = geo.getAttribute(name), n = a.itemSize * 3, out = new Float32Array(tris.length * n);
@@ -418,10 +423,11 @@ function split(geo: THREE.BufferGeometry, mat: THREE.Material, near: number, sha
   geo.dispose();
   return bm;
 }
-function instances(geo: THREE.BufferGeometry, mat: THREE.Material, at: number[][], color?: (i: number) => string, out?: { mesh: THREE.BatchedMesh; idx: number }[], shadow = false, near = NEAR) {
+function instances(geo: THREE.BufferGeometry, mat: THREE.Material, at: number[][], color?: (i: number) => string, out?: { mesh: THREE.BatchedMesh; idx: number }[], shadow = false, near = NEAR, name = '') {
   if (!at.length) return new THREE.Group();
   geo.computeBoundingSphere();
   const bm = new THREE.BatchedMesh(at.length, geo.getAttribute('position').count, geo.index ? geo.index.count : 0, mat);
+  bm.name = name;
   bm.castShadow = shadow; bm.receiveShadow = true; bm.frustumCulled = false; bm.sortObjects = false; bm.perObjectFrustumCulled = shadow;
   const pad = (geo.boundingSphere!.center.length() + geo.boundingSphere!.radius) * at.reduce((m, a) => Math.max(m, a[4] ?? 1), 1);
   const gid = bm.addGeometry(geo), m = new THREE.Matrix4(), c = new THREE.Color(), q = new THREE.Quaternion(), sv = new THREE.Vector3(), pv = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);

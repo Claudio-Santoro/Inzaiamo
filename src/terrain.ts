@@ -8,6 +8,7 @@
 // - Collisioni: campi di altezza Jolt statici dove c'è rilievo; sul mare -30 m, così chi esce dalla banchina cade in acqua.
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeContiguousCells } from './graphics';
 import { vertexColor, mix, smoothstep, positionLocal, cameraPosition, distance, color, texture, vec2, float } from 'three/tsl';
 import { groundSurface } from './ground';
 import { hazeColor } from './sky';
@@ -193,9 +194,11 @@ export function makeTerrain(m: Meta, raw: Int16Array, maps?: Maps) {
         const first = cellGeo(list[0][0], list[0][1], 4, true);
         const vPer = first.getAttribute('position').count, iPer = first.getIndex()!.count;
         coarseBatch = new THREE.BatchedMesh(list.length, list.length * vPer, list.length * iPer, material);
+        coarseBatch.name = 'terreno-rado';
         coarseBatch.receiveShadow = true;
         coarseBatch.frustumCulled = false; // culling per cella (perObjectFrustumCulled = true)
         coarseBatch.sortObjects = false;
+        mergeContiguousCells(coarseBatch); // celle già in ordine di righe (cj, poi ci)
         list.forEach(([ci, cj], idx) => {
           const geo = idx === 0 ? first : cellGeo(ci, cj, 4, true);
           const gid = coarseBatch!.addGeometry(geo), iid = coarseBatch!.addInstance(gid);
@@ -228,6 +231,7 @@ export function makeTerrain(m: Meta, raw: Int16Array, maps?: Maps) {
         if (!fineBatch) {
           const vPer = geo.getAttribute('position').count, iPer = geo.getIndex()!.count;
           fineBatch = new THREE.BatchedMesh(FINE_POOL, FINE_POOL * vPer, FINE_POOL * iPer, material);
+          fineBatch.name = 'terreno-fitto';
           fineBatch.receiveShadow = true;
           fineBatch.frustumCulled = false;
           fineBatch.sortObjects = false;

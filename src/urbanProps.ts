@@ -4,10 +4,10 @@
 import { isReplacedByLandmark } from './landmarks';
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { uv, texture, float, step, mix, max, vertexColor, positionWorld, mx_noise_float } from 'three/tsl';
+import { uv, texture, float, step, mix, max, vertexColor, positionWorld, mx_noise_float, attribute, batchColor, vec2 } from 'three/tsl';
 import { nightMix } from './facades';
 import type { CityData } from './city';
-import { cullCells, type CullCell } from './graphics';
+import { cullCells, mergeContiguousCells, type CullCell } from './graphics';
 
 type Pt = [number, number];
 type P3 = [number, number, number];
@@ -107,6 +107,7 @@ function mapBoxCell(g: THREE.BufferGeometry, idx: number, fullFace = false) {
     }
   }
   ni.setAttribute('uv', new THREE.BufferAttribute(out, 2));
+  ni.setAttribute('cellVar', new THREE.BufferAttribute(new Float32Array(n), 1)); // 0: cella fissa (ferro, pietra)
   ni.deleteAttribute('color');
   ni.computeVertexNormals();
   return ni;
@@ -198,7 +199,10 @@ function buildShopAtlas(): THREE.CanvasTexture | null {
 function createShopFrontMaterial() {
   const tex = buildShopAtlas();
   const mat = new THREE.MeshStandardNodeMaterial({ roughness: 0.72, metalness: 0.12 });
-  const u = uv();
+  // Tende e insegne: una geometria per sagoma, la cella dell'atlante arriva per istanza nell'alfa del colore del
+  // BatchedMesh (cella / 16, rgb = 1). Il materiale è opaco: three forza comunque l'alfa a 1.
+  const cell = batchColor.a.mul(16).round();
+  const u = uv().add(vec2(cell.mod(4).mul(0.25), cell.div(4).floor().mul(-0.25)).mul(attribute('cellVar', 'float')));
   const isSign = step(0.5, u.y); // righe 0..1 = insegne retroilluminate
   const isIron = step(0.25, u.x).mul(step(u.x, 0.5)).mul(step(u.y, 0.25));
   if (tex) mat.colorNode = texture(tex, u);
@@ -216,10 +220,16 @@ function createShopFrontMaterial() {
 }
 
 // --- Geometrie del BatchedMesh 1: tende parasole, insegne a bandiera/fascia, balconcini 3D, antenne tetto ---
-function makeAwningGeo(cellIdx: number) {
+/** Parti che prendono la cella dell'istanza (tessuto della tenda, faccia dell'insegna): costruite sulla cella 0. */
+function cellVar(g: THREE.BufferGeometry) {
+  g.setAttribute('cellVar', new THREE.BufferAttribute(new Float32Array(g.getAttribute('position').count).fill(1), 1));
+  return g;
+}
+
+function makeAwningGeo() {
   // Tenda sporgente +Z (1.25 m) larga 3.1 m, montata a y=0 (l'istanza la posa a y = base + 2.55 m)
-  const top = mapBoxCell(new THREE.BoxGeometry(3.1, 0.05, 1.32).rotateX(0.36).translate(0, 0.22, 0.62), cellIdx, true);
-  const valance = mapBoxCell(new THREE.BoxGeometry(3.1, 0.24, 0.04).translate(0, -0.10, 1.24), cellIdx, true);
+  const top = cellVar(mapBoxCell(new THREE.BoxGeometry(3.1, 0.05, 1.32).rotateX(0.36).translate(0, 0.22, 0.62), 0, true));
+  const valance = cellVar(mapBoxCell(new THREE.BoxGeometry(3.1, 0.24, 0.04).translate(0, -0.10, 1.24), 0, true));
   const armL = mapBoxCell(new THREE.BoxGeometry(0.05, 0.05, 1.22).rotateX(0.36).translate(-1.42, 0.16, 0.58), SHOP_CELL.IRON);
   const armR = mapBoxCell(new THREE.BoxGeometry(0.05, 0.05, 1.22).rotateX(0.36).translate(1.42, 0.16, 0.58), SHOP_CELL.IRON);
   const geo = mergeGeometries([top, valance, armL, armR])!;
@@ -228,10 +238,10 @@ function makeAwningGeo(cellIdx: number) {
   return geo;
 }
 
-function makeFasciaSignGeo(cellIdx: number) {
+function makeFasciaSignGeo() {
   // Insegna scatolata a parete (+Z verso strada, larga 2.6 m, alta 0.52 m, sporgente 0.18 m)
   const box = mapBoxCell(new THREE.BoxGeometry(2.65, 0.54, 0.16).translate(0, 0, 0.08), SHOP_CELL.IRON);
-  const { u0, u1, v0, v1 } = shopUV(cellIdx);
+  const { u0, u1, v0, v1 } = shopUV(0);
   const face = new THREE.BufferGeometry();
   const hw = 1.28, hh = 0.24, zf = 0.17;
   face.setAttribute('position', new THREE.Float32BufferAttribute([
@@ -243,17 +253,18 @@ function makeFasciaSignGeo(cellIdx: number) {
     u0, v0, u1, v1, u0, v1,
   ], 2));
   face.computeVertexNormals();
+  cellVar(face);
   const geo = mergeGeometries([box, face])!;
   box.dispose(); face.dispose();
   geo.computeBoundingSphere();
   return geo;
 }
 
-function makeFlagSignGeo(cellIdx: number) {
+function makeFlagSignGeo() {
   // Insegna a bandiera bifacciale sporgente perpendicolare alla facciata (+Z da 0.15 a 0.95 m, visibile lungo il viale!)
   const bracket = mapBoxCell(new THREE.BoxGeometry(0.06, 0.06, 0.92).translate(0, 0.34, 0.46), SHOP_CELL.IRON);
   const body = mapBoxCell(new THREE.BoxGeometry(0.10, 0.66, 0.72).translate(0, 0, 0.56), SHOP_CELL.IRON);
-  const { u0, u1, v0, v1 } = shopUV(cellIdx);
+  const { u0, u1, v0, v1 } = shopUV(0);
   const faces = new THREE.BufferGeometry();
   const x = 0.056, z0 = 0.22, z1 = 0.90, y0 = -0.30, y1 = 0.30;
   faces.setAttribute('position', new THREE.Float32BufferAttribute([
@@ -269,6 +280,7 @@ function makeFlagSignGeo(cellIdx: number) {
     u0, v0, u1, v0, u1, v1, u0, v0, u1, v1, u0, v1,
   ], 2));
   faces.computeVertexNormals();
+  cellVar(faces);
   const geo = mergeGeometries([bracket, body, faces])!;
   bracket.dispose(); body.dispose(); faces.dispose();
   geo.computeBoundingSphere();
@@ -531,9 +543,12 @@ function buildWallsMesh(
   wallMat.colorNode = vertexColor().rgb.mul(float(1).add(stoneNoise));
 
   const bm = new THREE.BatchedMesh(byCell.size, totalVerts, 0, wallMat);
+  bm.name = 'muretti';
   // senza ombre: frustum culling per cella in cullCity, niente culling per istanza a ogni frame
   bm.castShadow = false; bm.receiveShadow = true; bm.frustumCulled = false; bm.sortObjects = false; bm.perObjectFrustumCulled = false;
-  for (const b of byCell.values()) {
+  mergeContiguousCells(bm);
+  const rows = [...byCell].map(([k, b]) => { const [x, z] = k.split(',').map(Number); return { x, z, b }; }).sort((a, b) => a.z - b.z || a.x - b.x);
+  for (const { b } of rows) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(b.pos, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(b.col, 3));
@@ -604,15 +619,17 @@ export function buildUrbanProps(
   const addInstancedBatch = (
     geos: Map<string, THREE.BufferGeometry>,
     mat: THREE.Material,
-    items: { kind: string; x: number; y: number; z: number; yaw: number; sc?: number; col?: string }[],
+    items: { kind: string; x: number; y: number; z: number; yaw: number; sc?: number; col?: string; cell?: number }[],
     nearDist: number,
     castShadow = false,
+    name = '',
   ) => {
     if (!items.length) return;
     const used = new Set(items.map((it) => it.kind));
     let maxVerts = 0;
     for (const k of used) maxVerts += geos.get(k)!.getAttribute('position').count;
     const bm = new THREE.BatchedMesh(items.length, maxVerts, 0, mat);
+    bm.name = name;
     bm.castShadow = castShadow; bm.receiveShadow = true; bm.frustumCulled = false; bm.sortObjects = false;
     bm.perObjectFrustumCulled = castShadow; // senza ombre basta il frustum per cella di cullCity
     let pad = 0;
@@ -620,7 +637,7 @@ export function buildUrbanProps(
     const gids = new Map<string, number>();
     for (const k of used) gids.set(k, bm.addGeometry(geos.get(k)!));
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), pv = new THREE.Vector3(), sv = new THREE.Vector3();
-    const up = new THREE.Vector3(0, 1, 0), col = new THREE.Color();
+    const up = new THREE.Vector3(0, 1, 0), col = new THREE.Color(), cell = new THREE.Vector4(1, 1, 1, 1);
     const byCell = new Map<string, { ids: number[]; sx: number; sy: number; sz: number; xyz: number[] }>();
 
     // Per tipo (sort stabile): su WebGPU solo le istanze consecutive con la stessa geometria finiscono nella stessa draw call.
@@ -628,6 +645,7 @@ export function buildUrbanProps(
       const iid = bm.addInstance(gids.get(it.kind)!);
       bm.setMatrixAt(iid, m4.compose(pv.set(it.x, it.y, it.z), q.setFromAxisAngle(up, it.yaw), sv.setScalar(it.sc ?? 1)));
       if (it.col) bm.setColorAt(iid, col.set(it.col));
+      if (it.cell !== undefined) bm.setColorAt(iid, cell.setW(it.cell / 16));
       const ck = `${Math.floor(it.x / CELL)},${Math.floor(it.z / CELL)}`;
       let b = byCell.get(ck);
       if (!b) { b = { ids: [], sx: 0, sy: 0, sz: 0, xyz: [] }; byCell.set(ck, b); }
@@ -927,31 +945,24 @@ export function buildUrbanProps(
   // COSTRUZIONE DEI 5 BATCHEDMESH CONDIVISI
   // =========================================================================
   // 1) Shop fronts + tende + insegne + balconi + antenne
+  // Una geometria per sagoma (su WebGPU una draw call per geometria visibile): la cella dell'atlante va per istanza.
   const shopGeos = new Map<string, THREE.BufferGeometry>([
-    ['awn_red', makeAwningGeo(SHOP_CELL.AWN_RED)],
-    ['awn_green', makeAwningGeo(SHOP_CELL.AWN_GREEN)],
-    ['awn_navy', makeAwningGeo(SHOP_CELL.AWN_NAVY)],
-    ['awn_ochre', makeAwningGeo(SHOP_CELL.AWN_OCHRE)],
-    ['sign_bar', makeFasciaSignGeo(SHOP_CELL.BAR)],
-    ['sign_pan', makeFasciaSignGeo(SHOP_CELL.PANIFICIO)],
-    ['sign_farm', makeFasciaSignGeo(SHOP_CELL.FARMACIA)],
-    ['sign_tab', makeFasciaSignGeo(SHOP_CELL.TABACCHI)],
-    ['sign_trat', makeFasciaSignGeo(SHOP_CELL.TRATTORIA)],
-    ['sign_gel', makeFasciaSignGeo(SHOP_CELL.GELATERIA)],
-    ['sign_moda', makeFasciaSignGeo(SHOP_CELL.MODA)],
-    ['sign_ott', makeFasciaSignGeo(SHOP_CELL.OTTICA)],
-    ['sign_bar_flag', makeFlagSignGeo(SHOP_CELL.BAR)],
-    ['sign_pan_flag', makeFlagSignGeo(SHOP_CELL.PANIFICIO)],
-    ['sign_farm_flag', makeFlagSignGeo(SHOP_CELL.FARMACIA)],
-    ['sign_tab_flag', makeFlagSignGeo(SHOP_CELL.TABACCHI)],
-    ['sign_trat_flag', makeFlagSignGeo(SHOP_CELL.TRATTORIA)],
-    ['sign_gel_flag', makeFlagSignGeo(SHOP_CELL.GELATERIA)],
-    ['sign_moda_flag', makeFlagSignGeo(SHOP_CELL.MODA)],
-    ['sign_ott_flag', makeFlagSignGeo(SHOP_CELL.OTTICA)],
+    ['awning', makeAwningGeo()],
+    ['sign', makeFasciaSignGeo()],
+    ['sign_flag', makeFlagSignGeo()],
     ['balcony', makeBalconyGeo()],
     ['antenna', makeAntennaGeo()],
   ]);
-  addInstancedBatch(shopGeos, createShopFrontMaterial(), shopItems, 320, false);
+  const SHOP_KIND: Record<string, [string, number]> = {
+    awn_red: ['awning', SHOP_CELL.AWN_RED], awn_green: ['awning', SHOP_CELL.AWN_GREEN], awn_navy: ['awning', SHOP_CELL.AWN_NAVY], awn_ochre: ['awning', SHOP_CELL.AWN_OCHRE],
+    sign_bar: ['sign', SHOP_CELL.BAR], sign_pan: ['sign', SHOP_CELL.PANIFICIO], sign_farm: ['sign', SHOP_CELL.FARMACIA], sign_tab: ['sign', SHOP_CELL.TABACCHI],
+    sign_trat: ['sign', SHOP_CELL.TRATTORIA], sign_gel: ['sign', SHOP_CELL.GELATERIA], sign_moda: ['sign', SHOP_CELL.MODA], sign_ott: ['sign', SHOP_CELL.OTTICA],
+  };
+  const shopShaped = shopItems.map((it) => {
+    const flag = it.kind.endsWith('_flag'), sk = SHOP_KIND[flag ? it.kind.slice(0, -5) : it.kind];
+    return sk ? { ...it, kind: flag ? 'sign_flag' : sk[0], cell: sk[1] } : it;
+  });
+  addInstancedBatch(shopGeos, createShopFrontMaterial(), shopShaped, 320, false, 'fronti-negozi');
   for (const g of shopGeos.values()) g.dispose();
 
   // 2) Micro-arredo urbano (pensiline bus, panchine, fioriere, dehors, vasi Erice, bitte)
@@ -964,7 +975,7 @@ export function buildUrbanProps(
     ['bollard', makeBollardGeo()],
   ]);
   const furnMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.14 });
-  addInstancedBatch(furnGeos, furnMat, furnItems, 290, false);
+  addInstancedBatch(furnGeos, furnMat, furnItems, 290, false, 'arredo');
   for (const g of furnGeos.values()) g.dispose();
 
   // 3) Muretti a secco siciliani / recinzioni
@@ -980,7 +991,7 @@ export function buildUrbanProps(
     ['beacon_red', makeBeaconGeo(true)],
     ['beacon_green', makeBeaconGeo(false)],
   ]);
-  addInstancedBatch(harborGeos, createHarborMaterial(), harborItems, 1100, false);
+  addInstancedBatch(harborGeos, createHarborMaterial(), harborItems, 1100, false, 'porto');
   for (const g of harborGeos.values()) g.dispose();
 
   return { stats, cull: cullBatches };

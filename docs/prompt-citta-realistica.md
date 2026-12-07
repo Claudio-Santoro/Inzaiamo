@@ -94,4 +94,10 @@ Per ogni milestone verifica con scatti **"dopo"** a confronto, misure di triango
   - **Fari architetturali di sera** nel materiale pietra/tufo (`uplight`): luce calda dal basso solo sulle pareti, a coni, che sfuma salendo, moltiplicata per `nightMix` (zero di giorno). Accesi su San Lorenzo, Gesuiti, Torre di Ligny, Castello di Venere, i 4 nuovi edifici e le Mura.
   - Metriche Ultra: WebGL2 `+3` draw call nel centro (`02-centro`: `28 → 31`), `11-senatorio` `28` (WebGPU `124`, `116` prima di M4+M5), altrove invariato; WebGPU centro `71 → 77`, nessun errore di shader. Verifiche: build OK, `npm test` **5/5** (difetti `2307`), determinismo **identico** (`0f7bd86d20c3c653`). Scatti `tmp-vista/citta-realistica/m5/` (nuovi punti `11-senatorio`, `12-purgatorio`, `13-mura-tramontana`, `14-san-lorenzo`, `15-agostino`).
   - Non fatto: Palazzo d'Alì (in OSM è una relazione assente dai nostri dati), dettagli delle saline, sagome più ricche per i modelli del ticket 18.
+- **Ticket 22 bis — draw call WebGPU sotto 100 in città** (2026-12-07, `docs/prompt-ticket-22-drawcall-webgpu.md`, dettagli nel ticket 22):
+  - **riquadri contigui uniti**: `mergeContiguousCells` in `src/graphics.ts` su `edifici`, `terreno-rado`, `strade-salita`, `dettagli-piano` e `muretti`, con riquadri inseriti per righe;
+  - **insegne e tende per sagoma**: 5 geometrie invece di 22, cella dell'atlante per istanza;
+  - WebGPU a Ultra da `76–175` a **`52–85`** draw call su tutti i 15 punti, WebGL2 e triangoli invariati, scatti identici al pixel, nessuna modifica a `PRESETS`;
+  - **regola per le prossime aggiunte**: un nuovo batch a riquadri (una istanza per geometria, matrice identità) passa da `mergeContiguousCells`; le varianti che differiscono solo per la texture diventano una geometria con dato per istanza;
+  - banco: `perf.html` e `citta-vista.html` ora ridisegnano la mappa d'ombra a ogni scatto (prima restava quella del primo).
 - **Prossimo passo**: il prompt città realistica è completo; ripartire dalla mappa wayfinder.

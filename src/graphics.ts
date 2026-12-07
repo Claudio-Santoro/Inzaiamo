@@ -57,6 +57,37 @@ export function cullCells(bm: THREE.BatchedMesh, c: THREE.Vector3, r: number, id
   });
 }
 
+type MergedDraws = {
+  _updateDrawParameters(camera: THREE.Camera, geometry: THREE.BufferGeometry, material: THREE.Material, drawFormat?: string): void;
+  _mergedDrawStarts: Int32Array; _mergedDrawCounts: Int32Array; _mergedDrawInstanceCounts: Int32Array; _mergedDrawCount: number;
+  _multiDrawBytesPerElement: number; _indirectTexture: THREE.DataTexture;
+};
+/** BatchedMesh a riquadri (una istanza per geometria, matrice identità, senza colori per istanza): su WebGPU three disegna
+ *  ogni riquadro visibile con una chiamata, anche quando i riquadri sono contigui nel buffer. Qui le chiamate contigue
+ *  diventano una sola (stessi vertici, stessa istanza identità: stessa immagine). Il culling per riquadro resta quello di
+ *  prima, anche nella mappa d'ombra; su WebGL2 c'è già il multi-draw e non si tocca nulla. Inserire i riquadri per righe
+ *  (z, poi x): quelli visibili sono contigui più spesso.
+ *  ponytail: avvolge _updateDrawParameters e riscrive i campi interni di BatchedMesh di three r187 (_mergedDraw*,
+ *  _indirectTexture); a ogni aggiornamento di three ricontrollare BatchedMesh, Batch.js (OnObjectUpdate) e il ramo
+ *  isBatchedMesh di WebGPUBackend._draw. */
+export function mergeContiguousCells(bm: THREE.BatchedMesh): THREE.BatchedMesh {
+  const b = bm as unknown as MergedDraws, update = b._updateDrawParameters;
+  b._updateDrawParameters = function (camera, geometry, material, drawFormat) {
+    update.call(this, camera, geometry, material, drawFormat);
+    if (drawFormat !== 'merged') return; // WebGL2: multi-draw
+    const starts = b._mergedDrawStarts, counts = b._mergedDrawCounts, inst = b._mergedDrawInstanceCounts;
+    const ids = b._indirectTexture.image.data as Uint32Array, bpe = b._multiDrawBytesPerElement;
+    let n = 0;
+    for (let i = 0; i < b._mergedDrawCount; i++) {
+      if (inst[i] !== 1) return; // non è un batch a riquadri: si lascia com'è
+      if (n > 0 && starts[n - 1] + counts[n - 1] * bpe === starts[i]) { counts[n - 1] += counts[i]; continue; }
+      starts[n] = starts[i]; counts[n] = counts[i]; ids[n] = ids[i]; n++; // firstInstance della chiamata n = n
+    }
+    b._mergedDrawCount = n; // se three non ha ricalcolato (nulla è cambiato) la lista è già unita e qui non cambia
+  };
+  return bm;
+}
+
 export function isWebGPU(renderer: THREE.WebGPURenderer): boolean {
   return Boolean((renderer as unknown as { backend?: { isWebGPUBackend?: boolean } }).backend?.isWebGPUBackend);
 }

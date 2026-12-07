@@ -645,6 +645,7 @@ export function buildVegetation(
   const nearMaxVerts = SPECIES_LIST.reduce((s, k) => s + nearGeos[k].getAttribute('position').count, 0);
   const nearMat = foliageMaterial();
   const nearBatch = new THREE.BatchedMesh(items.length, nearMaxVerts, 0, nearMat);
+  nearBatch.name = 'veg-vicina';
   nearBatch.castShadow = true;
   nearBatch.receiveShadow = true;
   nearBatch.frustumCulled = false; // culling per istanza (perObjectFrustumCulled = true) + celle LOD
@@ -662,6 +663,7 @@ export function buildVegetation(
   const farBatch = farItemsCount ? new THREE.BatchedMesh(farItemsCount, farMaxVerts, 0, farMat) : null;
   let farTreeGid = -1, farBushGid = -1;
   if (farBatch) {
+    farBatch.name = 'veg-impostor';
     farBatch.castShadow = false;
     farBatch.receiveShadow = false;
     farBatch.frustumCulled = false;
