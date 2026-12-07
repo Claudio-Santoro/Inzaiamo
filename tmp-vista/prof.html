@@ -1,0 +1,20 @@
+<!doctype html><script type="module">
+import * as THREE from 'three/webgpu';
+import { buildCity } from '/src/city.ts';
+import { loadTerrain } from '/src/terrain.ts';
+const data = await (await fetch('/data/fardella.json')).json(), terrain = await loadTerrain();
+const stub = { createStaticBox() {}, createStaticMeshQueued() {}, pumpMeshQueue() {}, createStaticCompound() {}, createHeightfieldChunk() {} };
+const city = buildCity(data, new THREE.Scene(), stub, terrain);
+const log = [];
+const r = data.roads.filter((r) => r.name.includes('Provinciale 31'));
+log.push('tipi SP31: ' + data.roads.map((x, i) => [x, i]).filter(([x]) => x.name.includes('Provinciale 31')).map(([x, i]) => city.roadKind[i] + ':' + x.pts.length).join(' '));
+let worst = [];
+for (const rd of r) for (let i = 1; i < rd.pts.length; i++) {
+  const [a, b] = [rd.pts[i - 1], rd.pts[i]], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  for (let s = 0; s < L; s += 2.5) { const x = a[0] + (b[0] - a[0]) * s / L, z = a[1] + (b[1] - a[1]) * s / L, y = city.level(x, z), h = terrain.H(x, z); worst.push([h - y, x, z, y, h, data.roads.indexOf(rd)]); }
+}
+worst.sort((p, q) => q[0] - p[0]);
+log.push('campioni ' + worst.length + ', terreno sopra la strada (>0.2 m): ' + worst.filter((w) => w[0] > 0.2).length);
+log.push(...worst.slice(0, 8).map((w) => w.map((v) => v.toFixed(1)).join(' ')));
+window.__log = log; window.__done = true;
+</script>

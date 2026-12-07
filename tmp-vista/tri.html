@@ -1,0 +1,5 @@
+<!doctype html><script type="module">
+import { bakeCar, buildCarMesh } from '/src/carModel.ts';
+const g = bakeCar(); let n = 0; buildCarMesh('#fff').traverse((o) => { if (o.geometry) n += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; });
+window.__log = ['bake tri ' + g.attributes.position.count / 3, 'scocca tri ' + n]; window.__done = true;
+</script>

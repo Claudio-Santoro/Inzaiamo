@@ -1,0 +1,116 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <style>html, body { margin: 0; overflow: hidden; background: #000; } canvas { display: block; }</style>
+</head>
+<body>
+<script type="module">
+// Banco di misura fase 2 (prompt-ottimizzazione-ultra-m4): città completa con preset Ultra, camera fissa sui punti di
+// citta-shot.mjs. Per punto: draw call, triangoli, ms CPU (JS di update + render) e ms totali fino a GPU finita.
+import * as THREE from 'three/webgpu';
+import { buildCity, cullCity } from '/src/city.ts';
+import { setupSky } from '/src/sky.ts';
+import { createBackdrop } from '/src/backdrop.ts';
+import { loadTerrain } from '/src/terrain.ts';
+import { isWebGPU, PRESETS, applyQuality } from '/src/graphics.ts';
+
+const qs = new URLSearchParams(location.search);
+const r = new THREE.WebGPURenderer({ antialias: true, forceWebGL: qs.get('gl') === '1' });
+await r.init();
+r.shadowMap.enabled = true;
+document.body.append(r.domElement);
+
+const [terrain, data, salita] = await Promise.all([
+  loadTerrain(),
+  fetch('/data/fardella.json').then((x) => x.json()),
+  fetch('/data/salita.bin').then(async (x) => (x.ok ? new Uint8Array(await x.arrayBuffer()) : undefined)),
+]);
+const scene = new THREE.Scene();
+const sky = setupSky(r, scene);
+const bd = createBackdrop(scene, terrain.backdrop(), data);
+const dummyWorld = { createStaticBox() {}, createStaticMeshQueued() {}, pumpMeshQueue() {}, createStaticCompound() {}, createHeightfieldChunk() {} };
+// Verifica di mergeContiguousCells (ticket 22 bis): per ogni passaggio le chiamate unite devono coprire esattamente gli
+// stessi intervalli del buffer delle chiamate originali, con l'istanza della prima chiamata di ogni tratto.
+const upd0bm = THREE.BatchedMesh.prototype._updateDrawParameters;
+THREE.BatchedMesh.prototype._updateDrawParameters = function (...a) {
+  const runs = this._visibilityChanged || this.perObjectFrustumCulled || this.sortObjects;
+  upd0bm.apply(this, a);
+  const n = this._mergedDrawCount;
+  this.__pre = runs ? { s: this._mergedDrawStarts.slice(0, n), c: this._mergedDrawCounts.slice(0, n), i: this._mergedDrawInstanceCounts.slice(0, n), ids: this._indirectTexture.image.data.slice(0, n) } : null;
+};
+window.__merge = { checks: 0, err: 0, saved: 0 };
+const sp = buildCity(data, scene, dummyWorld, terrain, salita);
+scene.traverse((o) => {
+  if (!o.isBatchedMesh || !Object.hasOwn(o, '_updateDrawParameters')) return;
+  const f = o._updateDrawParameters;
+  o._updateDrawParameters = function (...a) {
+    f.apply(this, a);
+    const pre = this.__pre;
+    if (!pre || a[3] !== 'merged') return;
+    const bpe = this._multiDrawBytesPerElement, want = [];
+    for (let k = 0; k < pre.s.length; k++) {
+      const end = pre.s[k] + pre.c[k] * bpe, last = want[want.length - 1];
+      if (pre.i[k] === 1 && last && last.e === pre.s[k]) last.e = end; else want.push({ s: pre.s[k], e: end, id: pre.ids[k] });
+    }
+    const n = this._mergedDrawCount, ids = this._indirectTexture.image.data;
+    let ok = n === want.length;
+    for (let k = 0; ok && k < n; k++) ok = want[k].s === this._mergedDrawStarts[k] && want[k].e === this._mergedDrawStarts[k] + this._mergedDrawCounts[k] * bpe && want[k].id === ids[k];
+    window.__merge.checks++; window.__merge.saved += pre.s.length - n; if (!ok) window.__merge.err++;
+  };
+});
+const cam = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.3, 2500);
+const q = applyQuality({ ...PRESETS[qs.get('q') ?? 'ultra'], maxPixelRatio: Number(qs.get('dpr') ?? 1) }, { renderer: r, sky, scene, camera: cam });
+await new Promise((k) => setTimeout(k, 1500)); // GLB dei landmark
+
+const gpuDone = async () => {
+  if (isWebGPU(r)) return; // SwiftShader WebGPU perde il device con onSubmittedWorkDone: qui solo CPU e draw call
+  const gl = r.backend.gl, fb = gl.getParameter(gl.FRAMEBUFFER_BINDING), px = new Uint8Array(4);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+};
+let curMood = 'day';
+window.__meta = { backend: isWebGPU(r) ? 'webgpu' : 'webgl2', quality: q.level, w: r.domElement.width, h: r.domElement.height };
+window.__shot = async (x, z, h, d, y, la, mood = 'day', frames = 4) => {
+  frames = Number(qs.get('frames') ?? frames);
+  if (mood !== curMood) { sky.setMood(mood); sp.setLampGlow(sky.night()); curMood = mood; }
+  const gy = sp.level(x, z);
+  cam.position.set(x - Math.cos(h) * d, gy + y, z + Math.sin(h) * d);
+  cam.lookAt(x + Math.cos(h) * 35, gy + la, z - Math.sin(h) * 35);
+  const upd = () => { sky.follow(cam.position); cullCity(cam.position, q.cullScale, cam); bd.update(cam.position); terrain.update(cam.position); sp.updateLandmarks(1 / 60); };
+  upd();
+  await r.compileAsync(scene, cam);
+  // Come setAnimationLoop nel gioco: senza un nuovo frameId ShadowNode non ridisegna la mappa d'ombra (resterebbe quella
+  // del primo render, e le sue draw call non si conterebbero).
+  const frame = () => r._nodes.nodeFrame.update();
+  for (let i = 0; i < 2; i++) { frame(); upd(); r.render(scene, cam); await gpuDone(); }
+  let cpu = 0, tot = 0, calls = 0, tri = 0;
+  r.info.autoReset = false;
+  for (let i = 0; i < frames; i++) {
+    by.clear();
+    r.info.reset();
+    frame();
+    const t0 = performance.now();
+    upd();
+    r.render(scene, cam);
+    const t1 = performance.now();
+    await gpuDone();
+    cpu += t1 - t0; tot += performance.now() - t0;
+    calls = r.info.render.drawCalls; tri = r.info.render.triangles;
+  }
+  let col = 0, sh = 0;
+  for (const [k, n] of by) if (k.endsWith('[ombra]')) sh += n; else col += n;
+  const merge = { ...window.__merge }; window.__merge = { checks: 0, err: 0, saved: 0 };
+  return { merge, calls, col, sh, tri, cpu: +(cpu / frames).toFixed(2), tot: +(tot / frames).toFixed(1), gy: +gy.toFixed(1) };
+};
+// Ripartizione delle draw call per oggetto (geometria + materiale) nell'ultimo frame misurato.
+// Chiave: nome dell'oggetto (BatchedMesh con name) o tipo:materiale, + [ombra] se la draw call è del passaggio d'ombra.
+const by = new Map(); const upd0 = r.info.update.bind(r.info), draw0 = r.backend.draw.bind(r.backend);
+let drawCam = null;
+r.backend.draw = (ro, info) => { drawCam = ro.camera; return draw0(ro, info); };
+r.info.update = (o, c, n) => { const k = `${o.name || `${o.type}:${o.material?.type}`}${drawCam === cam ? '' : drawCam === sky.sun.shadow.camera ? ' [ombra]' : ' [post]'}`; by.set(k, (by.get(k) ?? 0) + 1); return upd0(o, c, n); };
+window.__breakdown = () => [...by].sort((a, b) => b[1] - a[1]);
+window.__scene = scene;
+window.__ready = true;
+</script>
+</body>
+</html>

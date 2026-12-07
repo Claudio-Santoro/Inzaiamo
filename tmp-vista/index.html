@@ -1,0 +1,31 @@
+<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0}canvas{display:block}</style></head><body><script type="module">
+import * as THREE from 'three/webgpu';
+import { buildCity, cullCity } from '/src/city.ts';
+import { setupSky } from '/src/sky.ts';
+import { createBackdrop } from '/src/backdrop.ts';
+import { loadTerrain } from '/src/terrain.ts';
+import { buildRoute, ANELLO_FARDELLA } from '/src/route.ts';
+import { createTimeTrial } from '/src/timetrial.ts';
+import { bakeCar } from '/src/carModel.ts';
+const q = new URLSearchParams(location.search);
+const r = new THREE.WebGPURenderer({ antialias: true }); await r.init(); r.setSize(innerWidth, innerHeight); r.shadowMap.enabled = true; r.toneMapping = THREE.NeutralToneMapping; document.body.append(r.domElement);
+const terrain = await loadTerrain();
+const scene = new THREE.Scene(); const sky = setupSky(r, scene); const data = await (await fetch('/data/fardella.json')).json();
+const bd = createBackdrop(scene, terrain.backdrop(), data);
+const sp = buildCity(data, scene, { createStaticBox() {}, createStaticMeshQueued() {}, pumpMeshQueue() {}, createStaticCompound() {}, createHeightfieldChunk() {} }, terrain);
+const tt = createTimeTrial(buildRoute(data, ANELLO_FARDELLA), 'v', scene); tt.frame({ tt: document.createElement('div'), banner: document.createElement('div') }, 0);
+const cam = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.3, 2500);
+const [x, z, h, d, y, la] = (q.get('c') ?? `${sp.x},${sp.z},${sp.heading},8,2.8,1`).split(',').map(Number);
+const gy = sp.level(x, z); cam.position.set(x - Math.cos(h) * d, gy + y, z + Math.sin(h) * d);
+if (q.get('cam')) { const [a, b, c2, tx, ty, tz] = q.get('cam').split(',').map(Number); cam.position.set(a, b, c2); } if (q.get('cam')) { const v = q.get('cam').split(',').map(Number); cam.lookAt(v[3], v[4], v[5]); } else cam.lookAt(x + Math.cos(h) * 30, gy + (la ?? 1), z - Math.sin(h) * 30);
+if (q.get('far')) { cam.far = +q.get('far'); cam.near = 30; cam.updateProjectionMatrix(); scene.fog = null; }
+if (q.has('tr')) { const im = new THREE.InstancedMesh(bakeCar(), new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.35, roughness: 0.4 }), 3); im.castShadow = true; im.frustumCulled = false;
+  ['#d9d6cf', '#2f4a63', '#6d2a2a'].forEach((c, i) => { im.setColorAt(i, new THREE.Color(c)); im.setMatrixAt(i, new THREE.Matrix4().compose(new THREE.Vector3(x + Math.cos(h) * (10 + i * 7), 0.6, z - Math.sin(h) * (10 + i * 7) + (i - 1) * 2.5), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), h + Math.PI / 2 + i), new THREE.Vector3(1, 1, 1))); });
+  scene.add(im); }
+sky.follow(cam.position); if (!q.get('far')) cullCity(cam.position); bd.update(cam.position); terrain.update(cam.position);
+if (q.has('nt')) scene.getObjectByName('terreno').visible = false;
+// Aspetta i landmark GLB asincroni (addLandmarks) prima dello scatto singolo.
+await new Promise((k) => setTimeout(k, 800));
+r.info.autoReset = false; r.info.reset(); r.render(scene, cam);
+window.__g0 = 0; window.__info = { tri: Math.round(r.info.render.triangles / 1000) + 'k', calls: r.info.render.drawCalls }; window.__done = true;
+</script></body></html>

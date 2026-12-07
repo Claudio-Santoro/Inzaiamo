@@ -1,0 +1,80 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <style>html, body { margin: 0; overflow: hidden; background: #000; } canvas { display: block; }</style>
+</head>
+<body>
+<script type="module">
+import * as THREE from 'three/webgpu';
+import { buildCity, cullCity } from '/src/city.ts';
+import { setupSky } from '/src/sky.ts';
+import { createBackdrop } from '/src/backdrop.ts';
+import { loadTerrain } from '/src/terrain.ts';
+import { isWebGPU } from '/src/graphics.ts';
+
+const r = new THREE.WebGPURenderer({ antialias: true });
+await r.init();
+r.setSize(innerWidth, innerHeight);
+r.shadowMap.enabled = true;
+r.toneMapping = THREE.NeutralToneMapping;
+document.body.append(r.domElement);
+
+const [terrain, data, salita] = await Promise.all([
+  loadTerrain(),
+  fetch('/data/fardella.json').then((x) => x.json()),
+  fetch('/data/salita.bin').then(async (x) => (x.ok ? new Uint8Array(await x.arrayBuffer()) : undefined)),
+]);
+
+const scene = new THREE.Scene();
+const sky = setupSky(r, scene);
+const bd = createBackdrop(scene, terrain.backdrop(), data);
+const dummyWorld = {
+  createStaticBox() {},
+  createStaticMeshQueued() {},
+  pumpMeshQueue() {},
+  createStaticCompound() {},
+  createHeightfieldChunk() {},
+};
+const sp = buildCity(data, scene, dummyWorld, terrain, salita);
+const cam = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.3, 2500);
+
+// Aspetta che i GLB dei landmark (San Lorenzo, Gesuiti, Ligny, Erice, Funivia) finiscano di caricarsi.
+await new Promise((k) => setTimeout(k, 900));
+
+let curMood = 'day';
+window.__meta = {
+  backend: isWebGPU(r) ? 'webgpu' : 'webgl2',
+  roads: data.roads.length,
+  buildings: data.buildings.length,
+  trees: (data.trees ?? []).length,
+};
+
+window.__shot = async (x, z, h, d, y, la, mood = 'day') => {
+  if (mood !== curMood) {
+    sky.setMood(mood);
+    sp.setLampGlow(sky.night());
+    curMood = mood;
+  }
+  const gy = sp.level(x, z);
+  cam.position.set(x - Math.cos(h) * d, gy + y, z + Math.sin(h) * d);
+  cam.lookAt(x + Math.cos(h) * 35, gy + la, z - Math.sin(h) * 35);
+  sky.follow(cam.position);
+  cullCity(cam.position, 1.0, cam);
+  bd.update(cam.position);
+  terrain.update(cam.position);
+  await r.compileAsync(scene, cam);
+  r.info.autoReset = false;
+  r.info.reset();
+  r._nodes.nodeFrame.update(); // nuovo frameId come in setAnimationLoop: altrimenti la mappa d'ombra resta quella del primo scatto
+  r._nodes.nodeFrame.time = 0; // tempo fermo: nuvole, mare e vento identici fra due serie di scatti
+  r.render(scene, cam);
+  const stats = { tri: r.info.render.triangles, calls: r.info.render.drawCalls };
+  return { ...stats,
+    gy: +gy.toFixed(1),
+  };
+};
+window.__ready = true;
+</script>
+</body>
+</html>

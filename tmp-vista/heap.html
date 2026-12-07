@@ -1,0 +1,14 @@
+<!doctype html><script type="module">
+import * as THREE from 'three/webgpu';
+import initJolt from 'jolt-physics/wasm-compat';
+import { createJoltWorld } from '/src/physics/jolt-world.js';
+import { buildCity } from '/src/city.ts';
+import { loadTerrain } from '/src/terrain.ts';
+const Jolt = await initJolt(), log = [`heap Jolt ${(Jolt.HEAP8.length / 1048576).toFixed(0)} MB`];
+const free = () => { let lo = 0, hi = Jolt.HEAP8.length, best = 0; const ptrs = []; for (let sz = 1 << 24; sz >= 1 << 16; sz >>= 1) { try { for (;;) { const p = Jolt._webidl_malloc ? Jolt._webidl_malloc(sz) : Jolt._malloc(sz); if (!p) break; ptrs.push(p); best += sz; } } catch { } } for (const p of ptrs) (Jolt._webidl_free ?? Jolt._free)(p); return (best / 1048576).toFixed(0) + ' MB liberi'; };
+log.push('prima: ' + free());
+const world = createJoltWorld(Jolt), data = await (await fetch('/data/fardella.json')).json();
+buildCity(data, new THREE.Scene(), world, await loadTerrain());
+log.push('dopo la città: ' + free());
+window.__log = log; window.__done = true;
+</script>
