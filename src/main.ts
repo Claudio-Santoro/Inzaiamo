@@ -191,33 +191,49 @@ const probe = () => scene.children.forEach((o) => {
 const hudEl = document.querySelector<HTMLElement>('.hud')!, HUD_PARTS = ['#minimap', '#speedo', '#pad-l', '#pad-r', '#boost-btn', '#meta', '#tt', '#osm', '#salute'];
 const probing = MISURA || OFF.length + PLAIN.length > 0;
 if (probing) probe();
-// ?misura: il gioco prova da solo le configurazioni, auto ferma in Via Fardella, senza limite di fps né risoluzione
-// dinamica; 2 s per assestarsi (shader nuovi), 6 s di misura, poi una tabella da fotografare.
-// Misure 1-2 sul telefono: nessuna parte della città pesava da sola, l'HUD sì (35 → 60 fps senza). Corretti minimappa
-// e scritture del DOM a ogni frame; questa terza misura spegne un pezzo di HUD alla volta per vedere cosa resta.
-const BENCH: [string, string[], string[]][] = [
-  ['tutto acceso', [], []], ['senza minimappa', ['#minimap'], []], ['senza tachimetro', ['#speedo'], []],
-  ['senza comandi touch', ['#pad-l', '#pad-r', '#boost-btn'], []], ['senza testi in alto e salute', ['#meta', '#tt', '#osm', '#salute'], []],
-  ['senza HUD', ['hud'], []], ['tutto acceso, di nuovo', [], []],
+// ?misura (ticket 32): il gioco porta da solo l'auto, ferma, nei punti più pesanti della città e prova i preset, senza
+// limite di fps né risoluzione dinamica; 3 s per assestarsi (shader, terreno, celle), 6 s di misura, poi una tabella
+// da fotografare con fps, frame peggiore, triangoli e draw call (budget dei preset nel ticket 32).
+// [etichetta, x, z, direzione come in tmp-vista/citta-shot.mjs, cielo, preset]
+const BENCH: [string, number, number, number, MoodId, QualityLevel][] = [
+  ['Fardella · Medio', 7.5, -25.4, 0.14, 'day', 'medium'],
+  ['Villa Margherita · Medio', -805, 84, -1.35, 'day', 'medium'],
+  ['Erice borgo · Medio', 5185, -1903, 0.42, 'day', 'medium'],
+  ['Balio di sera · Medio', 5720, -1830, 2.23, 'night', 'medium'],
+  ['Villa Margherita · Basso', -805, 84, -1.35, 'day', 'low'],
+  ['Villa Margherita · Alto', -805, 84, -1.35, 'day', 'high'],
+  ['Villa Margherita · Ultra', -805, 84, -1.35, 'day', 'ultra'],
 ];
-const bench = { step: -1, t: 0, frames: 0, worst: 0, rows: [] as string[] };
+const bench = { step: -1, t: 0, frames: 0, worst: 0, tri: 0, calls: 0, rows: [] as string[] };
+function benchSet(mood: MoodId, q: QualityLevel) {
+  sky.setMood(mood); city.setLampGlow(sky.night()); car.updateLights(0, sky.night());
+  quality = applyQuality(resolveQuality(q, renderer), { renderer, sky, scene, camera });
+}
+function benchGo() {
+  const [, x, z, h, mood, q] = BENCH[bench.step];
+  car.place(x, z, Math.atan2(Math.cos(h), -Math.sin(h))); // avanti (cos h, −sin h) come negli scatti
+  benchSet(mood, q);
+  bench.t = 0; bench.frames = 0; bench.worst = 0; bench.tri = 0; bench.calls = 0;
+}
 function benchFrame(dt: number) {
-  if (bench.step < 0) { bench.step = 0; bench.t = 0; [, OFF, PLAIN] = BENCH[0]; probe(); }
+  if (bench.step < 0) { bench.step = 0; benchGo(); }
   if (bench.step >= BENCH.length) return;
   bench.t += dt;
-  if (bench.t > 2) { bench.frames++; bench.worst = Math.max(bench.worst, dt); }
-  if (bench.t < 8) return;
-  const [label] = BENCH[bench.step], avg = bench.frames / (bench.t - 2);
-  bench.rows.push(`${bench.step + 1}. ${label}: <b>${Math.round(avg)} fps</b> (peggiore ${Math.round(bench.worst * 1000)} ms)`);
-  bench.step++; bench.t = 0; bench.frames = 0; bench.worst = 0;
-  if (bench.step < BENCH.length) { [, OFF, PLAIN] = BENCH[bench.step]; probe(); }
-  else { OFF = []; PLAIN = []; probe(); }
-  benchEl.innerHTML = `<b>MISURA GPU</b> · ${innerWidth}×${innerHeight} × ${renderer.getPixelRatio().toFixed(2)} · ${isWebGPU(renderer) ? 'WebGPU' : 'WebGL2'}<br>${bench.rows.join('<br>')}${bench.step < BENCH.length ? `<br>${bench.step + 1}/${BENCH.length}…` : '<br>FINITO: fai uno screenshot'}`;
+  if (bench.t > 3) {
+    bench.frames++; bench.worst = Math.max(bench.worst, dt);
+    bench.tri = Math.max(bench.tri, renderer.info.render.triangles); bench.calls = Math.max(bench.calls, renderer.info.render.drawCalls);
+  }
+  if (bench.t < 9) return;
+  const avg = bench.frames / (bench.t - 3);
+  bench.rows.push(`${bench.step + 1}. ${BENCH[bench.step][0]}: <b>${Math.round(avg)} fps</b> (peggiore ${Math.round(bench.worst * 1000)} ms) · ${Math.round(bench.tri / 1000)}k tri · ${bench.calls} draw`);
+  if (++bench.step < BENCH.length) benchGo();
+  else benchSet(moodId, resolveQuality(qualityChoice, renderer).level); // fine: cielo e preset scelti nel menu
+  benchEl.innerHTML = `<b>MISURA</b> · ${innerWidth}×${innerHeight} × ${renderer.getPixelRatio().toFixed(2)} · ${isWebGPU(renderer) ? 'WebGPU' : 'WebGL2'}<br>${bench.rows.join('<br>')}${bench.step < BENCH.length ? `<br>${bench.step + 1}/${BENCH.length}…` : '<br>FINITO: fai uno screenshot'}`;
 }
 const benchEl = Object.assign(document.createElement('div'), { id: 'bench' });
 if (MISURA) {
   benchEl.style.cssText = 'position:fixed;left:50%;top:50%;translate:-50% -50%;z-index:9;background:rgb(0 0 0/.78);color:#fff;font:600 15px/1.5 sans-serif;padding:14px 18px;border-radius:10px;pointer-events:none;max-width:92vw';
-  benchEl.textContent = 'MISURA GPU…';
+  benchEl.textContent = 'MISURA…';
   document.body.append(benchEl);
 }
 // Prima del primo fotogramma: camera già dietro l'auto e programmi grafici compilati, così la città non compare a pezzi
