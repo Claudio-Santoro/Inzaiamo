@@ -22,30 +22,47 @@ export const sunLight = uniform(new THREE.Color(1, 1, 1));
 
 type Preset = {
   elev: number; azim: number; turb: number; ray: number; mie: number; mieG: number; clouds: number;
-  sunCol: string; sunInt: number; envInt: number; haze: string; fogNear: number; fogFar: number;
+  sunCol: string; sunInt: number; envInt: number; refl: number; haze: string; fogNear: number; fogFar: number;
   wet: number; night: number; hemiSky: string; hemiGnd: string; hemiInt: number;
 };
 
 const PRESETS: Record<MoodId, Preset> = {
   // Tardo pomeriggio di Trapani (ticket 15): sole a 26° verso le Egadi, luce calda e ombre lunghe.
   day: {
-    elev: 26, azim: -66, turb: 4.5, ray: 1.5, mie: 0.006, mieG: 0.85, clouds: 0.25,
-    sunCol: '#ffd9ad', sunInt: 2.7, envInt: 0.42, haze: HAZE, fogNear: 300, fogFar: 1800,
-    wet: 0, night: 0, hemiSky: '#bcd8f0', hemiGnd: '#8a7e68', hemiInt: 0.12,
+    // Ticket 32: più contrasto sole/ombra e orizzonte velato come nelle foto. La luce d'ambiente viene meno dal cielo
+    // (azzurrava pietra e muri in ombra) e più dal rimbalzo caldo di strade e facciate al sole (emisfero: suolo ocra).
+    elev: 26, azim: -66, turb: 7.0, ray: 1.15, mie: 0.009, mieG: 0.86, clouds: 0.25,
+    sunCol: '#ffd6a6', sunInt: 3.15, envInt: 0.16, refl: 0.42, haze: HAZE, fogNear: 300, fogFar: 1800,
+    wet: 0, night: 0, hemiSky: '#cbd9e6', hemiGnd: '#b09a76', hemiInt: 0.62,
   },
   // Tramonto dorato sulle Egadi: sole bassissimo, cielo ambra-viola, prime finestre accese, leggero velo umido costiero.
   sunset: {
     elev: 6.5, azim: -76, turb: 9.0, ray: 2.8, mie: 0.018, mieG: 0.88, clouds: 0.35,
-    sunCol: '#ff964a', sunInt: 2.35, envInt: 0.50, haze: '#cfa08e', fogNear: 260, fogFar: 1700,
+    sunCol: '#ff964a', sunInt: 2.35, envInt: 0.50, refl: 0.50, haze: '#cfa08e', fogNear: 260, fogFar: 1700,
     wet: 0.28, night: 0.48, hemiSky: '#e8a484', hemiGnd: '#5c4b44', hemiInt: 0.24,
   },
   // Vera sera notturna dopo la pioggia: cielo blu notte profondo con luna e stelle (zero toni tramonto), pozzanghere a specchio.
   night: {
     elev: 28, azim: -52, turb: 2.0, ray: 2.0, mie: 0.004, mieG: 0.8, clouds: 0.3,
-    sunCol: '#88aee8', sunInt: 0.95, envInt: 1.05, haze: '#16253d', fogNear: 190, fogFar: 1400,
+    sunCol: '#88aee8', sunInt: 0.95, envInt: 1.05, refl: 1.05, haze: '#16253d', fogNear: 190, fogFar: 1400,
     wet: 1.0, night: 1.0, hemiSky: '#2e4a78', hemiGnd: '#1e1d22', hemiInt: 0.50,
   },
 };
+
+type Shiny = THREE.Material & { envMap: THREE.Texture | null; envMapIntensity: number };
+const shiny = new Set<Shiny>();
+let envTex: THREE.Texture | null = null, reflInt = 0.42;
+/** Ticket 32: di giorno la città prende poca luce dal cielo (`envInt`, azzurrava pietra e muri in ombra), ma carrozzerie e
+ *  vetri lo riflettono come prima: hanno la stessa mappa d'ambiente come `envMap` propria, con intensità `refl`. */
+export function reflectSky(root: THREE.Object3D | THREE.Material) {
+  const add = (m: THREE.Material) => {
+    if (!('envMapIntensity' in m)) return;
+    const s = m as Shiny;
+    shiny.add(s); s.envMap = envTex; s.envMapIntensity = reflInt; s.needsUpdate = true;
+  };
+  if (root instanceof THREE.Material) return add(root);
+  root.traverse((o) => { const m = (o as THREE.Mesh).material; if (m) for (const x of Array.isArray(m) ? m : [m]) add(x); });
+}
 
 /** Cupola notturna TSL pura (blu notte profondo + luna + stelle + nuvole velate, mai tonalità arancio da tramonto). */
 function createNightDome() {
@@ -161,6 +178,8 @@ export function setupSky(renderer: THREE.WebGPURenderer, scene: THREE.Scene) {
     envRT = nextRT;
     scene.environment = nextRT.texture;
     scene.environmentIntensity = p.envInt;
+    envTex = nextRT.texture; reflInt = p.refl;
+    for (const m of shiny) { m.envMap = envTex; m.envMapIntensity = reflInt; m.needsUpdate = true; }
     pmrem.dispose();
     activeSky.position.copy(prevPos);
     if (prevParent) prevParent.add(activeSky); else scene.add(activeSky);

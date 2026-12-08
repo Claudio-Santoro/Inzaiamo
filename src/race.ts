@@ -6,6 +6,7 @@
 import * as THREE from 'three/webgpu';
 import type { Route } from './route';
 import { bakeCar } from './carModel';
+import { reflectSky } from './sky';
 import { t } from './i18n';
 import { buildGate, setHtml, type EventSummary } from './timetrial';
 import { storage } from './platform';
@@ -62,6 +63,7 @@ export function createRace(Jolt: any, world: any, scene: THREE.Scene, route: Rou
   im.castShadow = true; im.frustumCulled = false; im.visible = false;
   LIVERY.forEach((c, i) => im.setColorAt(i, new THREE.Color(c)));
   scene.add(im);
+  reflectSky(im); // vernice lucida come prima del ticket 32
   type Rival = { car: Car; s: number; lat: number; lane: number; base: number; aim: number; prof: number[]; fast: number[]; aggr: boolean; down: number; touch: number; still: number; off: number; attack: number; cool: number; color: string };
   let pose = { x: 0, z: 0, yaw: 0 }; // giocatore, per il «chi c'è addosso» dei rivali
   const rivals: Rival[] = LIVERY.map((color, i) => {

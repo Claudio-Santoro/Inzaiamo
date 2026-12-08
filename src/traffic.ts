@@ -5,6 +5,7 @@
 import * as THREE from 'three/webgpu';
 import type { CityData } from './city';
 import { bakeCar } from './carModel';
+import { reflectSky } from './sky';
 
 type Pt = [number, number];
 const COUNT = 14, SPEED = [11, 15], NEAR = 300, FAR = 480, MIN_W = 9;
@@ -66,6 +67,7 @@ export function createTraffic(Jolt: any, world: any, scene: THREE.Scene, data: C
   for (let i = 0; i < COUNT; i++) im.setColorAt(i, col.set(COLORS[i % COLORS.length]));
   im.name = 'traffico';
   scene.add(im);
+  reflectSky(im); // vernice lucida come prima del ticket 32
   for (let i = 0; i < COUNT; i++) {
     const body = world.createDynamicBox({ x: 0, y: -100, z: 0, hx: 0.9, hy: 0.6, hz: 2.1, mass: 1300, friction: 0.6, activate: true });
     cars.push({ body, id: body.GetID(), from: '', to: '', w: 9, one: false, speed: 12, free: 0, nm: 0, still: 0, mark: [0, 0], cmd: [0, 0], prev: new THREE.Vector3(), dent: 0, color: COLORS[i % COLORS.length] });

@@ -69,6 +69,16 @@ function blob(g: G, r: number, s: [number, number, number], c: [number, number, 
   src.dispose();
 }
 
+/** Chioma a ciuffi (ticket 32): `n` ammassi piccoli (icosaedro suddiviso una volta) sparsi sulla superficie dell'ellissoide di
+ *  semiassi `R` attorno a `ctr`, più fitti in alto. Il profilo diventa frastagliato come una chioma vera invece di pochi poliedri. */
+function crown(g: G, n: number, r: number, R: [number, number, number], ctr: [number, number, number], bot: string, top: string, y0: number, y1: number, seed: number) {
+  for (let k = 0; k < n; k++) {
+    const y = 1 - 1.55 * (k + 0.5) / n, s = Math.sqrt(Math.max(0, 1 - y * y)), a = k * 2.39996 + seed; // spirale aurea, y da 1 a -0.55
+    const rk = r * (0.8 + 0.4 * ((k * 0.618 + seed * 0.1) % 1));
+    blob(g, rk, [1, 0.85, 1], [ctr[0] + Math.cos(a) * s * R[0], ctr[1] + y * R[1], ctr[2] + Math.sin(a) * s * R[2]], ctr, bot, top, y0, y1, seed + k);
+  }
+}
+
 /** Legno (tronchi, rami) o foglie sottili: geometria già in posizione, gradiente verticale, peso del vento costante. */
 function solid(g: G, geo: THREE.BufferGeometry, bot: string, top: string, y0: number, y1: number, leaf = 0) {
   const s = geo.index ? geo.toNonIndexed() : geo;
@@ -155,23 +165,17 @@ function buildFicusGeo() {
   solid(g, cyl(0.6, 1.05, 3.4, 8).translate(0, 1.5, 0), '#5d574c', '#7f786b', -0.3, 3.2);
   for (let k = 0; k < 4; k++) solid(g, cyl(0.2, 0.38, 3.6, 5).translate(0, 1.8, 0).rotateZ(0.75).rotateY(k * 1.57 + 0.4).translate(0, 2.9, 0), '#5d574c', '#7f786b', 2.6, 5.4, 0.1);
   blob(g, 3.6, [1.25, 0.55, 1.25], [0, 6.0, 0], C, '#1d3a1b', '#41702f', 3.6, 8.0, 21);
-  for (let k = 0; k < 7; k++) {
-    const a = k * 0.898, d = 3.6 + (k % 3) * 0.6;
-    blob(g, 2.3, [1.2, 0.6, 1.1], [Math.cos(a) * d, 4.6 + (k % 2) * 0.7, Math.sin(a) * d], C, '#1a3318', '#3a6629', 3.0, 6.6, k + 22, 0);
-  }
+  crown(g, 12, 1.7, [4.3, 1.9, 4.1], [0, 5.6, 0], '#1a3318', '#3f6c2d', 3.4, 7.8, 22);
   return toGeo(g);
 }
 
-/** Albero da viale (latifoglia: platani, melie, lecci): tronco, due branche e chioma tondeggiante in 6 ammassi. */
+/** Albero da viale (latifoglia: platani, melie, lecci): tronco, due branche e chioma tondeggiante: un nucleo e 9 ciuffi. */
 function buildBroadGeo() {
   const g = newG(), C: [number, number, number] = [0, 4.6, 0];
   solid(g, cyl(0.15, 0.25, 3.4).translate(0, 1.5, 0), '#5a4634', '#7c6450', -0.2, 3.2);
   for (const ry of [0.3, 2.4]) solid(g, cyl(0.06, 0.12, 1.8, 4).translate(0, 0.9, 0).rotateZ(0.6).rotateY(ry).translate(0, 2.9, 0), '#5a4634', '#7c6450', 2.8, 4.4, 0.15);
-  blob(g, 1.9, [1.05, 0.85, 1.05], [0, 4.9, 0], C, '#2b4c21', '#5a843c', 3.0, 6.6, 31);
-  for (let k = 0; k < 5; k++) {
-    const a = k * 1.2566, d = 1.45;
-    blob(g, 1.35, [1.1, 0.85, 1.05], [Math.cos(a) * d, 4.2 + (k % 2) * 0.5, Math.sin(a) * d], C, '#28461e', '#517a36', 3.0, 6.2, k + 32, 0);
-  }
+  blob(g, 1.75, [1.05, 0.85, 1.05], [0, 4.9, 0], C, '#2b4c21', '#5a843c', 3.0, 6.6, 31);
+  crown(g, 9, 0.95, [1.9, 1.45, 1.85], [0, 4.85, 0], '#27451d', '#5f8a3e', 3.2, 6.6, 32);
   return toGeo(g);
 }
 

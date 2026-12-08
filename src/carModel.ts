@@ -9,6 +9,7 @@ import fuatUrl from './models/fuat.glb?url';
 import porcedesUrl from './models/porcedes.glb?url';
 import masukiUrl from './models/masuki.glb?url';
 import tankyUrl from './models/tanky.glb?url';
+import { reflectSky } from './sky';
 
 export type CarId = 'fuat' | 'porcedes' | 'masuki' | 'tanky';
 // paint: vernice di serie (anche colore dei detriti); paints: tinte del garage (null = di serie), nomi in i18n `paintNames`.
@@ -477,6 +478,7 @@ function getGlassMaterials() {
     map: shatterTex, transparent: true, alphaTest: 0.08, side: THREE.DoubleSide, roughness: 0.16, metalness: 0.55,
   });
 
+  reflectSky(crack); reflectSky(shatter); // ticket 32: riflettono il cielo come la carrozzeria
   sharedGlassMats = { crack, shatter };
   return sharedGlassMats;
 }

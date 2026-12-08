@@ -15,7 +15,7 @@ import { createAudio } from './audio';
 import { createTraffic } from './traffic';
 import { createCrashFx } from './crashfx';
 import { createRace } from './race';
-import { setupSky, MOODS, type MoodId } from './sky';
+import { setupSky, reflectSky, MOODS, type MoodId } from './sky';
 import { ASSET_TIER, haptic, isNative, onAppPause, registerServiceWorker, storage } from './platform';
 import { applyQuality, createDynamicResolution, isWebGPU, loadQualityChoice, nextQualityChoice, resolveQuality, saveQualityChoice, type QualityChoice, type QualityLevel } from './graphics';
 
@@ -385,6 +385,7 @@ async function showCar(id: CarId, paint: PaintId) {
   }
   garageEl.classList.remove('loading'); gEl('g-load').textContent = '';
   paintCar(car.mesh, paint === 'stock' ? null : PAINT_HEX[paint]);
+  reflectSky(car.mesh);
 }
 const carBtn = document.getElementById('opt-car') as HTMLButtonElement, carDot = document.getElementById('car-dot')!;
 function showCarPill() {

@@ -14,7 +14,7 @@ import { buildVegetation, type Vegetation, type Species } from './vegetation';
 import { buildUrbanProps, extraParkedSpots } from './urbanProps';
 import { cullCells, mergeContiguousCells, type CullCell } from './graphics';
 import { buildGuardrails, buildSignGeometries, createStreetHardwareMaterial, mapToSteelUV, placeItalianSigns, type SignKind } from './signage';
-import { hazeColor } from './sky';
+import { hazeColor, reflectSky } from './sky';
 import { positionWorld, cameraPosition, distance, smoothstep, mix, color, float, time, mx_noise_vec3, mx_noise_float, vec2, vec3, normalize, transformNormalToView } from 'three/tsl';
 
 type Pt = [number, number];
@@ -41,9 +41,10 @@ export const SEA_Y = -0.8; // pelo dell'acqua: sotto la banchina (0) e sopra il 
 // - Casa Santa (1200..4200): intonaci mediterranei caldi (crema, pesca, sabbia);
 // - Erice (x > 4200): pietra calcarea grigio-beige del borgo medievale.
 const FACADES_OLD = ['#d8b982', '#cca66d', '#dec596', '#c89e68', '#d7b488', '#bfa074', '#d4ae84'];
-const FACADES_NEW = ['#eadfc8', '#e3d0ae', '#f0e6d2', '#e6cfa6', '#e8c9b4', '#ddd3bf', '#efdcb4', '#d8c7aa', '#f2ece0'];
+// Ticket 32: in Via Fardella e Casa Santa anche salmone, giallo paglia, cotto e grigio cemento (foto di riferimento).
+const FACADES_NEW = ['#eadfc8', '#e3d0ae', '#e6dccb', '#e6cfa6', '#e8c9b4', '#ddd3bf', '#efdcb4', '#d8c7aa', '#e3b49a', '#e6d099', '#cfc9bd', '#d9a882'];
 const FACADES_CASA = ['#eddcc0', '#e7c8a6', '#e4d2b4', '#eed8be', '#dfc29e', '#ece2ce', '#e2bba0'];
-const FACADES_ERICE = ['#a8997d', '#9c8e74', '#b3a487', '#928670', '#ad9f84', '#a19378'];
+const FACADES_ERICE = ['#b8a382', '#ad9675', '#c2ad8a', '#a48d6c', '#b9a180', '#aa9474']; // calcare caldo (ticket 32)
 const CASA_X = 1200, ERICE_X = 4200;
 
 /** pre: public/data/salita.bin (salita.ts); senza, linee della rete e terreno si calcolano da capo, con lo stesso risultato. */
@@ -240,7 +241,9 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
   const props = breakableProps(lamps, lampRefs);
   const carGeo = bakeCar().translate(0, 0.6, 0); // la stessa auto del traffico, ruote a terra
   const PARKED = ['#d9d6cf', '#8c9196', '#2c3036', '#6d2a2a', '#2f4a63', '#b9b4a6', '#54606b', '#f0eee8'];
-  scene.add(instances(carGeo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.3 }), parked, (i) => (i < cityParked.length ? PARKED[(i * 37) % PARKED.length] : extraCols[i - cityParked.length]), undefined, true, NEAR, 'auto-sosta'));
+  const parkedMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.3 });
+  reflectSky(parkedMat);
+  scene.add(instances(carGeo, parkedMat, parked, (i) => (i < cityParked.length ? PARKED[(i * 37) % PARKED.length] : extraCols[i - cityParked.length]), undefined, true, NEAR, 'auto-sosta'));
   if (parked.length) world.createStaticCompound(
     parked.map(([x, z, a, y]) => ({ x, y: y + 0.75, z, hx: 0.88, hy: 0.7, hz: 2.05, rotation: yq(a) })),
   );

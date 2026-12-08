@@ -96,6 +96,23 @@ export function facadeMaterial() {
   const grain = mx_noise_float(positionWorld.mul(1.85)).mul(0.45).add(blotch.mul(0.35)).add(streak.mul(0.20));
   const floorVar = float(1).add(rnd(vec2(level, id.mul(3))).sub(0.5).mul(0.055));
   let wallCol: N = base.mul(floorVar).mul(float(1).add(grain.mul(0.11).mul(distFade)));
+  // Ticket 32 (foto di Via Fardella, Casa Santa, Mura di Tramontana): l'intonaco vero è a chiazze, si scrosta mostrando
+  // l'arriccio grigio, ha l'umidità di risalita alla base (bordo frastagliato) e colature scure sotto i davanzali.
+  // Tutto da rumore nel mondo, solo vicino (distFade): lontano resta il colore pieno, che legge meglio.
+  const isPlaster = float(1).sub(isBorgo);
+  const mottle = mx_noise_float(positionWorld.mul(vec3(0.33, 0.22, 0.33)).add(id));
+  wallCol = wallCol.mul(float(1).add(mottle.mul(0.10).mul(distFade))).add(vec3(0.012, 0.006, -0.01).mul(mottle).mul(distFade));
+  const flakeN = mx_noise_float(positionWorld.mul(0.9).add(vec3(id, 3.1, id))).add(mottle.mul(0.6));
+  // Scrostature: rare sulle palazzine nuove, frequenti nel centro storico e nei primi 4 m (salsedine, umidità).
+  const flakeAmt = mix(float(0.62), float(0.42), isCentro).sub(float(1).sub(smoothstep(1, 4, h)).mul(0.14));
+  const flake = smoothstep(flakeAmt, flakeAmt.add(0.025), flakeN).mul(isPlaster).mul(distFade);
+  const flakeRim = smoothstep(flakeAmt.sub(0.03), flakeAmt, flakeN).sub(flake).max(0).mul(isPlaster).mul(distFade);
+  wallCol = mix(wallCol, mix(wallCol, color('#bdb6a8'), 0.6).mul(float(0.94).add(grain.mul(0.1))), flake.mul(0.8));
+  wallCol = wallCol.mul(float(1).sub(flakeRim.mul(0.07)));
+  const dampTop = float(0.55).add(mx_noise_float(vec3(u.mul(0.7), id, float(1.7))).mul(0.9)).add(mx_noise_float(vec3(u.mul(3.1), id, float(5.3))).mul(0.18));
+  const damp = float(1).sub(smoothstep(dampTop.sub(0.12), dampTop, h));
+  wallCol = mix(wallCol, wallCol.mul(vec3(0.74, 0.73, 0.70)), damp.mul(isPlaster).mul(0.85));
+
   // Attico leggermente differenziato sulle palazzine moderne di Via Fardella
   wallCol = mix(wallCol, wallCol.mul(0.94).add(vec3(0.025, 0.022, 0.018)), isAttic.mul(isFardella).mul(0.65));
 
@@ -275,6 +292,18 @@ export function facadeMaterial() {
   const winFrame = winMask.mul(inside(p, wx0.sub(0.11), wx1.add(0.11), wy0.sub(0.09), wy1.add(0.15))).mul(float(1).sub(win));
   const sill = upper.mul(float(1).sub(balc)).mul(inside(p, wx0.sub(0.15), wx1.add(0.15), wy0.sub(0.15), wy0));
 
+  // Colature sotto i davanzali (ticket 32): striscia scura che sfuma verso il basso, a righe verticali irregolari.
+  const dripLen = float(0.9).add(r.mul(0.9));
+  const drip = upper.mul(float(1).sub(balc)).mul(isPlaster).mul(inside(p, wx0.sub(0.05), wx1.add(0.05), wy0.sub(0.15).sub(dripLen), wy0.sub(0.15)))
+    .mul(smoothstep(wy0.sub(0.15).sub(dripLen), wy0.sub(0.15), p.y))
+    .mul(smoothstep(-0.1, 0.35, mx_noise_float(vec2(positionWorld.x.add(positionWorld.z).mul(4.2), id))));
+  // Condizionatori sulle palazzine moderne (Fardella, Casa Santa): scatola chiara con griglia accanto a ~1 finestra su 6.
+  const acOn = upper.mul(max(isFardella, isCasa)).mul(step(0.83, rnd(vec2(bay.add(id.mul(3)), level.mul(5).add(1)))));
+  const acX0 = wx1.add(0.18), acY0 = wy0.add(0.05);
+  const ac = acOn.mul(inside(p, acX0, acX0.add(0.78), acY0, acY0.add(0.55)));
+  const acGrill = ac.mul(step(0.5, fract(p.y.mul(16)))).mul(step(p.x, acX0.add(0.5)));
+  const acShade = acOn.mul(inside(p, acX0.add(0.04), acX0.add(0.82), acY0.sub(0.12), acY0));
+
   // Stati delle persiane con variazione naturale per piano e campata:
   // - open (r < 0.34): ante ripiegate lateralmente sul muro fuori dalla finestra!
   // - ajar (0.34 <= r < 0.56): un'anta chiusa (metà sinistra o destra) e metà vetro visibile!
@@ -327,6 +356,7 @@ export function facadeMaterial() {
   wallCol = mix(wallCol, base.mul(0.84), groundBand.mul(0.55));
   wallCol = mix(wallCol, tufoLight.mul(0.95), portalFrame);
   wallCol = mix(wallCol, tufoLight.mul(0.92), resDoorFrame);
+  wallCol = mix(wallCol, wallCol.mul(0.80), drip.mul(distFade));
   wallCol = mix(wallCol, frameTone, winFrame.mul(mix(float(0.42), float(0.82), max(isCentro, isBorgo))));
   wallCol = mix(wallCol, vec3(0.87, 0.84, 0.78), sill);
   wallCol = mix(wallCol, shutterCol.mul(0.95), extShutter);
@@ -338,6 +368,8 @@ export function facadeMaterial() {
   wallCol = mix(wallCol, roll, shopClosed);
   wallCol = mix(wallCol, color('#18ee68'), anyPharmCross);
   wallCol = mix(wallCol, wallCol.mul(0.58), slabShade);
+  wallCol = mix(wallCol, wallCol.mul(0.62), acShade.mul(float(1).sub(win)));
+  wallCol = mix(wallCol, mix(color('#d9d8d2'), color('#8f918f'), acGrill), ac.mul(float(1).sub(win)));
   wallCol = mix(wallCol, tufoLight.mul(0.86), corbels);
   wallCol = mix(wallCol, mix(vec3(0.14, 0.14, 0.15), vec3(0.08, 0.08, 0.10), isCentro), railBar);
   wallCol = mix(wallCol, mix(vec3(0.80, 0.78, 0.74), tufoLight.mul(0.92), isCentro), slab);
@@ -347,8 +379,11 @@ export function facadeMaterial() {
   const block = floor(u.add(shift).div(len));
   const joint = step(0.93, fract(h.div(0.42))).add(step(0.95, fract(u.add(shift).div(len)))).min(1);
   const stone = isBorgo.mul(float(1).sub(win)).mul(float(1).sub(resDoor)).mul(float(1).sub(shopWindow));
-  wallCol = mix(wallCol, wallCol.mul(float(0.86).add(rnd(vec2(block, course.add(id))).mul(0.24))), stone);
-  wallCol = mix(wallCol, wallCol.mul(0.76), stone.mul(joint));
+  // Ticket 32 (foto delle vie di Erice): bozze calde a forte variazione, malta più chiara della pietra, ombra sotto ogni concio.
+  const stoneN = mx_noise_float(vec3(u.mul(2.3), h.mul(2.3), id));
+  wallCol = mix(wallCol, wallCol.mul(float(0.80).add(rnd(vec2(block, course.add(id))).mul(0.34)).add(stoneN.mul(0.10))), stone);
+  wallCol = mix(wallCol, mix(color('#c6b597'), wallCol, 0.35), stone.mul(joint));
+  wallCol = mix(wallCol, wallCol.mul(0.70), stone.mul(step(fract(h.div(0.42)), 0.07)).mul(float(1).sub(joint)));
 
   // Tetti: terrazze piane in città e coppi siciliani sulle falde (Erice + edifici taggati roof:shape in OSM).
   const roofNoise = mx_noise_float(positionWorld.xz.mul(0.25)).mul(0.08);

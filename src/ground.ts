@@ -44,7 +44,7 @@ export function groundSurface(base: N, paving = false, wc?: N): { colorNode: N; 
   const baseRgb = base.rgb; // vertexColor() è vec4(..., 1.0): senza .rgb, dot(base, vec3) sommerebbe +1.0 dall'alpha!
   const luma = dot(baseRgb, vec3(0.2126, 0.7152, 0.0722));
   // Sul terreno (con WorldCover) non c'è asfalto: anche le pinete scure di Martogna restano vegetazione.
-  const wAsph = wc ? float(0) : float(1).sub(smoothstep(0.08, 0.12, luma)); // ROAD_COLOR lineare ≈ 0,065
+  const wAsph = wc ? float(0) : float(1).sub(smoothstep(0.08, 0.12, luma)); // ROAD_COLOR lineare ≈ 0,08
   const flatMask = smoothstep(0.82, 0.96, ny);
 
   // Pavimentazioni storiche in pietra (Milestone 1):
@@ -80,7 +80,7 @@ export function groundSurface(base: N, paving = false, wc?: N): { colorNode: N; 
     const pv = texture(pav, q.div(2)).r;
     // Le lastre misurano ~0,5 × 0,25 m nella texture: 2 m per ripetizione. Vernice e cordoli (molto chiari) restano lisci.
     rest = mix(k(pv, GRAIN.paving), k(d.r, 0.3), smoothstep(0.5, 0.65, luma));
-    pavR = mix(float(0.66).add(pv.mul(0.26)), float(0.75), smoothstep(0.5, 0.65, luma));
+    pavR = mix(float(0.78).add(pv.mul(0.16)), float(0.82), smoothstep(0.5, 0.65, luma)); // ticket 32: d'asciutto la pietra è opaca
   } else if (!wc) {
     // Basolato trapanese (grandi basole calcaree ~65×35 cm) e selciato ericino (piccoli conci/ciottoli ~20 cm)
     pav ??= load(pavUrl);
@@ -104,11 +104,17 @@ export function groundSurface(base: N, paving = false, wc?: N): { colorNode: N; 
 
     rest = mix(rest, basGrain, wBasolato);
     rest = mix(rest, cobGrain, wCobble);
-    pavR = mix(float(0.86), float(0.54).add(basTex.mul(0.22)).add(basJoint.mul(0.20)), wBasolato);
-    pavR = mix(pavR, float(0.60).add(cobTex.mul(0.24)).add(cobJoint.mul(0.22)), wCobble);
+    pavR = mix(float(0.86), float(0.68).add(basTex.mul(0.16)).add(basJoint.mul(0.14)), wBasolato);
+    pavR = mix(pavR, float(0.74).add(cobTex.mul(0.14)).add(cobJoint.mul(0.12)), wCobble);
   }
   const rockG = k(d.b, GRAIN.rock).add(strata.mul(0.22)).add(m.mul(BLOTCH.rock));
-  const g = mix(mix(rest, rockG, wRock), k(d.r, GRAIN.asphalt).add(m.mul(BLOTCH.asphalt)), wAsph);
+  // Asfalto vissuto (ticket 32, foto di Via Fardella): rattoppi più scuri a bordo netto e crepe sottili a gruppi.
+  const patchN = mx_noise_float(p.div(9).add(vec2(41, 7)));
+  const patch = smoothstep(0.30, 0.33, patchN);
+  const crackZone = smoothstep(0.05, 0.25, mx_noise_float(p.div(17).add(vec2(-9, 23))));
+  const crack = float(1).sub(smoothstep(0.0, 0.022, abs(mx_noise_float(p.div(1.9).add(vec2(5, 3)))))).mul(crackZone);
+  const asphG = k(d.r, GRAIN.asphalt).add(m.mul(BLOTCH.asphalt)).sub(patch.mul(0.16)).sub(crack.mul(0.32));
+  const g = mix(mix(rest, rockG, wRock), asphG, wAsph);
   // Lontano la grana sfuma via entro 600 m.
   const fade = float(1).sub(smoothstep(150, 600, distance(positionWorld, cameraPosition)));
 

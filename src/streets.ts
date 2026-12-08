@@ -18,9 +18,11 @@ const ROAD_Y = 0.03, PAINT_Y = 0.05, SHOULDER_Y = 0.01; // banchina: 2 cm sotto 
 const DASH = 3, GAP = 6; // mezzeria
 const XF = 15; // metri in cui la pendenza trasversale della bocca di un incrocio inclinato torna a zero (ticket 33)
 const rgb = (hex: string) => new THREE.Color(hex).toArray() as RGB;
-export const ROAD_COLOR = '#4a4846'; // grigio caldo: sotto il cielo un grigio freddo vira al blu
-const C_ROAD = rgb(ROAD_COLOR), C_BASOLATO = rgb('#97948c'), C_ERICE_PAVE = rgb('#8c867b');
-const C_WALK = rgb('#b9b2a4'), C_KERB = rgb('#dcd8cf'), C_PAINT = rgb('#ecebe6'), C_SHOULDER = rgb('#8c8577');
+export const ROAD_COLOR = '#524f4b'; // grigio caldo: sotto il cielo un grigio freddo vira al blu
+// Ticket 32: pietra più calda e meno chiara (sotto il sole la pietra chiara bruciava in bianco-azzurro). Basolato e
+// selciato restano poco saturi (croma lineare < 0,06): ground.ts li riconosce dal colore.
+const C_ROAD = rgb(ROAD_COLOR), C_BASOLATO = rgb('#8d8a82'), C_ERICE_PAVE = rgb('#89847b');
+const C_WALK = rgb('#a99f90'), C_KERB = rgb('#c8c1b3'), C_PAINT = rgb('#ecebe6'), C_SHOULDER = rgb('#8c8577');
 /** Tipi di triangolo (per la verifica della rete). */
 export const CAT = { road: 1, junction: 2, walk: 3, kerb: 4, shoulder: 5, paint: 6 } as const;
 
