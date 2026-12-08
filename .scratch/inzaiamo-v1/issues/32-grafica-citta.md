@@ -1,7 +1,7 @@
 # Salto di qualità grafico: case, strade, vegetazione, luce
 
 Type: prototype
-Status: claimed
+Status: resolved
 
 ## Question
 
@@ -141,3 +141,19 @@ Scatti in `tmp-vista/citta-realistica/t32-prima/` e `t32-dopo/` (`node tmp-vista
 - JS +0,9 KB gzip, 0 KB di asset;
 - `npm test` 5/5 (difetti della rete 2344, invariati), determinismo identico al bit su Chromium, Firefox e WebKit;
 - **fps sul telefono: da misurare** (Medio, `?misura`), insieme all'approvazione: è la condizione che manca per chiudere.
+
+## Answer
+
+Chiuso dall'utente il 2026-12-09 dopo il deploy (`ecd4071`, `d1cb780`). Le 10 migliorie a più resa per costo, tutte di
+materiale e luce:
+- luce del giorno più contrastata, ambiente dal rimbalzo caldo invece che dal cielo (`reflectSky` tiene i riflessi delle auto);
+- pietra, basolato e marciapiedi caldi e opachi; asfalto con rattoppi e crepe;
+- intonaco a chiazze, scrostature, umidità alla base, colature, condizionatori; palette più varia a Fardella e Casa Santa;
+- Erice a bozze di calcare; chiome di viali e ficus a ciuffi; orizzonte velato.
+
+Draw call invariate, al più 688k triangoli (Balio di sera), sotto il budget del Medio (800k); +0,9 KB JS gzip,
+0 KB di asset; `npm test` 5/5, determinismo identico su 3 browser. Tavola reale/prima/dopo in
+`tmp-vista/citta-realistica/t32-tavola.html`. `?misura` ora prova i punti pesanti per preset (fps, triangoli, draw call);
+gli fps sul telefono non sono stati mandati prima della chiusura: se Villa Margherita scende sotto 30 fps a Medio, si
+riducono i ciuffi delle chiome sui preset bassi. Restano fuori (righe 12–16): Casa Santa povera di edifici (dati OSM),
+conci delle Mura di Tramontana, palme, bloom/LUT/AO su Alto e Ultra, pluviali, buganvillee ed erba alta sulla SP31.

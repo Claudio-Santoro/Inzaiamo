@@ -47,6 +47,7 @@ La spec della **v1 giocabile** di Inzaiamo (takedown stile Burnout in città ita
 - [Feeling di guida](issues/31-feeling-di-guida.md): sterzo al 90% in ~150 ms (prima fino a 517), frenata 32 m, camera senza ritardo e più vicina, linee di velocità col boost; sul telefono da 35–44 a 60 fps: il limite era l'HUD ridisegnato a ogni frame, non la scena 3D (misura automatica `?misura`). Banco di guida `scripts/guida.mjs`.
 - [Incroci inclinati](issues/33-incroci-inclinati.md): sulle strade ripide gli incroci sono piani inclinati (pendenza presa dalle strade, al più 16%, 12% di traverso alle bocche), piano comune per gli incroci vicini, piatti quelli a cuneo; anti-ribaltamento a terra oltre 15°. SP31: in discesa a 108 km/h nessun urto, in salita uno da 10 g a Sant'Anna sud (residuo noto); difetti della rete 2344.
 - [IA avversaria](issues/28-ia-avversaria-traffico.md): rivali come auto Jolt vere (stessa fisica del giocatore) con un pilota: profilo del giro, sorpassi a corsia libera, contromano schivato, spinte e speronate sul giocatore, corsia chiusa davanti al suo boost, takedown con le regole di `car.ts`, elastico sui rettilinei; fuori gara fuori dalla fisica. Telefono 52–77 fps in gara; determinismo identico con la gara; niente traffico nelle prove a tempo. Traffico agli incroci nel ticket 34.
+- [Grafica della città](issues/32-grafica-citta.md): confronto con foto reali (Commons, solo riferimento) sui 15 punti fissi e 10 migliorie di materiale e luce: sole più contrastato e ambiente dal rimbalzo caldo (`reflectSky` per le vernici), pietra calda e opaca, asfalto rattoppato, intonaco vissuto (chiazze, scrostature, umidità, colature, condizionatori), Erice a bozze di calcare, chiome a ciuffi; draw call invariate, max 688k triangoli, +0,9 KB JS. `?misura` misura i punti pesanti per preset. Fuori: Casa Santa (dati OSM), Mura di Tramontana, palme, bloom/LUT/AO.
 
 ## Not yet specified
 
@@ -72,7 +73,6 @@ La spec della **v1 giocabile** di Inzaiamo (takedown stile Burnout in città ita
 - Audio: motori, sgommate, crash (bundle GDC di Sonniss), Web Audio e mix su mobile: aperto nel [ticket 29](issues/29-audio.md).
 - Garage e modelli delle auto: stile, provenienza, licenze, personalizzazione.
 - Ordine e taglio delle altre città (Palermo con la v1.1, poi Catania, Napoli, Roma) e quali circuiti per ognuna.
-- Salto di qualità grafico di case, strade, vegetazione e luce, con riferimenti reali: aperto nel [ticket 32](issues/32-grafica-citta.md).
 - Terreno con dislivello: heightfield e strade sul profilo già fatti (`salita.bin`); guida rimisurata in salita e discesa aperta nel [ticket 30](issues/30-salita-guida-rimisurata.md).
 - Menu, onboarding, salvataggi e progressione lato UI: menu nel [ticket 25](issues/25-menu.md) con auto, stelle per evento, lingua, audio e tastiera rimappabile; restano gamepad rimappabile, garage completo (ticket 23) e onboarding.
 
