@@ -16,8 +16,10 @@ type Car = ReturnType<typeof createCar>;
 type Pt = [number, number];
 const LAPS = 2, RIVALS = 5, PASS = 14, OFF_ROUTE = 70, RESPAWN = 120, TAKEDOWN_BOOST = 30, HW = 3.4; // HW: corsia massima dal centro (m)
 const LIVERY = ['#1d6fe0', '#f2c200', '#19a35b', '#7a3fd1', '#ff7a1a'];
-// Per rivale: aderenza in curva (m/s²), velocità massima (m/s; il giocatore arriva a 62) e se cerca il contatto.
-const SKILL: [number, number, number][] = [[11, 40, 0], [10.5, 39, 1], [10, 38, 1], [10, 37, 0], [9.5, 36, 1]];
+// Per rivale: aderenza in curva (m/s²), velocità massima (m/s; il giocatore arriva a 62, 73 col boost) e se cerca il
+// contatto. Ticket 28: con 36-40 m/s l'utente vinceva da primo quasi tutta la gara sul telefono.
+const SKILL: [number, number, number][] = [[12, 47, 0], [11.5, 46, 1], [11, 45, 1], [11, 44, 0], [10.5, 43, 1]];
+const CATCH = 14; // recupero di chi è dietro al giocatore: m/s in più sui rettilinei, curve invariate
 
 export function createRace(Jolt: any, world: any, scene: THREE.Scene, route: Route, level: (x: number, z: number) => number = () => 0, hint = t.raceHint, id?: string) {
   const KEY = id ? `inzaiamo.race.${id}` : null;
@@ -60,12 +62,12 @@ export function createRace(Jolt: any, world: any, scene: THREE.Scene, route: Rou
   im.castShadow = true; im.frustumCulled = false; im.visible = false;
   LIVERY.forEach((c, i) => im.setColorAt(i, new THREE.Color(c)));
   scene.add(im);
-  type Rival = { car: Car; s: number; lat: number; lane: number; base: number; aim: number; prof: number[]; aggr: boolean; down: number; touch: number; still: number; off: number; attack: number; cool: number; color: string };
+  type Rival = { car: Car; s: number; lat: number; lane: number; base: number; aim: number; prof: number[]; fast: number[]; aggr: boolean; down: number; touch: number; still: number; off: number; attack: number; cool: number; color: string };
   let pose = { x: 0, z: 0, yaw: 0 }; // giocatore, per il «chi c'è addosso» dei rivali
   const rivals: Rival[] = LIVERY.map((color, i) => {
     const car = createCar(Jolt, world, hidden, { x: g0.p[0], z: g0.p[1] - 500 - i * 10, heading: 0, level });
     car.active(false);
-    const r: Rival = { car, s: 0, lat: 0, lane: 0, base: 0, aim: 0, prof: profile(SKILL[i][0], SKILL[i][1]), aggr: SKILL[i][2] > 0, down: 0, touch: 1e9, still: 0, off: 0, attack: 0, cool: 0, color };
+    const r: Rival = { car, s: 0, lat: 0, lane: 0, base: 0, aim: 0, prof: profile(SKILL[i][0], SKILL[i][1]), fast: profile(SKILL[i][0], SKILL[i][1] + CATCH), aggr: SKILL[i][2] > 0, down: 0, touch: 1e9, still: 0, off: 0, attack: 0, cool: 0, color };
     // urto con un'auto entro 6 m: 2 il giocatore (takedown come per lui), 1 un altro rivale
     car.setNearCar((x, z) => (Math.hypot(pose.x - x, pose.z - z) < 6 ? 2 : rivals.some((o) => o !== r && !o.down && Math.hypot(o.car.pose().x - x, o.car.pose().z - z) < 6) ? 1 : 0));
     return r;
@@ -179,8 +181,12 @@ export function createRace(Jolt: any, world: any, scene: THREE.Scene, route: Rou
         r.still = Math.abs(v) < 2 ? r.still + 1 : 0;
         r.off = Math.abs(r.lat) > HW + 8 ? r.off + 1 : 0;
         if (r.still > 180 || r.off > 90) { r.lane = r.base; put(r, r.s, 8); continue; }
-        // velocità: profilo del giro (curve, frenate) ed elastico leggero sul distacco (±12%)
-        let target = r.prof[Math.floor((((r.s % L) + L) % L) / DS) % NS] * Math.max(0.88, Math.min(1.12, 1 - gap * 0.0008));
+        // perso oltre 400 m dietro, fuori vista: torna in gara 80 m dietro al giocatore, lanciato
+        if (gap < -400) { r.lane = r.base; put(r, me - 80, Math.max(20, playerSpeed)); continue; }
+        // velocità: profilo del giro (curve, frenate); elastico sul distacco: dietro al giocatore fino al profilo veloce
+        // (rettilinei più veloci, stesse curve) a 150 m, davanti fino all'8% più piano a 200 m
+        const iv = Math.floor((((r.s % L) + L) % L) / DS) % NS, k = Math.min(1, Math.max(0, -gap / 150));
+        let target = (r.prof[iv] + (r.fast[iv] - r.prof[iv]) * k) * (1 - Math.min(0.08, Math.max(0, gap) * 0.0004));
         // tornante o curva lenta nei prossimi 40 m: in fila al centro, niente sorpassi
         const ix = Math.floor((((r.s % L) + L) % L) / DS);
         let slow = false;

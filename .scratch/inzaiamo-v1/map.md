@@ -46,6 +46,7 @@ La spec della **v1 giocabile** di Inzaiamo (takedown stile Burnout in città ita
 - [Triangoli neri nel cielo su WebGPU](issues/24-triangoli-neri-webgpu.md): era il cielo scartato sul far plane per 1 ULP (z = w) sulle GPU mobili; ora z = 0,9999 w, niente depth test, cubo dentro `camera.far`. Confermato sul telefono.
 - [Feeling di guida](issues/31-feeling-di-guida.md): sterzo al 90% in ~150 ms (prima fino a 517), frenata 32 m, camera senza ritardo e più vicina, linee di velocità col boost; sul telefono da 35–44 a 60 fps: il limite era l'HUD ridisegnato a ogni frame, non la scena 3D (misura automatica `?misura`). Banco di guida `scripts/guida.mjs`.
 - [Incroci inclinati](issues/33-incroci-inclinati.md): sulle strade ripide gli incroci sono piani inclinati (pendenza presa dalle strade, al più 16%, 12% di traverso alle bocche), piano comune per gli incroci vicini, piatti quelli a cuneo; anti-ribaltamento a terra oltre 15°. SP31: in discesa a 108 km/h nessun urto, in salita uno da 10 g a Sant'Anna sud (residuo noto); difetti della rete 2344.
+- [IA avversaria](issues/28-ia-avversaria-traffico.md): rivali come auto Jolt vere (stessa fisica del giocatore) con un pilota: profilo del giro, sorpassi a corsia libera, contromano schivato, spinte e speronate sul giocatore, corsia chiusa davanti al suo boost, takedown con le regole di `car.ts`, elastico sui rettilinei; fuori gara fuori dalla fisica. Telefono 52–77 fps in gara; determinismo identico con la gara; niente traffico nelle prove a tempo. Traffico agli incroci nel ticket 34.
 
 ## Not yet specified
 
@@ -67,7 +68,6 @@ La spec della **v1 giocabile** di Inzaiamo (takedown stile Burnout in città ita
     - 21, segnaletica;
     - 22, draw call.
 
-- IA avversaria e traffico civile: aperto nel [ticket 28](issues/28-ia-avversaria-traffico.md) (rivali veri, prototipo fatto; manca la misura sul telefono).
 - Traffico civile agli incroci (precedenze) e densità per preset: aperto nel [ticket 34](issues/34-traffico-incroci-densita.md).
 - Audio: motori, sgommate, crash (bundle GDC di Sonniss), Web Audio e mix su mobile: aperto nel [ticket 29](issues/29-audio.md).
 - Garage e modelli delle auto: stile, provenienza, licenze, personalizzazione.

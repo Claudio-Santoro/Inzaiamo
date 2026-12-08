@@ -1,7 +1,7 @@
 # IA avversaria e traffico civile
 
 Type: prototype
-Status: claimed
+Status: resolved
 
 ## Question
 
@@ -67,7 +67,22 @@ guidate da un pilota in `src/race.ts`. Il binario non poteva fare contatti veri 
   Ultimo giro di prova sul Lungomare con traffico: il giocatore tra 4° e 6°, rivali a 0–150 m, 7 contatti cercati,
   1 takedown, salute dei rivali 85–100 a fine gara.
 
+Misura sul telefono dell'utente (8 dicembre 2026, video di 3 min della gara del Lungomare, 2 giri, rivali e traffico):
+52–77 fps e 8–10 ms di CPU per fotogramma per tutta la gara; solo al via 35 fps (29 ms). Il giocatore ha vinto (1° per
+gran parte della gara), salute da 10/10 a 4/10 per i contatti coi rivali.
+
 Restano:
-- fps sul telefono durante la gara;
 - nel tornante del Lungomare (−95,−635) i rivali arrivano in gruppo e si toccano piano;
 - traffico: incroci con precedenza, densità per preset: spostati nel [ticket 34](34-traffico-incroci-densita.md).
+
+### Difficoltà (8 dicembre 2026)
+
+Sul telefono l'utente vinceva da primo quasi tutta la gara: i rivali andavano a 130–144 km/h. Ora:
+- velocità massima 155–170 km/h (`SKILL`: 43–47 m/s) e aderenza in curva 10,5–12 m/s² (prima 9,5–11);
+- elastico: chi è dietro al giocatore passa, entro 150 m di distacco, a un profilo con 50 km/h in più sui rettilinei e le
+  stesse curve (`CATCH`); chi è davanti rallenta al massimo dell'8% a 200 m;
+- un rivale perso oltre 400 m dietro, fuori vista, torna in gara 80 m dietro al giocatore.
+
+Un rivale libero fa il giro del Lungomare in circa 82–89 s; l'utente nel video in circa 90 s. Banco con giocatore a 40 m/s
+e boost: rivali davanti di 0–200 m quasi tutta la gara, il giocatore 5°. Impronta di determinismo `42c07a21a8e8576f`
+(identica sui tre motori), `npm test` 5/5. Da riprovare sul telefono per il feeling.
