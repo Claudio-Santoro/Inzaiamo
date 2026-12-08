@@ -244,11 +244,11 @@ renderer.setAnimationLoop((now) => {
     const cp = car.pose(), [cvx, cvz] = car.vel();
     const knocked = city.stepProps(h, cp.x, cp.y, cp.z, cp.yaw, cvx, cvz);
     if (knocked) { car.knock(0.92 ** knocked); poleHits += knocked; }
-    if (traffic.step(cp, car.speed())) car.addBoost(15); // quasi-incidente
     const run = EVENTS.find((e) => e.ev.running())?.ev; // un evento alla volta
+    if (traffic.step(cp, car.speed(), !!run && !('rivals' in run))) car.addBoost(15); // quasi-incidente; nelle prove a tempo niente traffico
     for (const { ev } of EVENTS) {
       if (run && ev !== run) continue;
-      if ('rivals' in ev) { const b = ev.step(cp, car.speed(), car.impact()); if (b) { car.addBoost(b); car.forgive(0.7); } } // takedown
+      if ('rivals' in ev) { const b = ev.step(cp, car.speed(), car.boosting(), traffic.moving()); if (b) { car.addBoost(b); car.forgive(0.7); } } // takedown
       else ev.step(cp);
     }
     const nowRunning = EVENTS.some((e) => e.ev.running());

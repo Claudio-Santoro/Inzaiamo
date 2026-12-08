@@ -62,9 +62,9 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
   let nearCar: (x: number, z: number) => number = () => 0; // chi c'è addosso: 0 niente, 1 traffico, 2 rivale (lo dice main)
   let rivalT = 1e9; // passi dall'ultimo contatto con un rivale
   let armor = 1.0; // fattore danno subito (ticket 05 Q7: auto pesante perde meno, leggera di più; Fuat = 1.0)
-  let health = 100, wreck = 0, lvx = 0, lvz = 0, placeAt: { x: number; z: number; yaw: number } | null = null;
+  let health = 100, wreck = 0, lvx = 0, lvz = 0, placeAt: { x: number; z: number; yaw: number; v: number } | null = null;
   const zones = [0, 0, 0, 0, 0]; // ammaccature 0-1: muso, coda, fianco destro (+x), fianco sinistro, tetto
-  let dented = 0;
+  let dented = 0, held = false; // held: riferimento in più al vincolo del veicolo (vedi active)
   // Boost alla Burnout: si carica derapando (scivolata laterale > 4 m/s sopra 36 km/h), si usa tenendo premuto:
   // spinta di 10 m/s² in avanti fino al 118% della velocità massima, consuma 30 punti al secondo.
   let boost = 0, boosting = false, full = false, jolt = 0, lastDmg = 0; // jolt: salto di velocità dell'ultimo passo (m/s) // contatore: cambia quando le ammaccature cambiano (la grafica rideforma solo allora)
@@ -158,9 +158,12 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
     /** Un passo di fisica (dentro world.step). */
     step(input: Input, h: number) {
       if (placeAt) { // dal menu: auto nuova, ferma, alla partenza scelta (nel passo fisso: deterministico)
-        car.reset({ x: placeAt.x, z: placeAt.z }, placeAt.yaw); placeAt = null;
+        car.reset({ x: placeAt.x, z: placeAt.z }, placeAt.yaw);
         wet = 0; driftSpeed = 0; smoothSteer = 0; driftMix = 0; safe.length = 0; env.waterLevelAt = undefined; env.heightAt = heightAt;
-        wreck = 0; health = 100; zones.fill(0); dented++; lvx = lvz = 0;
+        wreck = 0; health = 100; zones.fill(0); dented++;
+        lvx = Math.sin(placeAt.yaw) * placeAt.v; lvz = Math.cos(placeAt.yaw) * placeAt.v; // partenza lanciata (rivali)
+        if (placeAt.v) { sv.Set(lvx, 0, lvz); bi.SetLinearVelocity(id, sv); }
+        placeAt = null;
         return;
       }
       if (input.reset) { car.flip(); lvx = lvz = 0; } // raddrizzare non è un urto
@@ -288,8 +291,18 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
     /** Salto di velocità dell'ultimo passo (m/s): c'è stato un urto. */
     impact: () => jolt,
     /** Takedown: chi sperona paga poco, restituisce la parte `f` del danno dell'ultimo urto (se non l'ha distrutta). */
-    /** Sposta l'auto (ferma, nuova) al prossimo passo fisso. `yaw` = atan2(dir x, dir z). */
-    place(x: number, z: number, yaw: number) { placeAt = { x, z, yaw }; },
+    /** Sposta l'auto (nuova, ferma o lanciata a v m/s) al prossimo passo fisso. `yaw` = atan2(dir x, dir z). */
+    place(x: number, z: number, yaw: number, v = 0) { placeAt = { x, z, yaw, v }; },
+    /** Dentro o fuori dalla fisica (rivali fuori gara: niente ostacoli invisibili, niente costo). */
+    active(on: boolean) {
+      const ps = world.physicsSystem;
+      if (on === bi.IsAdded(id)) return;
+      if (on) { bi.AddBody(id, Jolt.EActivation_Activate); ps.AddConstraint(car.constraint); ps.AddStepListener(car.stepListener); }
+      else {
+        if (!held) { car.constraint.AddRef(); held = true; } // tolto dal sistema, Jolt libererebbe il vincolo: lo teniamo noi
+        ps.RemoveStepListener(car.stepListener); ps.RemoveConstraint(car.constraint); bi.RemoveBody(id);
+      }
+    },
     /** Chi dice se l'urto è con un'altra auto: cambia il danno (vedi WALL). */
     setNearCar(f: (x: number, z: number) => number) { nearCar = f; },
     forgive(f: number) { if (!wreck) { health = Math.min(100, health + lastDmg * f); lastDmg = 0; } },

@@ -73,8 +73,17 @@ export function createTraffic(Jolt: any, world: any, scene: THREE.Scene, data: C
   let started = false;
 
   return {
-    /** Passo fisso, prima della fisica. Ritorna i quasi-incidenti di questo passo (sfiorate senza toccare). */
-    step(player: { x: number; z: number; yaw: number }, playerSpeed: number) {
+    /** Passo fisso, prima della fisica. Ritorna i quasi-incidenti di questo passo (sfiorate senza toccare).
+     *  off: niente traffico (prove a tempo); le auto stanno sotto terra e rinascono quando torna false. */
+    step(player: { x: number; z: number; yaw: number }, playerSpeed: number, off = false) {
+      if (off) {
+        if (started) {
+          started = false; im.visible = false;
+          cars.forEach((c, i) => { rp.Set(i * 10, -100, 0); bi.SetPosition(c.id, rp, Jolt.EActivation_DontActivate); v3.Set(0, 0, 0); bi.SetLinearVelocity(c.id, v3); c.prev.set(i * 10, -100, 0); });
+        }
+        return 0;
+      }
+      im.visible = true;
       const me: Pt = [player.x, player.z];
       if (!started) { started = true; for (const c of cars) place(c, me, player.yaw, 40); }
       let nearMiss = 0;
@@ -127,7 +136,9 @@ export function createTraffic(Jolt: any, world: any, scene: THREE.Scene, data: C
       return nearMiss;
     },
     /** Posizioni [x, z] delle auto (minimappa, test). */
-    positions: () => cars.map((c) => [c.body.GetPosition().GetX(), c.body.GetPosition().GetZ()] as Pt),
+    positions: () => (started ? cars.map((c) => [c.body.GetPosition().GetX(), c.body.GetPosition().GetZ()] as Pt) : []),
+    /** Posizione e velocità [x, z, vx, vz] delle auto (i rivali le schivano). */
+    moving: () => (started ? cars.map((c) => { const p = c.body.GetPosition(), x = p.GetX(), z = p.GetZ(), v = c.body.GetLinearVelocity(); return [x, z, v.GetX(), v.GetZ()]; }) : []),
     /** Urti appena avvenuti col traffico (per scintille e pezzi staccati, solo grafica). */
     popHits: () => hits.splice(0, hits.length),
     /** Ogni frame: pose interpolate tra il passo precedente e l'attuale (con ammaccatura longitudinale Q12). */
