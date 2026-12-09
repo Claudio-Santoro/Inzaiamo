@@ -1,7 +1,7 @@
 # Fardella e Mattarella come nel video dell'utente
 
 Type: prototype
-Status: open
+Status: resolved
 
 ## Question
 
@@ -86,4 +86,16 @@ identico al bit su Chromium, Firefox e WebKit (`42c07a21a8e8576f`). Fps sul tele
   Scatti in `tmp-vista/t35/dopo8/` e `dopo9/siepe.jpg` (video / tramonto / giorno). `npm test`: 4/5 in serie con la
   macchina carica (load 7), il test di guida scaduto a 4,0 min passa da solo in 3,3 min; difetti della rete 2346,
   determinismo `42c07a21a8e8576f` invariato su Chromium, Firefox e WebKit.
-- Resta: asfalto al tramonto ancora tendente al bruno; fps sul telefono.
+
+### 2026-12-09: asfalto al tramonto e fps
+
+- Fps sul telefono di prova (`?misura`, dopo platani e siepe): **55–62**.
+- Asfalto bruno-arancio al tramonto: spegnendo una luce alla volta, quasi tutto veniva dalla luce d'ambiente PMREM; anche
+  con l'asfalto opaco e asciutto restava bruno, quindi non erano i riflessi ma la cupola ambra col sole a 6,5°. Senza il
+  disco del sole non cambiava; col sole sotto l'orizzonte la cupola è quasi nera.
+- `sky.ts`: nuovo campo `envElev` del preset: la mappa d'ambiente si genera dal cielo col sole a quell'altezza, poi il
+  cielo visibile torna com'era. Al tramonto 19° (a 14° vira al giallo, a 25° al ciano), `envInt` 0,02, sole 0,3, emisfero
+  `#aa96cc`/`#4f4a52` a 1,1, asciutto (`wet` 0). Giorno e sera invariati (PSNR 49 dB contro lo scatto di prima).
+- Asfalto: (47, 25, 10) → (39, 41, 33), grigio neutro; luce media dell'immagine pari o più bassa di prima (Mattarella
+  40 → 41, Fardella 69 → 62), perché il ticket 36 vuole il tramonto meno luminoso. Il cielo più rosso e il disco del sole
+  rosso-arancio restano al ticket 36. Scatti: `tmp-vista/t35/asf-finale.jpg` (prima a sinistra, dopo a destra).

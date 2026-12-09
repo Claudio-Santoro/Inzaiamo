@@ -23,7 +23,7 @@ export const sunLight = uniform(new THREE.Color(1, 1, 1));
 type Preset = {
   elev: number; azim: number; turb: number; ray: number; mie: number; mieG: number; clouds: number;
   sunCol: string; sunInt: number; envInt: number; refl: number; haze: string; fogNear: number; fogFar: number;
-  wet: number; night: number; hemiSky: string; hemiGnd: string; hemiInt: number;
+  wet: number; night: number; hemiSky: string; hemiGnd: string; hemiInt: number; envElev?: number;
 };
 
 const PRESETS: Record<MoodId, Preset> = {
@@ -38,10 +38,13 @@ const PRESETS: Record<MoodId, Preset> = {
   // Tramonto sulle Egadi: sole bassissimo, cielo ambra-viola, prime finestre accese, leggero velo umido costiero.
   // Ticket 35 (video dell'utente su Fardella e Mattarella alle 17:11 di dicembre): la luce del sole radente è poca e
   // rosata, le strade restano grigio scuro e l'ombra è lavanda; prima il cielo ambra (envInt 0,5) tingeva tutto d'arancio.
+  // La luce d'ambiente viene dal cielo col sole a 19° (`envElev`): con quello del tramonto l'asfalto restava bruno anche
+  // opaco e asciutto; più alto vira al ciano, più basso al giallo. Asfalto grigio neutro (39, 41, 33) con luce media pari a
+  // prima (il ticket 36 la vuole più bassa, non più alta). Asciutto: nel video la strada non luccica.
   sunset: {
     elev: 6.5, azim: -76, turb: 9.0, ray: 2.8, mie: 0.018, mieG: 0.88, clouds: 0.35,
-    sunCol: '#ff9a78', sunInt: 0.55, envInt: 0.035, refl: 0.50, haze: '#b9a0a6', fogNear: 260, fogFar: 1700,
-    wet: 0.28, night: 0.48, hemiSky: '#9c93bf', hemiGnd: '#4a4246', hemiInt: 1.1,
+    sunCol: '#ff9a78', sunInt: 0.3, envInt: 0.02, refl: 0.50, haze: '#b9a0a6', fogNear: 260, fogFar: 1700,
+    wet: 0, night: 0.48, hemiSky: '#aa96cc', hemiGnd: '#4f4a52', hemiInt: 1.1, envElev: 19,
   },
   // Vera sera notturna dopo la pioggia: cielo blu notte profondo con luna e stelle (zero toni tramonto), pozzanghere a specchio.
   night: {
@@ -175,7 +178,11 @@ export function setupSky(renderer: THREE.WebGPURenderer, scene: THREE.Scene) {
     activeSky.position.set(0, 0, 0);
     envScene.add(activeSky);
     const pmrem = new THREE.PMREMGenerator(renderer);
+    // `envElev`: la luce d'ambiente viene da un cielo col sole a questa altezza (al tramonto 19°: la cupola ambra col sole a
+    // 6,5° faceva l'asfalto bruno-arancio, ticket 35). Il cielo che si vede non cambia.
+    if (!isNight && p.envElev !== undefined) sky.sunPosition.value.setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - p.envElev), THREE.MathUtils.degToRad(p.azim));
     const nextRT = pmrem.fromScene(envScene, 0.02);
+    if (!isNight) sky.sunPosition.value.copy(sunDir);
     if (envRT) envRT.dispose();
     envRT = nextRT;
     scene.environment = nextRT.texture;
