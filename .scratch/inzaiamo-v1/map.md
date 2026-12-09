@@ -77,6 +77,22 @@ La spec della **v1 giocabile** di Inzaiamo (takedown stile Burnout in città ita
 - Terreno con dislivello: heightfield e strade sul profilo già fatti (`salita.bin`); guida rimisurata in salita e discesa aperta nel [ticket 30](issues/30-salita-guida-rimisurata.md).
 - Menu, onboarding, salvataggi e progressione lato UI: menu nel [ticket 25](issues/25-menu.md) con auto, stelle per evento, lingua, audio e tastiera rimappabile; restano gamepad rimappabile, garage completo (ticket 23) e onboarding.
 
+- Richieste dell'utente del 2026-12-09, con i prompt in `prompt-ticket-36-48.md`:
+  - [36 tramonto: meno luce, cielo rosso e sole rosso-arancio](issues/36-tramonto-troppa-luce.md);
+  - [37 curve strette](issues/37-curve-strette.md);
+  - [38 freno a mano](issues/38-freno-a-mano.md);
+  - [39 replay](issues/39-replay.md);
+  - [40 partenza con countdown](issues/40-partenza-countdown.md);
+  - [41 velocità e salute per auto](issues/41-caratteristiche-auto.md);
+  - [42 Fuat troppo grande](issues/42-scala-fuat.md);
+  - [43 grafica delle auto](issues/43-grafica-auto.md);
+  - [44 semafori che si rompono](issues/44-semafori-come-pali.md);
+  - [45 auto in sosta dinamiche](issues/45-auto-in-sosta-fisica.md);
+  - [46 ciclo del giorno](issues/46-ciclo-del-giorno.md);
+  - [47 negozi con nomi inventati e distribuzione](issues/47-negozi-nomi-e-distribuzione.md);
+  - [48 elicottero della caserma](issues/48-elicottero-caserma.md);
+  - audio più realistico: nel ticket 29.
+
 ## Out of scope
 
 - Marchi, loghi e modelli di auto reali senza licenza.
