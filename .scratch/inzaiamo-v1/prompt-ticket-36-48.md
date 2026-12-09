@@ -286,3 +286,18 @@ Regole:
 Alla fine scrivi in "## Answer" del ticket cosa hai fatto, con le misure, imposta "Status: resolved" e aggiungi una
 riga in Decisions so far della mappa.
 ```
+## 50: Incroci ripidi e vie a quote diverse a Erice e Casa Santa
+
+```
+Rispondi in italiano. Leggi CLAUDE.md, PRODUCT.md, DESIGN.md e la mappa .scratch/inzaiamo-v1/map.md.
+Lavora sul ticket .scratch/inzaiamo-v1/issues/50-incroci-ripidi-abitato.md: impostalo a "Status: claimed" prima di
+iniziare e segui i suoi criteri di "Fatto quando". Leggi anche il ticket 37 (tornanti), da cui viene.
+Prima riproduci e misura, poi mostrami cosa hai trovato con AskUserQuestion, e solo dopo cambia il codice.
+Regole:
+- un ticket per sessione: non toccare file che altre sessioni stanno modificando (controlla git status);
+- verifica il determinismo con npm run determinismo e rigenera salita.bin con npm run salita;
+- prima di dire "fatto" fai girare npm test;
+- niente commit né deploy se non te li chiedo.
+Alla fine scrivi in "## Answer" del ticket cosa hai fatto, con le misure, imposta "Status: resolved" e aggiungi una
+riga in Decisions so far della mappa.
+```

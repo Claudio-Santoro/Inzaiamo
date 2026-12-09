@@ -95,6 +95,7 @@ La spec della **v1 giocabile** di Inzaiamo (takedown stile Burnout in città ita
   - [48 elicottero della caserma](issues/48-elicottero-caserma.md);
   - [49 città fedele alla mappa: zone vuote, funivia e strade](issues/49-citta-fedele-mappa.md);
   - audio più realistico: nel ticket 29.
+- Incroci ripidi e vie a quote diverse a Erice e Casa Santa (resto del ticket 37): aperto nel [ticket 50](issues/50-incroci-ripidi-abitato.md).
 
 ## Out of scope
 
