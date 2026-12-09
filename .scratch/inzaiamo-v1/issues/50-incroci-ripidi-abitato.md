@@ -35,3 +35,19 @@ Fatto quando:
 - `npm test` è verde.
 
 ## Comments
+
+- 2026-12-10 (Claude, sessione in autonomia): non toccato, solo misurato.
+  - `verifica-rete`: 1665 difetti in tutto, 83 oltre 2 m: 72 `sospeso*` e 11 `scarpata*`.
+  - I peggiori:
+
+    | Punto | Difetto |
+    |---|---|
+    | Via Sant'Anna e dintorni (2457, −399) | sospeso 10,2 m; altri tre fra 5,4 e 6,9 m attorno a (2459, −390) |
+    | (3954, −352) | 6,1 m |
+    | (3773, −22) | 6,1 m |
+    | Erice (5110, −2197) | 6,1 m |
+    | Erice (5691, −1974) | 6,0 m |
+    | (2120, −162) | 5,8 m |
+    | (3163, −2075) | 5,5 m |
+
+  - La domanda per l'utente resta aperta: nel borgo, muro di sostegno (`C_WALL`) o niente scarpata sotto le case?
