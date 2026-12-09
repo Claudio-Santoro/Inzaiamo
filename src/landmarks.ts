@@ -117,7 +117,7 @@ export function addLandmarks(
 
   // Funivia Trapani–Erice: 10 piloni + 2 funi portanti in 1 mesh e 16 cabine rosse/argento animate in 1 InstancedMesh.
   const funivia = buildCableway(scene, level);
-  const mura = buildMura(paved, seaY);
+  const mura = buildMura(paved, seaY, level);
   mura.mesh.name = 'monumenti-mura';
   scene.add(mura.mesh);
   return {
@@ -135,7 +135,12 @@ const MURA: [number, number][][] = [
     [-1669.8, 325.6], [-1652.8, 325.8], [-1640, 325.1], [-1619.7, 322.7], [-1596, 313.3], [-1571.6, 312.4], [-1556.2, 306.4]],
 ];
 
-function buildMura(paved: (x: number, z: number) => boolean, seaY: number) {
+// Muro di cinta della Caserma Giannettino su Corso Piersanti Mattarella e Via Montalto: bordo dell'area OSM
+// landuse=military 80161282 (ODbL), intonaco beige a lesene ogni ~4,5 m come nel video dell'utente (ticket 35).
+const CASERMA: [number, number][] = [[1629.1, -591.3], [1672.5, -290.5], [1553.5, -272.1], [1434.5, -255.1]];
+const CASERMA_IN: [number, number] = [1420, -450]; // un punto dentro la caserma
+
+function buildMura(paved: (x: number, z: number) => boolean, seaY: number, level: (x: number, z: number) => number) {
   const T = 4.5, TOP = 3.2, PAR = 4.3, PT = 0.6, foot = seaY - 1, SCARP = 1.4; // scarpa: il piede sporge verso il mare
   const pos: number[] = [], col: number[] = [], solid: [number, number, number, number, number, number, number][] = [];
   const cWall = new THREE.Color('#c7a978'), cTop = new THREE.Color('#b3a487'), cPar = new THREE.Color('#d6bd8f');
@@ -170,6 +175,45 @@ function buildMura(paved: (x: number, z: number) => boolean, seaY: number) {
     for (const [i, s] of [[0, 1], [line.length - 1, -1]]) { // testate
       const o0 = inner[i], o1 = o0 + T, f = s > 0 ? (a: number[], b: number[], c: number[], d: number[]) => quad(a, b, c, d, cWall) : (a: number[], b: number[], c: number[], d: number[]) => quad(d, c, b, a, cWall);
       f(P(i, o1 + SCARP, foot), P(i, o0, foot), P(i, o0, TOP), P(i, o1, PAR));
+    }
+  }
+  { // muro della caserma: pezzi da ~4,5 m, ognuno con la sua lesena; varchi dove passa una strada
+    const HT = 3.4, TW = 0.45, CAP = 0.14, LP = 0.5, LO = 0.12;
+    const cIntonaco = new THREE.Color('#d6c6a0'), cLesena = new THREE.Color('#e0d2ae'), cCap = new THREE.Color('#bba783');
+    // quadrilatero girato verso (dx, dy, dz): il materiale è a faccia singola
+    const face = (a: number[], b: number[], c: number[], d: number[], k: THREE.Color, dx: number, dy: number, dz: number) => {
+      const e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], e2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+      const dot = (e1[1] * e2[2] - e1[2] * e2[1]) * dx + (e1[2] * e2[0] - e1[0] * e2[2]) * dy + (e1[0] * e2[1] - e1[1] * e2[0]) * dz;
+      if (dot >= 0) quad(a, b, c, d, k); else quad(d, c, b, a, k);
+    };
+    for (let e = 0; e + 1 < CASERMA.length; e++) {
+      const [ax, az] = CASERMA[e], [bx, bz] = CASERMA[e + 1], len = Math.hypot(bx - ax, bz - az);
+      const ux = (bx - ax) / len, uz = (bz - az) / len;
+      let nx = -uz, nz = ux; // verso l'interno della caserma
+      if ((CASERMA_IN[0] - ax) * nx + (CASERMA_IN[1] - az) * nz < 0) { nx = -nx; nz = -nz; }
+      const n = Math.round(len / 4.5);
+      for (let k = 0; k < n; k++) {
+        const t0 = (k / n) * len, t1 = ((k + 1) / n) * len;
+        const at = (t: number, o: number) => [ax + ux * t + nx * o, az + uz * t + nz * o];
+        let o = 0.3; // dalla linea OSM verso l'interno finché il muro non tocca strada o marciapiede
+        while (o <= 3 && [t0, (t0 + t1) / 2, t1].some((t) => [0, TW].some((d) => paved(...(at(t, o + d) as [number, number]))))) o += 0.25;
+        if (o > 3) continue;
+        const [x0, z0] = at(t0, o), [x1, z1] = at(t1, o), y0 = level(x0, z0) - 0.3, y1 = level(x1, z1) - 0.3;
+        const P = (x: number, z: number, y: number, d: number) => [x + nx * d, y, z + nz * d];
+        const wall = (d: number, h0: number, h1: number, c: THREE.Color, s: number) =>
+          face(P(x0, z0, y0 + h0, d), P(x1, z1, y1 + h0, d), P(x1, z1, y1 + h1, d), P(x0, z0, y0 + h1, d), c, nx * s, 0, nz * s);
+        wall(0, 0, HT, cIntonaco, -1);           // faccia sulla strada
+        wall(TW, 0, HT, cIntonaco, 1);           // faccia interna
+        wall(-0.07, HT, HT + CAP, cCap, -1);     // copertina
+        wall(TW + 0.07, HT, HT + CAP, cCap, 1);
+        face(P(x0, z0, y0 + HT + CAP, -0.07), P(x1, z1, y1 + HT + CAP, -0.07), P(x1, z1, y1 + HT + CAP, TW + 0.07), P(x0, z0, y0 + HT + CAP, TW + 0.07), cCap, 0, 1, 0);
+        // lesena all'inizio del pezzo: sporge LO verso la strada
+        const lx1 = x0 + ux * LP, lz1 = z0 + uz * LP, Q = (x: number, z: number, h: number, d: number) => [x + nx * d, y0 + h, z + nz * d];
+        face(Q(x0, z0, 0, -LO), Q(lx1, lz1, 0, -LO), Q(lx1, lz1, HT, -LO), Q(x0, z0, HT, -LO), cLesena, -nx, 0, -nz);
+        face(Q(x0, z0, 0, 0), Q(x0, z0, 0, -LO), Q(x0, z0, HT, -LO), Q(x0, z0, HT, 0), cLesena, -ux, 0, -uz);
+        face(Q(lx1, lz1, 0, -LO), Q(lx1, lz1, 0, 0), Q(lx1, lz1, HT, 0), Q(lx1, lz1, HT, -LO), cLesena, ux, 0, uz);
+        solid.push([(x0 + x1) / 2 + nx * TW / 2, (y0 + y1) / 2 + HT / 2, (z0 + z1) / 2 + nz * TW / 2, TW / 2 + LO / 2, HT / 2 + 0.3, (t1 - t0) / 2, Math.atan2(ux, uz)]);
+      }
     }
   }
   const geo = new THREE.BufferGeometry();

@@ -81,6 +81,11 @@ export function groundSurface(base: N, paving = false, wc?: N): { colorNode: N; 
     // Le lastre misurano ~0,5 × 0,25 m nella texture: 2 m per ripetizione. Vernice e cordoli (molto chiari) restano lisci.
     rest = mix(k(pv, GRAIN.paving), k(d.r, 0.3), smoothstep(0.5, 0.65, luma));
     pavR = mix(float(0.78).add(pv.mul(0.16)), float(0.82), smoothstep(0.5, 0.65, luma)); // ticket 32: d'asciutto la pietra è opaca
+    // Spartitraffico dei viali a palme (ticket 35, colore più verde che rosso): terra con ciuffi d'erba, non lastre.
+    const wSoil = smoothstep(0.0, 0.02, baseRgb.g.sub(baseRgb.r));
+    const tuft = mx_noise_float(p.mul(1.4)).add(mx_noise_float(p.mul(4.1)).mul(0.5));
+    rest = mix(rest, k(d.g, GRAIN.ground).add(m.mul(BLOTCH.ground)).add(tuft.mul(0.3)), wSoil);
+    pavR = mix(pavR, float(0.97), wSoil);
   } else if (!wc) {
     // Basolato trapanese (grandi basole calcaree ~65×35 cm) e selciato ericino (piccoli conci/ciottoli ~20 cm)
     pav ??= load(pavUrl);

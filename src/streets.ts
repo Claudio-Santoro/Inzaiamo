@@ -22,12 +22,14 @@ export const ROAD_COLOR = '#524f4b'; // grigio caldo: sotto il cielo un grigio f
 // Ticket 32: pietra più calda e meno chiara (sotto il sole la pietra chiara bruciava in bianco-azzurro). Basolato e
 // selciato restano poco saturi (croma lineare < 0,06): ground.ts li riconosce dal colore.
 const C_ROAD = rgb(ROAD_COLOR), C_BASOLATO = rgb('#8d8a82'), C_ERICE_PAVE = rgb('#89847b');
-const C_WALK = rgb('#a99f90'), C_KERB = rgb('#c8c1b3'), C_PAINT = rgb('#ecebe6'), C_SHOULDER = rgb('#8c8577');
+const C_WALK = rgb('#a99f90'), C_MEDIAN = rgb('#6b6a45'), C_KERB = rgb('#c8c1b3'), C_PAINT = rgb('#ecebe6'), C_SHOULDER = rgb('#8c8577');
 /** Tipi di triangolo (per la verifica della rete). */
 export const CAT = { road: 1, junction: 2, walk: 3, kerb: 4, shoulder: 5, paint: 6 } as const;
 
 // Classifica la pavimentazione reale per strada (0 = asfalto, 1 = basolato centro storico, 2 = acciottolato Erice).
 const ASPHALT_PERIMETER = /Lungomare|Dante Alighieri|Ammiraglio Staiti|Regina Elena|XXX Gennaio|Vittorio Emanuele.*Piazza|Piazza Vittorio Emanuele|Regina Margherita|Fardella/i;
+/** Viali a palme: spartitraffico in aiuola d'erba con Washingtonia fitte (video dell'utente del 2026-12-08, ticket 35). */
+export const VIALI_A_PALME = /Giovanbattista Fardella|Piersanti Mattarella/;
 const HISTORIC_PAVED = /Corso Vittorio Emanuele|Via Torrearsa|Via Giuseppe Garibaldi|Mercato del Pesce|Saturno|San Francesco|Badiella|Botteghelle|Cassaretto|Via Cuba|Via Tintori|Via Judica/i;
 function roadSurface(r: Road, isBare: boolean): 0 | 1 | 2 {
   if (isBare || !r.pts.length) return 0;
@@ -101,7 +103,7 @@ export function streetDetails(roads: Road[], hill: boolean[] = [], builtUp: (p: 
   roads.forEach((r, id) => { for (const p of r.pts) if (node(p).n > 1) { const k = nk(p); if (!atNode.has(k)) atNode.set(k, new Set()); atNode.get(k)!.add(id); } });
   const F = builder(), A = builder(), H = builder(); // dettagli in piano, asfalto in piano, tutto in salita
   // Arredo: [x, z, rotazione attorno a y, quota]. Lampione: braccio (+x locale) verso la strada. Auto: muso (+z locale) lungo la strada.
-  const lamps: [number, number, number, number][] = [], parked: [number, number, number, number][] = [];
+  const lamps: [number, number, number, number][] = [], parked: [number, number, number, number][] = [], medians: Pt[] = [];
   const guardSpans: { pts: P3[]; ns: Pt[]; side: number; hw: number; sideW: number }[] = [];
   type End = { p: P3; d: Pt; sn: Pt; src: number; eid: number; side: number; start: boolean; hill: boolean };
   const ends = new Map<string, End[]>(); // per incrocio: gli angoli delle bocche, con la direzione verso il centro
@@ -190,24 +192,42 @@ export function streetDetails(roads: Road[], hill: boolean[] = [], builtUp: (p: 
       // in salita il lato non entra nemmeno nei lati delle altre strade, né in un'altra gamba della stessa (tornanti)
       const st = [0];
       for (let i = 1; i < t.length; i++) st.push(st[i - 1] + Math.hypot(t[i][0] - t[i - 1][0], t[i][1] - t[i - 1][1]));
+      const medW: number[] = [];
       const kind = t.slice(1).map((_, i) => {
         const m = mid(t[i], t[i + 1]), nm = mid2(ns[i], ns[i + 1]);
         // accanto alla bocca di un incrocio il lato tocca per forza le strade che vi arrivano (l'angolo lo raccorda):
         // quelle non contano, le altre sì
         const ex = new Set<number>([...(st[i] < 4 && node(e.pts[0]).n > 1 ? atNode.get(nk(e.pts[0]))! : []), ...(st[st.length - 1] - st[i + 1] < 4 && node(e.pts[e.pts.length - 1]).n > 1 ? atNode.get(nk(e.pts[e.pts.length - 1]))! : [])]);
         if ([m, t[i], t[i + 1]].some((p, k) => [0.5, 1.5].some((f) => inHull(off(p, k ? ns[i + k - 1] : nm, s * (hw + f)), own)))) return 0;
+        // 3: spartitraffico di un viale a palme (oltre il lato c'è l'altra carreggiata con lo stesso nome), anche dove OSM
+        // non ha case; largo quanto lo spazio fra le due carreggiate, al più quanto un marciapiede
+        const name = roads[e.id].name, twin = (id: number) => roads[id].name === name;
+        if (!up && !bare(e.id) && VIALI_A_PALME.test(name) && onRoad(off(m, nm, s * (hw + 4)), e.id, twin)) {
+          const gap = [sw, 1.75, 1.5, 1.25, 1, 0.75, 0.5].find((f) => [t[i], m, t[i + 1]].every((p) => !onRoad(off(p, nm, s * (hw + f)), e.id, twin)));
+          if (gap) { medW[i] = gap; return 3; }
+        }
         if (up ? [[t[i], ns[i], st[i]], [m, nm, (st[i] + st[i + 1]) / 2], [t[i + 1], ns[i + 1], st[i + 1]]].some(([p, n, sv]) => [0.5, 1].some((f) => onSide(off(p as P3, n as Pt, s * (hw + sw * f)), e.id, e.s0 + r0 + (sv as number), 0.5, ex)))
           : [[t[i], ns[i]], [m, nm], [t[i + 1], ns[i + 1]]].some(([p, n]) => [0.3, 1, 2].some((f) => onRoad(off(p as P3, n as Pt, s * (hw + f)), e.id)))) return 0;
         return !bare(e.id) && e.w >= 7 && builtUp([m[0], m[1]]) ? 1 : up ? 2 : 0; // 1 marciapiede, 2 banchina
       });
-      let i0 = -1; // inizio del tratto di marciapiede
+      let i0 = -1; // inizio del tratto di marciapiede (o di spartitraffico)
       const flush = (i1: number) => {
-        if (i0 >= 0 && i1 > i0) { const run = t.slice(i0, i1 + 1); if (up) sidewalk(B, sub(E, i0), run.length, s * hw, s * (hw + sw), eid); else { const st = straighten(run); sidewalk(B, edOf(st), st.length, s * hw, s * (hw + sw), eid); } }
+        const med = kind[i0] === 3, c = med ? C_MEDIAN : C_WALK, w = med ? Math.min(...medW.slice(i0, i1)) : sw;
+        if (i0 >= 0 && i1 > i0) { const run = t.slice(i0, i1 + 1); if (up) sidewalk(B, sub(E, i0), run.length, s * hw, s * (hw + w), eid, c); else { const st = straighten(run); sidewalk(B, edOf(st), st.length, s * hw, s * (hw + w), eid, c); } }
         i0 = -1;
       };
       for (let i = 0; i + 1 < t.length; i++) {
-        if (kind[i] !== 1) { flush(i); continue; }
+        if (kind[i] !== 1 && kind[i] !== 3) { flush(i); continue; }
+        if (i0 >= 0 && kind[i] !== kind[i0]) flush(i);
         const m = mid(t[i], t[i + 1]), nm = mid2(ns[i], ns[i + 1]);
+        if (kind[i] === 3) { // spartitraffico: niente lampioni, a metà fra le due carreggiate le palme (vegetation.ts)
+          for (const f of [0.25, 0.75]) { // pezzi da ~10 m: un punto ogni ~5 m
+            const q = [t[i][0] + (t[i + 1][0] - t[i][0]) * f, t[i][1] + (t[i + 1][1] - t[i][1]) * f];
+            medians.push([q[0] + nm[0] * s * (hw + medW[i] * 0.5), q[1] + nm[1] * s * (hw + medW[i] * 0.5)]);
+          }
+          if (i0 < 0) i0 = i;
+          continue;
+        }
         const bi = extra.length ? baseOf(i) : i; // con le stazioni fitte delle bocche inclinate: il pezzo di prima
         if (bi >= 0 && (bi + (s > 0 ? 0 : every / 2)) % every === 0) { // un lampione ogni 40 m per lato, sfalsati
           const p = off(m, nm, s * (hw + sw - 0.45));
@@ -337,7 +357,7 @@ export function streetDetails(roads: Road[], hill: boolean[] = [], builtUp: (p: 
   // verticale e salgono sul piano; la scocca sta più in alto. Con le pareti erano 3 triangoli su 4 (memoria di Jolt).
   const solid = oneFace([...F.solid, ...H.solid], false);
   return {
-    geometry: geometry(F), asphalt: geometry(A), lamps, parked, solid, chains, guardSpans,
+    geometry: geometry(F), asphalt: geometry(A), lamps, parked, medians, solid, chains, guardSpans,
     /** In salita: geometria (con colori), fisica dell'asfalto e delle banchine, tipo e proprietario di ogni triangolo. */
     hill: { pos: H.pos, col: H.col, road: Float32Array.from(H.road), cat: H.cat, own: H.own },
     /** Tutti i pezzi per la verifica della rete (in piano: dettagli e asfalto). */
@@ -374,8 +394,8 @@ function cornerCurve(a: { p: P3; d: Pt }, b: { p: P3; d: Pt }, chord: number): P
   });
 }
 
-function sidewalk(B: Builder, ed: Ed, n: number, o0: number, o1: number, own: number) {
-  strip(B, ed, n, o0, o1, KERB, C_WALK, CAT.walk, own);
+function sidewalk(B: Builder, ed: Ed, n: number, o0: number, o1: number, own: number, top = C_WALK) {
+  strip(B, ed, n, o0, o1, KERB, top, CAT.walk, own);
   wall(B, ed, n, o0, C_KERB, own);
   for (const i of [0, n - 1]) { // testate, per non vedere la lastra "sospesa"
     const a = ed(i, o0), b = ed(i, o1);
@@ -585,8 +605,8 @@ function ribbonTest(roads: Road[]) {
         }
     }
   });
-  return (p: P3 | Pt, skip: number) => (grid.get(Math.floor(p[0] / CELL) + ',' + Math.floor(p[1] / CELL)) ?? []).some(([a, b, h, id]) => {
-    if (id === skip) return false;
+  return (p: P3 | Pt, skip: number, only?: (id: number) => boolean) => (grid.get(Math.floor(p[0] / CELL) + ',' + Math.floor(p[1] / CELL)) ?? []).some(([a, b, h, id]) => {
+    if (id === skip || (only && !only(id))) return false;
     const dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz || 1;
     const t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / l2;
     return t >= 0 && t <= 1 && Math.abs((p[0] - a[0]) * dz - (p[1] - a[1]) * dx) / Math.sqrt(l2) <= h;

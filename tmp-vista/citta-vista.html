@@ -27,7 +27,7 @@ const [terrain, data, salita] = await Promise.all([
 ]);
 
 const scene = new THREE.Scene();
-const sky = setupSky(r, scene);
+const sky = setupSky(r, scene); window.__sky = sky; window.__scene = scene;
 const bd = createBackdrop(scene, terrain.backdrop(), data);
 const dummyWorld = {
   createStaticBox() {},

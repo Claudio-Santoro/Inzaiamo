@@ -32,6 +32,8 @@ export type UrbanGreen = {
   trees: [number, number, Species][];
   greens: { k: string; pts: [number, number][] }[];
   promenades: { pts: [number, number][]; w: number }[];
+  /** Spartitraffico dei viali a palme, un punto ogni ~5 m (streets.ts). */
+  medians: [number, number][];
   onLand: (x: number, z: number) => boolean;
 };
 
@@ -105,7 +107,7 @@ function frond(g: G, len: number, w: number, yaw: number, pitch: number, base: [
   const cy = Math.cos(yaw), sy = Math.sin(yaw);
   const put = ([x, y, z]: [number, number, number], f: number) => {
     const wx = base[0] + x * cy + z * sy, wz = base[2] - x * sy + z * cy, wy = base[1] + y;
-    n3.set(wx - base[0], 1.4, wz - base[2]).normalize(); // normale "a ombrello" dal centro della chioma
+    n3.set(wx - base[0], 0.6, wz - base[2]).normalize(); // normale "a ombrello" dal centro della chioma, poco verso il cielo: le fronde viste da sotto non si accendono (ticket 35)
     cA.set(c0).lerp(cB.set(c1), f);
     g.pos.push(wx, wy, wz); g.nor.push(n3.x, n3.y, n3.z); g.col.push(cA.r, cA.g, cA.b); g.leaf.push(0.4 + 0.6 * f);
   };
@@ -151,10 +153,11 @@ function buildCypressGeo() {
 function buildPalmGeo() {
   const g = newG();
   solid(g, cyl(0.3, 0.42, 7.2, 8).translate(0, 3.6, 0), '#5e5244', '#8a7a62', 0, 7.2);
-  solid(g, new THREE.ConeGeometry(0.75, 1.3, 8, 1, true).rotateX(Math.PI).translate(0, 6.9, 0), '#5a4a32', '#7a6640', 6.2, 7.6, 0.1);
+  // gonna di fronde secche lunga e bruna, come le Washingtonia di Via Fardella (ticket 35)
+  solid(g, new THREE.ConeGeometry(0.8, 2.4, 8, 1, true).rotateX(Math.PI).translate(0, 6.4, 0), '#3e3428', '#66563f', 5.2, 7.6, 0.1);
   for (let k = 0; k < 12; k++) {
     const up = k % 2 === 0;
-    frond(g, up ? 4.0 : 4.5, 0.82, k * 0.5236 + (up ? 0 : 0.26), up ? 0.8 : 0.3, [0, 7.45, 0], up ? 0.5 : 0.65, '#2c4a22', up ? '#5f8238' : '#557634');
+    frond(g, up ? 4.0 : 4.5, 0.82, k * 0.5236 + (up ? 0 : 0.26), up ? 0.8 : 0.3, [0, 7.45, 0], up ? 0.5 : 0.65, '#1f3819', up ? '#46662b' : '#3e5c27');
   }
   return toGeo(g);
 }
@@ -569,6 +572,9 @@ export function buildVegetation(
         along += len;
       }
     }
+
+    // Spartitraffico dei viali a palme: Washingtonia fitte dove OSM non ha alberi (Corso Mattarella).
+    for (const [x, z] of u.medians) if (free(x, z, 3.6)) put(x, z, 'palm', 141, SOLID_TREE);
 
     const polyArea = (P: [number, number][]) => Math.abs(P.reduce((s, [x, z], i) => { const [x2, z2] = P[(i + 1) % P.length]; return s + x * z2 - x2 * z; }, 0)) / 2;
     const inside = ([x, z]: [number, number], P: [number, number][]) => {

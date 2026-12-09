@@ -70,6 +70,7 @@ La spec della **v1 giocabile** di Inzaiamo (takedown stile Burnout in città ita
     - 22, draw call.
 
 - Traffico civile agli incroci (precedenze) e densità per preset: aperto nel [ticket 34](issues/34-traffico-incroci-densita.md).
+- Fardella e Mattarella fedeli al video dell'utente (palme sugli spartitraffico, tramonto, edifici e muro della caserma su Mattarella): aperto nel [ticket 35](issues/35-video-fardella-mattarella.md).
 - Audio: motori, sgommate, crash (bundle GDC di Sonniss), Web Audio e mix su mobile: aperto nel [ticket 29](issues/29-audio.md).
 - Garage e modelli delle auto: stile, provenienza, licenze, personalizzazione.
 - Ordine e taglio delle altre città (Palermo con la v1.1, poi Catania, Napoli, Roma) e quali circuiti per ognuna.

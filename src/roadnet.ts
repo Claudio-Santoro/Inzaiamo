@@ -22,6 +22,7 @@ export const SIDE = 2; // marciapiede o banchina in piano/abitato (m)
 export const roadWidth = (r: { name: string; w: number }) =>
   /Strada Provinciale 3\b/.test(r.name) ? Math.min(r.w, 8)
   : /Strada (Provinciale|Regionale)/.test(r.name) ? Math.min(r.w, 9)
+  : /Corso Piersanti Mattarella/.test(r.name) ? Math.min(r.w, 7) // carreggiate a 9,4 m: con 11 m coprivano lo spartitraffico (ticket 35)
   : r.w;
 export const sideWidth = (isBare: boolean) => (isBare ? 1.2 : SIDE);
 export const junctionRadius = (hw: number) => hw + SIDE + 0.5;

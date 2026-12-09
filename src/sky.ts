@@ -35,11 +35,13 @@ const PRESETS: Record<MoodId, Preset> = {
     sunCol: '#ffd6a6', sunInt: 3.15, envInt: 0.16, refl: 0.42, haze: HAZE, fogNear: 300, fogFar: 1800,
     wet: 0, night: 0, hemiSky: '#cbd9e6', hemiGnd: '#b09a76', hemiInt: 0.62,
   },
-  // Tramonto dorato sulle Egadi: sole bassissimo, cielo ambra-viola, prime finestre accese, leggero velo umido costiero.
+  // Tramonto sulle Egadi: sole bassissimo, cielo ambra-viola, prime finestre accese, leggero velo umido costiero.
+  // Ticket 35 (video dell'utente su Fardella e Mattarella alle 17:11 di dicembre): la luce del sole radente è poca e
+  // rosata, le strade restano grigio scuro e l'ombra è lavanda; prima il cielo ambra (envInt 0,5) tingeva tutto d'arancio.
   sunset: {
     elev: 6.5, azim: -76, turb: 9.0, ray: 2.8, mie: 0.018, mieG: 0.88, clouds: 0.35,
-    sunCol: '#ff964a', sunInt: 2.35, envInt: 0.50, refl: 0.50, haze: '#cfa08e', fogNear: 260, fogFar: 1700,
-    wet: 0.28, night: 0.48, hemiSky: '#e8a484', hemiGnd: '#5c4b44', hemiInt: 0.24,
+    sunCol: '#ff9a78', sunInt: 0.55, envInt: 0.035, refl: 0.50, haze: '#b9a0a6', fogNear: 260, fogFar: 1700,
+    wet: 0.28, night: 0.48, hemiSky: '#9c93bf', hemiGnd: '#4a4246', hemiInt: 1.1,
   },
   // Vera sera notturna dopo la pioggia: cielo blu notte profondo con luna e stelle (zero toni tramonto), pozzanghere a specchio.
   night: {

@@ -312,7 +312,9 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
   const coast = (data.land ?? []).flat();
   const nearSea = ([x, z]: Pt) => coast.some(([a, b]) => Math.abs(a - x) < 90 && Math.abs(b - z) < 90 && Math.hypot(a - x, b - z) < 90);
   const SPECIES: Record<string, Species> = { p: 'palm', f: 'ficus', o: 'olive', n: 'pine', b: 'broad' };
-  const osmTrees = (data.trees ?? []).map(([x, z], i): [number, number, Species] => [x, z, SPECIES[data.treeKinds?.[i] ?? '_'] ?? (nearSea([x, z]) ? 'palm' : 'broad')]);
+  // Sugli spartitraffico dei viali a palme (Fardella) OSM li dà latifoglie: sono Washingtonia (video dell'utente, ticket 35).
+  const onMedian = ([x, z]: Pt) => details.medians.some(([a, b]) => Math.abs(a - x) < 6 && Math.abs(b - z) < 6);
+  const osmTrees = (data.trees ?? []).map(([x, z], i): [number, number, Species] => [x, z, onMedian([x, z]) ? 'palm' : SPECIES[data.treeKinds?.[i] ?? '_'] ?? (nearSea([x, z]) ? 'palm' : 'broad')]);
   const palms = (data.trees ?? []).filter(nearSea);
   const trees = (data.trees ?? []).filter((p) => !nearSea(p));
   world.createStaticCompound(palms.map(([x, z]) => ({ x, y: 1.5, z, hx: 0.25, hy: 1.5, hz: 0.25 })));
@@ -325,6 +327,7 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
     trees: osmTrees,
     greens: data.greens ?? [],
     promenades: data.roads.filter((r) => /Lungomare|Dante Alighieri|Regina Elena/i.test(r.name)),
+    medians: details.medians,
     onLand: (x, z) => polys.some((pts) => inPoly([x, z], pts)),
   });
   // alberi e oleandri nuovi: solidi come gli alberi OSM (aggiunti dopo, l'ordine dei corpi esistenti non cambia)
