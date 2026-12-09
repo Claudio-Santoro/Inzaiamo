@@ -6,8 +6,7 @@
 import * as THREE from 'three/webgpu';
 import { SkyMesh } from 'three/addons/objects/SkyMesh.js';
 import {
-  uniform, positionLocal, normalize, smoothstep, mix, color, float, dot, vec3, vec4, fract, sin, floor, mx_noise_float, max, Fn, modelViewProjection,
-  positionWorld, cameraPosition,
+  uniform, positionLocal, normalize, smoothstep, mix, color, float, dot, vec3, fract, sin, floor, mx_noise_float, max, Fn, modelViewProjection,
 } from 'three/tsl';
 import { wetness } from './ground';
 import { nightMix } from './facades';
@@ -25,8 +24,6 @@ type Preset = {
   elev: number; azim: number; turb: number; ray: number; mie: number; mieG: number; clouds: number;
   sunCol: string; sunInt: number; envInt: number; refl: number; haze: string; fogNear: number; fogFar: number;
   wet: number; night: number; hemiSky: string; hemiGnd: string; hemiInt: number;
-  /** Tinta del cielo visto (ticket 36): [verso l'orizzonte, in alto, quanto]. Moltiplica il colore fisico di SkyMesh. */
-  tint?: [string, string, number, string?];
   /** Cielo da cui nasce la luce d'ambiente, se diverso da quello che si vede: [altezza del sole, turb, ray, mie, mieG]. */
   envSky?: [number, number, number, number, number];
 };
@@ -45,14 +42,14 @@ const PRESETS: Record<MoodId, Preset> = {
   // rosata, le strade restano grigio scuro e l'ombra è lavanda; prima il cielo ambra (envInt 0,5) tingeva tutto d'arancio.
   // La luce d'ambiente viene dal cielo col sole a 19° (`envSky`): con quello del tramonto l'asfalto restava bruno anche
   // opaco e asciutto; più alto vira al ciano, più basso al giallo. Asciutto: nel video la strada non luccica.
-  // Ticket 36: sole a 3,5° con disco rosso-arancio, cielo tinto (`tint`) rosso all'orizzonte e viola in alto, luce
-  // diretta rosso-arancio e meno emisfero: scena più scura di prima (Mattarella 41 → 37) e asfalto ancora grigio.
-  // Ticket 46 (ciclo del giorno) parte da qui.
+  // Ticket 36: sole a 1,5° sulle Egadi, stessa aria di prima. Il cielo va dall'azzurro-verde in alto al giallo e
+  // all'arancio-rosso sull'orizzonte (lo screenshot dell'utente che gli piaceva). Il mare lo riflette (seconda mappa).
+  // Scartate la tinta rossa-viola e la luce più bassa: troppo scuro per l'utente. Ticket 46 (ciclo del giorno) parte da qui.
   sunset: {
-    elev: 3.5, azim: -76, turb: 12, ray: 3.0, mie: 0.012, mieG: 0.96, clouds: 0.35,
-    sunCol: '#ff6a3a', sunInt: 0.3, envInt: 0.02, refl: 0.35, haze: '#b9a0a6', fogNear: 260, fogFar: 1700,
-    wet: 0, night: 0.48, hemiSky: '#aa96cc', hemiGnd: '#4f4a52', hemiInt: 0.95,
-    envSky: [19, 9.0, 2.8, 0.018, 0.88], tint: ['#ff5a3c', '#c08ad0', 1, '#ff9a40'],
+    elev: 1.5, azim: -76, turb: 9.0, ray: 2.8, mie: 0.018, mieG: 0.88, clouds: 0.35,
+    sunCol: '#ff8a5a', sunInt: 0.3, envInt: 0.02, refl: 0.50, haze: '#b9a0a6', fogNear: 260, fogFar: 1700,
+    wet: 0, night: 0.48, hemiSky: '#aa96cc', hemiGnd: '#4f4a52', hemiInt: 1.1,
+    envSky: [19, 9.0, 2.8, 0.018, 0.88],
   },
   // Vera sera notturna dopo la pioggia: cielo blu notte profondo con luna e stelle (zero toni tramonto), pozzanghere a specchio.
   night: {
@@ -146,21 +143,6 @@ export function setupSky(renderer: THREE.WebGPURenderer, scene: THREE.Scene) {
   }
   skyMat.depthTest = false;
   skyMat.depthWrite = false;
-  // Tinta verticale del tramonto (ticket 36): SkyMesh non arriva al rosso in basso e al viola in alto; spenta (0) di giorno
-  // e mentre si genera la luce d'ambiente, così l'asfalto non si arrossa.
-  const tintAmt = uniform(0), tintLow = uniform(new THREE.Color(1, 1, 1)), tintHigh = uniform(new THREE.Color(1, 1, 1));
-  // Il disco di SkyMesh è così luminoso che la mappatura tonale lo fa sempre bianco: al tramonto ci si disegna sopra un
-  // disco rosso-arancio (raggio ~1°, il sole basso sembra più grande) col bordo sfumato.
-  const origColor = skyMat.colorNode!, discCol = uniform(new THREE.Color(1, 1, 1));
-  skyMat.colorNode = Fn(() => {
-    const dir = normalize(positionWorld.sub(cameraPosition));
-    const tint = mix(tintLow as any, tintHigh as any, smoothstep(0.0, 0.6, dir.y));
-    const raw = (origColor as any).rgb.mul(mix(vec3(1, 1, 1), tint, tintAmt));
-    // alone del sole compresso tenendo la tinta (sopra 1,4 diventava bianco): resta rosso-arancio
-    const peak = max(raw.r, max(raw.g, raw.b)), col = mix(raw, raw.mul(float(1.4).div(max(peak, 1.4))), tintAmt);
-    const disc = smoothstep(0.99968, 0.99976, dot(dir, sunDirection)).mul(tintAmt);
-    return vec4(mix(col, discCol as any, disc) as any, 1.0);
-  })();
   sky.scale.setScalar(1800);
   sky.frustumCulled = false;
   sky.renderOrder = -10; // prima dei fondali (backdrop.ts), che non scrivono profondità
@@ -189,7 +171,7 @@ export function setupSky(renderer: THREE.WebGPURenderer, scene: THREE.Scene) {
     const p = PRESETS[id];
     const isNight = id === 'night';
     sunDir.setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - p.elev), THREE.MathUtils.degToRad(p.azim));
-    sunDirection.value.copy(sunDir).normalize(); // prima delle mappe d'ambiente: il disco del tramonto lo usa
+    sunDirection.value.copy(sunDir).normalize();
     sky.visible = !isNight;
     nightDome.visible = isNight;
 
@@ -213,7 +195,6 @@ export function setupSky(renderer: THREE.WebGPURenderer, scene: THREE.Scene) {
     // `envSky`: la luce d'ambiente nasce da un altro cielo (al tramonto sole a 19° e aria del vecchio tramonto: la cupola
     // rossa faceva l'asfalto bruno-arancio, ticket 35 e 36). Poi il cielo che si vede torna com'è.
     const sk = !isNight && p.envSky;
-    tintAmt.value = 0;
     if (sk) {
       sky.sunPosition.value.setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - sk[0]), THREE.MathUtils.degToRad(p.azim));
       [sky.turbidity.value, sky.rayleigh.value, sky.mieCoefficient.value, sky.mieDirectionalG.value] = sk.slice(1);
@@ -223,7 +204,6 @@ export function setupSky(renderer: THREE.WebGPURenderer, scene: THREE.Scene) {
       sky.sunPosition.value.copy(sunDir);
       [sky.turbidity.value, sky.rayleigh.value, sky.mieCoefficient.value, sky.mieDirectionalG.value] = [p.turb, p.ray, p.mie, p.mieG];
     }
-    if (p.tint) { tintLow.value.set(p.tint[0]); tintHigh.value.set(p.tint[1]); tintAmt.value = p.tint[2]; discCol.value.set(p.tint[3] ?? '#ffffff').multiplyScalar(1.4); }
     // con `envSky` i riflessi (auto, vetri, mare) vengono dal cielo che si vede, in una seconda mappa
     const nextRefl = sk ? pmrem.fromScene(envScene, 0.02) : null;
     if (envRT) envRT.dispose();

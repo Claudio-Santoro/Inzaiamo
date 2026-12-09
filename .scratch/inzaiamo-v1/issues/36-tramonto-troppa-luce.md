@@ -73,3 +73,29 @@ Da verificare:
   seconda mappa nei riflessi, al posto della prima.
 - `npm test`: 4/5. Il test di guida va in timeout (7–30 fps, load 7–11 con altre sessioni attive) e fallisce allo
   stesso modo anche sulla versione committata, quindi non dipende da questo ticket.
+
+### Correzione del 2026-12-09 (dopo il deploy di `8293a31`)
+
+L'utente ha bocciato il cielo rosso-viola perché **troppo scuro**. Come riferimento ha mandato un suo screenshot di una
+versione precedente, dalla collina verso le Egadi: cielo azzurro-verde in alto, poi giallo e arancio-rosso
+sull'orizzonte, sole piccolo sulle isole, mare arancio.
+
+Cosa ho rifatto:
+- **Cielo**: stessa aria di prima (`turb 9, ray 2,8, mie 0,018, mieG 0,88`) col sole più basso, a 1,5° (prima 6,5°).
+- **Tolte** la tinta rossa-viola e il disco arancio disegnato a mano.
+- **Luce della scena**: emisfero 1,1 e riflessi 0,50, come prima del ticket 36. Luce diretta `#ff8a5a`.
+- **Restano** la luce d'ambiente da `envSky`, che tiene l'asfalto grigio, e la seconda mappa per i riflessi, da cui il
+  mare arancio.
+- Nuovo punto di scatto `h1-colle`: sulla SP31, verso le Egadi.
+
+Luce media degli scatti (`tmp-vista/t36/chiaro`):
+
+| punto | prima del 36 | rosso-viola | chiaro |
+|---|---|---|---|
+| m1 | 37 | 33 | 36 |
+| m2 | 41 | 37 | 41 |
+| f1 | 62 | 50 | 59 |
+| f2 | 63 | 45 | 56 |
+| s0 | 51 | 31 | 41 |
+| s1 mare | 136 | 57 | 106 |
+| h1 colle | – | – | 78 |
