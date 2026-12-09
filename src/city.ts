@@ -14,7 +14,7 @@ import { buildVegetation, type Vegetation, type Species } from './vegetation';
 import { buildUrbanProps, extraParkedSpots } from './urbanProps';
 import { cullCells, mergeContiguousCells, type CullCell } from './graphics';
 import { buildGuardrails, buildSignGeometries, createStreetHardwareMaterial, mapToSteelUV, placeItalianSigns, type SignKind } from './signage';
-import { hazeColor, reflectSky } from './sky';
+import { hazeColor, reflectSky, reflectSkyOnSea } from './sky';
 import { positionWorld, cameraPosition, distance, smoothstep, mix, color, float, time, mx_noise_vec3, mx_noise_float, vec2, vec3, normalize, transformNormalToView } from 'three/tsl';
 
 type Pt = [number, number];
@@ -90,7 +90,9 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
     b.name = 'spiaggia';
     scene.add(b);
   }
-  scene.add(Object.assign(sea(), { name: 'mare' }));
+  const seaMesh = Object.assign(sea(), { name: 'mare' });
+  reflectSkyOnSea(seaMesh.material);
+  scene.add(seaMesh);
   // Abitato: celle di 20 m con un vertice di edificio entro una cella. Fuori, niente marciapiedi né arredo, e in salita
   // le strade hanno la sezione completa (banchine e scarpate).
   const built = new Set<number>(), bk = (x: number, z: number) => (Math.floor(x / 20) + 4096) * 8192 + Math.floor(z / 20) + 4096;
