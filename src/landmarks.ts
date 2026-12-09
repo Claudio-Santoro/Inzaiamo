@@ -35,9 +35,10 @@ export type LandmarkSpec = {
   uplight?: number;
 };
 
-// Stazioni della Funivia Trapani–Erice (Casa Santa → piazzale Porta Trapani, 2,80 km in linea retta, libere dalle carreggiate).
-const FUNIVIA_VALLE: [number, number] = [2503.8, -807.1];
-const FUNIVIA_MONTE: [number, number] = [5042.0, -1950.0];
+// Stazioni della Funivia Trapani–Erice ai capi della linea OSM `aerialway=gondola` (way 933137166, ticket 49): valle in Via
+// Capua a Casa Santa, monte sotto Porta Trapani; prima la valle era 318 m più su verso il monte.
+const FUNIVIA_VALLE: [number, number] = [2300.3, -562.8];
+const FUNIVIA_MONTE: [number, number] = [5036.1, -1910.2];
 const FUNIVIA_YAW = Math.atan2(FUNIVIA_MONTE[0] - FUNIVIA_VALLE[0], FUNIVIA_MONTE[1] - FUNIVIA_VALLE[1]);
 
 /** Tutti i landmark GLB di Trapani ed Erice (coordinate di gioco, m). */
@@ -54,8 +55,8 @@ export const LANDMARKS: LandmarkSpec[] = [
   { name: 'Real Duomo di Erice', url: duomoUrl, x: 5178.0, z: -1984.0, yaw: -0.78, hideRadius: 24 },
   { name: 'Torri del Balio', url: balioUrl, x: 5681.5, z: -1880.0, yaw: -0.22, hideRadius: 22 },
   { name: 'Castello di Venere', url: castelloUrl, x: 5786.1, z: -1813.5, yaw: -0.71, hideRadius: 55, uplight: 1.2 },
-  { name: 'Funivia Valle', url: funiviaUrl, x: FUNIVIA_VALLE[0], z: FUNIVIA_VALLE[1], yaw: FUNIVIA_YAW + Math.PI },
-  { name: 'Funivia Monte', url: funiviaUrl, x: FUNIVIA_MONTE[0], z: FUNIVIA_MONTE[1], yaw: FUNIVIA_YAW },
+  { name: 'Funivia Valle', url: funiviaUrl, x: FUNIVIA_VALLE[0], z: FUNIVIA_VALLE[1], yaw: FUNIVIA_YAW + Math.PI, hideRadius: 14 },
+  { name: 'Funivia Monte', url: funiviaUrl, x: FUNIVIA_MONTE[0], z: FUNIVIA_MONTE[1], yaw: FUNIVIA_YAW, hideRadius: 12 },
 ];
 
 /** Ritorna true se l'edificio OSM centrato in (cx, cz) va nascosto dalla grafica perché sostituito da un landmark GLB. */

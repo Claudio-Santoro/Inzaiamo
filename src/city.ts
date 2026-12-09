@@ -96,7 +96,16 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
   // Abitato: celle di 20 m con un vertice di edificio entro una cella. Fuori, niente marciapiedi né arredo, e in salita
   // le strade hanno la sezione completa (banchine e scarpate).
   const built = new Set<number>(), bk = (x: number, z: number) => (Math.floor(x / 20) + 4096) * 8192 + Math.floor(z / 20) + 4096;
-  for (const b of data.buildings) for (const [x, z] of b.pts) built.add(bk(x, z));
+  // ponytail: delle case aggiunte nel ticket 49 (`l` dal LiDAR, `m` da Microsoft) contano qui solo quelle a 110 m da Corso
+  // Mattarella, come nel ticket 35: le altre cambierebbero le strade vicino ai rilievi e salita.bin, che il ticket 37 sta
+  // rifacendo. Da contare tutte (e rifare `npm run salita`) quando il 37 è chiuso: Casa Santa avrà marciapiedi e lampioni.
+  const matt = data.roads.filter((r) => r.name === 'Corso Piersanti Mattarella');
+  const nearMatt = ([x, z]: Pt) => matt.some((r) => r.pts.some((p, k) => k > 0 && segDist(x, z, r.pts[k - 1], p) < 110));
+  for (const b of data.buildings) {
+    const { l, m } = b as { l?: 1; m?: 1 };
+    if (m || (l && !nearMatt(b.pts[0]))) continue;
+    for (const [x, z] of b.pts) built.add(bk(x, z));
+  }
   const builtUp = ([x, z]: Pt) => { for (let dz = -20; dz <= 20; dz += 20) for (let dx = -20; dx <= 20; dx += 20) if (built.has(bk(x + dx, z + dz))) return true; return false; };
   // Rete stradale, un solo sistema in piano e in salita (roadnet.ts, streets.ts): prima le linee 3D di tutte le strade
   // (in salita levigate, incroci a quota comune), poi carreggiate, incroci, marciapiedi, banchine e arredo dalla loro
@@ -253,7 +262,7 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
   // Edifici: ExtrudeGeometry triangola anche il tetto; il colore per-edificio sta nei vertici.
   const parts: THREE.BufferGeometry[] = [], roofParts: THREE.BufferGeometry[] = [];
   const c = new THREE.Color(), cOsm = new THREE.Color();
-  const tanks: [number, number, number, number][] = [], hidden = new Set<THREE.BufferGeometry>();
+  const tanks: [number, number, number, number][] = [], hidden = new Set<THREE.BufferGeometry>(), cellOf: string[] = [];
   data.buildings.forEach((b, i) => {
     if (b.pts.length < 3) return;
     const cx = b.pts.reduce((s, p) => s + p[0], 0) / b.pts.length, cz = b.pts.reduce((s, p) => s + p[1], 0) / b.pts.length;
@@ -270,7 +279,7 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
       if (rr < 30 && inPoly([cx + 2.2, cz], b.pts)) tanks.push([cx + 2.2, cz, rr * 2, y0 + depth]);
     }
     const shape = new THREE.Shape(b.pts.map(([x, z]) => new THREE.Vector2(x, -z)));
-    const g = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false });
+    const g = dropBottomCap(new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false }));
     g.rotateX(-Math.PI / 2).translate(0, y0, 0);
     const zone = cx < -1000 ? 1 : cx > ERICE_X ? 2 : cx > CASA_X ? 3 : 0;
     const pal = zone === 1 ? FACADES_OLD : zone === 2 ? FACADES_ERICE : zone === 3 ? FACADES_CASA : FACADES_NEW;
@@ -283,14 +292,31 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
     const bmeta = ligny ? 0 : encodeBuildingMeta(b.s, b.k);
     tagBuilding(g, c, depth, seed, bmeta);
     parts.push(g);
+    cellOf.push(`${Math.floor(cx / 400)},${Math.floor(cz / 400)}`);
     if (replaced) hidden.add(g);
-    // Tetti a falde con tegole nel borgo di Erice e sugli edifici OSM con roof:shape a falde (solo grafica: la fisica usa bGeo).
+    // Tetti a falde con tegole nel borgo di Erice e sugli edifici OSM con roof:shape a falde (solo grafica: la fisica usa i muri estrusi).
     if ((zone === 2 || (b.rf === 'p' && b.h < 16)) && !replaced) {
       const roof = pitchedRoof(b.pts, y0 + depth, depth);
       if (roof) { tagBuilding(roof, c, depth, seed, bmeta); roofParts.push(roof); }
     }
   });
-  const bGeo = mergeGeometries(parts)!; // collisioni: tutti gli edifici, nello stesso ordine di sempre (determinismo)
+  // Collisioni edifici: una mesh statica per cella di 400 m, vertici condivisi, stessa geometria che si vede e stesso ordine
+  // a ogni avvio (determinismo). Una mesh sola e non indicizzata esauriva i 128 MB fissi di Jolt con le impronte del ticket 49.
+  const byCell = new Map<string, THREE.BufferGeometry[]>();
+  parts.forEach((g, i) => (byCell.get(cellOf[i]) ?? byCell.set(cellOf[i], []).get(cellOf[i])!).push(g));
+  for (const [k, gs] of byCell) {
+    const ix = new Map<string, number>(), pos: number[] = [], ind: number[] = [];
+    for (const g of gs) {
+      const a = g.getAttribute('position').array, n = g.index ? g.index.count : a.length / 3;
+      for (let t = 0; t < n; t++) {
+        const v = (g.index ? g.index.getX(t) : t) * 3, key = `${a[v]},${a[v + 1]},${a[v + 2]}`;
+        let j = ix.get(key);
+        if (j === undefined) { j = pos.length / 3; ix.set(key, j); pos.push(a[v], a[v + 1], a[v + 2]); }
+        ind.push(j);
+      }
+    }
+    world.createStaticMeshQueued({ key: 'edifici ' + k, positions: Float32Array.from(pos), indices: Uint32Array.from(ind), x: 0, y: 0, z: 0 });
+  }
   const visParts = hidden.size ? parts.filter((g) => !hidden.has(g)) : parts;
   const shown = mergeGeometries(roofParts.length ? visParts.concat(roofParts) : visParts)!;
   const tankGeo = new THREE.CylinderGeometry(0.62, 0.62, 1.3, 10).translate(0, 0.95, 0).toNonIndexed();
@@ -300,13 +326,11 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
   scene.add(Object.assign(landmarks(), { name: 'monumenti-colombaia' }));
   parts.forEach((g) => g.dispose());
   roofParts.forEach((g) => g.dispose());
-  scene.add(split(shown, facadeMaterial(), Infinity, true, 600, 'edifici'));
+  // celle da 600 m spente oltre ~1,8 km: lì la nebbia (fogFar 1800) li ha già cancellati e da Erice c'è lo skyline HLOD
+  scene.add(split(shown, facadeMaterial(), 1400, true, 600, 'edifici'));
   // la sagoma della città resta visibile fino alla foschia; le Mura di Tramontana stanno fuori da strade e marciapiedi
   const lmk = addLandmarks(scene, level, (x, z) => drive.all(x, z).length > 0 || hard.top(x, z) !== null, SEA_Y);
 
-  // Collisioni edifici: una sola mesh statica con la stessa geometria che si vede.
-  const v = bGeo.getAttribute('position').array as Float32Array;
-  world.createStaticMeshQueued({ key: 'edifici', positions: v, indices: Uint32Array.from({ length: v.length / 3 }, (_, i) => i), x: 0, y: 0, z: 0 });
   world.pumpMeshQueue(Infinity); // tutte subito (suolo, marciapiedi, edifici): con un tetto, l'ultima restava in coda
 
   // Alberi OSM (filari di Via Fardella, Villa Margherita, piazze): la grafica sta in vegetation.ts con la specie OSM,
@@ -352,6 +376,14 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
 }
 
 const concat = (...a: ArrayLike<number>[]) => { const out = new Float32Array(a.reduce((s, x) => s + x.length, 0)); let o = 0; for (const x of a) { out.set(x, o); o += x.length; } return out; };
+
+/** Toglie il fondo di un'estrusione senza smusso (prima metà del gruppo 0, sotto terra): ¼ dei triangoli in meno. */
+function dropBottomCap(g: THREE.ExtrudeGeometry) {
+  const cap = g.groups[0].count / 2;
+  for (const [k, a] of Object.entries(g.attributes)) g.setAttribute(k, new THREE.BufferAttribute(a.array.slice(cap * a.itemSize), a.itemSize));
+  g.clearGroups();
+  return g;
+}
 
 function paint(g: THREE.BufferGeometry, color: string) {
   const c = new THREE.Color(color), n = g.getAttribute('position').count;

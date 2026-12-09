@@ -50,6 +50,7 @@ La spec della **v1 giocabile** di Inzaiamo (takedown stile Burnout in città ita
 - [Grafica della città](issues/32-grafica-citta.md): confronto con foto reali (Commons, solo riferimento) sui 15 punti fissi e 10 migliorie di materiale e luce: sole più contrastato e ambiente dal rimbalzo caldo (`reflectSky` per le vernici), pietra calda e opaca, asfalto rattoppato, intonaco vissuto (chiazze, scrostature, umidità, colature, condizionatori), Erice a bozze di calcare, chiome a ciuffi; draw call invariate, max 688k triangoli, +0,9 KB JS. `?misura` misura i punti pesanti per preset. Fuori: Casa Santa (dati OSM), Mura di Tramontana, palme, bloom/LUT/AO.
 - [Tramonto](issues/36-tramonto-troppa-luce.md): il cielo rosso-viola era troppo scuro per l'utente → sole a 1,5° sulle Egadi con l'aria di prima (azzurro-verde in alto, giallo, arancio-rosso sull'orizzonte, come il suo screenshot), mare che riflette il cielo, luce d'ambiente da un altro cielo (`envSky`) così l'asfalto resta grigio. Base del ciclo del giorno (ticket 46).
 - [Tornanti in salita](issues/37-curve-strette.md): i vuoti e le falde in corsia venivano dalle rampe parallele della SP3 (7-9 m) sovrapposte a quote diverse; SP3 a 6,5 m, muri di sostegno in pietra dove la scarpata non ci sta, riga di bordo lungo i muri, pendenza limitata sul bordo interno (punta dei tornanti quasi in piano). Difetti della rete 2346 → 1801. Restano gli incroci ripidi di Erice e Casa Santa.
+- [Città fedele alla mappa](issues/49-citta-fedele-mappa.md): da 3227 a 18 980 edifici, presi dal LiDAR su tutta la zona coperta e da Microsoft Building Footprints (ODbL) dove il LiDAR non arriva; Google Maps non usato. Collisioni a celle (la mesh unica esauriva i 128 MB di Jolt), niente fondi sotto terra, palazzi spenti oltre la nebbia. Funivia ai capi della linea OSM (valle 318 m più in basso). Strade OSM tutte presenti, ma larghezze non fedeli → ticket 51.
 
 ## Not yet specified
 
@@ -94,6 +95,7 @@ La spec della **v1 giocabile** di Inzaiamo (takedown stile Burnout in città ita
   - [47 negozi con nomi inventati e distribuzione](issues/47-negozi-nomi-e-distribuzione.md);
   - [48 elicottero della caserma](issues/48-elicottero-caserma.md);
   - [49 città fedele alla mappa: zone vuote, funivia e strade](issues/49-citta-fedele-mappa.md);
+  - [51 strade larghe come quelle vere e marciapiedi nelle zone nuove](issues/51-strade-larghezze-vere.md);
   - audio più realistico: nel ticket 29.
 - Incroci ripidi e vie a quote diverse a Erice e Casa Santa (resto del ticket 37): aperto nel [ticket 50](issues/50-incroci-ripidi-abitato.md).
 
