@@ -51,6 +51,7 @@ La spec della **v1 giocabile** di Inzaiamo (takedown stile Burnout in città ita
 - [Tramonto](issues/36-tramonto-troppa-luce.md): il cielo rosso-viola era troppo scuro per l'utente → sole a 1,5° sulle Egadi con l'aria di prima (azzurro-verde in alto, giallo, arancio-rosso sull'orizzonte, come il suo screenshot), mare che riflette il cielo, luce d'ambiente da un altro cielo (`envSky`) così l'asfalto resta grigio. Base del ciclo del giorno (ticket 46).
 - [Tornanti in salita](issues/37-curve-strette.md): i vuoti e le falde in corsia venivano dalle rampe parallele della SP3 (7-9 m) sovrapposte a quote diverse; SP3 a 6,5 m, muri di sostegno in pietra dove la scarpata non ci sta, riga di bordo lungo i muri, pendenza limitata sul bordo interno (punta dei tornanti quasi in piano). Difetti della rete 2346 → 1801. Restano gli incroci ripidi di Erice e Casa Santa.
 - [Città fedele alla mappa](issues/49-citta-fedele-mappa.md): da 3227 a 18 980 edifici, presi dal LiDAR su tutta la zona coperta e da Microsoft Building Footprints (ODbL) dove il LiDAR non arriva; Google Maps non usato. Collisioni a celle (la mesh unica esauriva i 128 MB di Jolt), niente fondi sotto terra, palazzi spenti oltre la nebbia. Funivia ai capi della linea OSM (valle 318 m più in basso). Strade OSM tutte presenti, ma larghezze non fedeli → ticket 51.
+- [Strade larghe come quelle vere](issues/51-strade-larghezze-vere.md): larghezza da `width` o da corsie × 3,25 m più la sosta. Nel centro storico la strada sta nel corridoio fra le facciate: vicoli di 4–6 m senza marciapiedi (prima 7 m) e 217 edifici recuperati. Casa Santa abitata (marciapiedi, lampioni, sosta); traffico e gare sui viali (`v`). Difetti della rete 1801 → 1665, piloti al 100%. Scatti prima/dopo e `?misura` sul telefono non fatti.
 
 ## Not yet specified
 
@@ -95,7 +96,6 @@ La spec della **v1 giocabile** di Inzaiamo (takedown stile Burnout in città ita
   - [47 negozi con nomi inventati e distribuzione](issues/47-negozi-nomi-e-distribuzione.md);
   - [48 elicottero della caserma](issues/48-elicottero-caserma.md);
   - [49 città fedele alla mappa: zone vuote, funivia e strade](issues/49-citta-fedele-mappa.md);
-  - [51 strade larghe come quelle vere e marciapiedi nelle zone nuove](issues/51-strade-larghezze-vere.md);
   - audio più realistico: nel ticket 29.
 - Incroci ripidi e vie a quote diverse a Erice e Casa Santa (resto del ticket 37): aperto nel [ticket 50](issues/50-incroci-ripidi-abitato.md).
 - [Fuat in scala](issues/42-scala-fuat.md): i GLB erano modellati sul veicolo fisico (4,4 m); Fuat ×0,77 (3,40 m) in grafica e scatola di collisione, ruote fisiche e massa invariate: guida identica. Masuki ×0,79 (3,66 m); ruote visive dentro i parafanghi (`wheelX`).

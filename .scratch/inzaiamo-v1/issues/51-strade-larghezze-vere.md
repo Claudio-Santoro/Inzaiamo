@@ -1,7 +1,7 @@
 # Strade larghe come quelle vere e marciapiedi nelle zone nuove
 
 Type: task
-Status: open
+Status: resolved
 
 ## Question
 
@@ -74,3 +74,20 @@ Piloti (tmp-vista/auto2.mjs): SP31 al 100% in 615 s con salute 100 e 0 urti (pri
 `npm test`: 4 su 5 verdi. "carica, disegna…" va in timeout a 10 fps (rendering software WSL), uguale su HEAD pulito.
 
 Restano: gli scatti prima/dopo (centro storico, Fardella, Mattarella, Casa Santa) e `?misura` sul telefono.
+
+## Answer
+
+- **Larghezze**: da `width` (al più corsie e sosta), altrimenti corsie × 3,25 m, con 1 corsia sui sensi unici e 2 sui
+  doppi sensi, più 2 m di sosta per lato. Esempi: Fardella e Mattarella 10,5 m (prima 11).
+  Le provinciali e le regionali che salgono a Erice restano come prima.
+- **Centro storico**: la strada sta nel corridoio vero fra le facciate OSM. Prima si toglie la sosta, poi il
+  marciapiede; se non basta diventa un vicolo senza marciapiedi (`alley`), asfaltato da facciata a facciata, largo
+  almeno 3 m. I vicoli passano da 7 m a 4–6 m e senza l'arretramento delle facciate tornano 217 edifici.
+- **Abitato**: contano tutte le case del ticket 49. Casa Santa ha marciapiedi, lampioni e sosta.
+  Traffico e percorsi di gara usano la marca `v` (viale) invece della larghezza.
+- **Rete**: in salita, alle bocche degli incroci, il controllo dei lati guarda la carreggiata delle strade
+  dell'incrocio. Prima, agli incroci obliqui, il marciapiede ci finiva sopra. Difetti 1801 → 1665, `RETE_MAX` a 1700.
+- **Guida**: piloti al 100% con salute 100, SP31 con 0 urti e Casa Santa con 2. Determinismo identico al bit, REF
+  `1b8406b444fb43e9`.
+- **Non fatti**: gli scatti prima/dopo e `?misura` sul telefono. Ticket chiuso su richiesta dell'utente il 2026-12-09
+  (commit a663671, online su workers.dev).
