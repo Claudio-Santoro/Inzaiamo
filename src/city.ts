@@ -328,6 +328,8 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
     greens: data.greens ?? [],
     promenades: data.roads.filter((r) => /Lungomare|Dante Alighieri|Regina Elena/i.test(r.name)),
     medians: details.medians,
+    planes: details.planes,
+    hedges: details.hedges,
     onLand: (x, z) => polys.some((pts) => inPoly([x, z], pts)),
   });
   // alberi e oleandri nuovi: solidi come gli alberi OSM (aggiunti dopo, l'ordine dei corpi esistenti non cambia)

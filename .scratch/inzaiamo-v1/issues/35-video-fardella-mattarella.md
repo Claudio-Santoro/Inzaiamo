@@ -34,7 +34,7 @@ Mattarella, `f1`, `f2` su Fardella); confronto video / prima / dopo in `tmp-vist
 | 5 | Palme con fronde chiare viste da sotto, gonna corta | sì: fronde più scure, normali meno verso il cielo, gonna bruna più lunga |
 | 6 | Mattarella quasi senza edifici: OSM ne ha 19 in 60 m da tutto il corso | sì (secondo giro): 269 impronte dal LiDAR |
 | 7 | Muro della Caserma Giannettino | sì (secondo giro): bordo dell'area militare OSM |
-| 8 | Platani sui marciapiedi esterni, siepe sullo spartitraffico a est | no |
+| 8 | Platani sul marciapiede nord di Mattarella; siepe lungo il cordolo nord di Via Manzoni (0–20 s, non sullo spartitraffico) | sì (terzo giro) |
 
 **Codice:**
 - `streets.ts`: `VIALI_A_PALME` (Fardella, Mattarella); lato di tipo 3 = spartitraffico quando oltre c'è la carreggiata
@@ -68,4 +68,22 @@ identico al bit su Chromium, Firefox e WebKit (`42c07a21a8e8576f`). Fps sul tele
   draw call `m1` 26 → 27, Fardella invariata. `npm test` 5/5 al primo giro (in serie, 5,6 min), difetti della rete 2346
   invariati, determinismo `42c07a21a8e8576f` invariato su Chromium, Firefox e WebKit. Scatti in `tmp-vista/t35/dopo7/`
   (`caserma.jpg`: video / tramonto / giorno). Fps sul telefono ancora da misurare.
-- Resta: platani sui marciapiedi esterni e siepe (riga 8); asfalto al tramonto ancora tendente al bruno.
+
+### 2026-12-09: terzo giro, platani e siepe
+
+- Dal video: nei primi 20 s la siepe sta in aiuole lungo il cordolo del marciapiede di destra (nord) di Via Manzoni, prima
+  dell'incrocio con Mattarella, non sullo spartitraffico; dopo il muro (56–76 s) i platani dal tronco chiaro, già
+  ingialliti, stanno sul marciapiede nord di Mattarella, con le auto in sosta.
+- `streets.ts`: sui pezzi di marciapiede (tipo 1) rivolti a nord, `planes` (un platano ogni ~10 m, a 0,9 m dal cordolo, a
+  un quarto del pezzo perché il lampione sta a metà) su `PLATANI` e `hedges` ([x, z, yaw, lunghezza]: 8 m con varchi di 2 m,
+  a 0,75 m dal cordolo) su `SIEPI`.
+- `vegetation.ts`: specie `plane` (fusto chiaro, chioma larga giallo-verde, impostor da albero) e `hedge` (blocco potato a
+  cuscini, scalato lungo la strada, solo da vicino); collisioni: tronco come gli altri alberi, siepe a cubetti da 0,8 m.
+- `backdrop.ts`: lo skyline semplificato della città (si accende a terra da x > 1700, senza profondità) spuntava nel cielo
+  fra i palazzi come un enorme blocco scuro, peggio con i palazzi nuovi; ora i suoi blocchi entro 500 m sono scartati
+  (lì ci sono i palazzi veri).
+- Misure (WebGL2, 960×540): `m1` 283k → 357k triangoli (giorno), draw call 27; `m2` 316k → 367k, 31; `v1-manzoni` 350k, 30.
+  Scatti in `tmp-vista/t35/dopo8/` e `dopo9/siepe.jpg` (video / tramonto / giorno). `npm test`: 4/5 in serie con la
+  macchina carica (load 7), il test di guida scaduto a 4,0 min passa da solo in 3,3 min; difetti della rete 2346,
+  determinismo `42c07a21a8e8576f` invariato su Chromium, Firefox e WebKit.
+- Resta: asfalto al tramonto ancora tendente al bruno; fps sul telefono.

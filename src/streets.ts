@@ -30,6 +30,8 @@ export const CAT = { road: 1, junction: 2, walk: 3, kerb: 4, shoulder: 5, paint:
 const ASPHALT_PERIMETER = /Lungomare|Dante Alighieri|Ammiraglio Staiti|Regina Elena|XXX Gennaio|Vittorio Emanuele.*Piazza|Piazza Vittorio Emanuele|Regina Margherita|Fardella/i;
 /** Viali a palme: spartitraffico in aiuola d'erba con Washingtonia fitte (video dell'utente del 2026-12-08, ticket 35). */
 export const VIALI_A_PALME = /Giovanbattista Fardella|Piersanti Mattarella/;
+/** Marciapiede nord con i platani (Corso Mattarella) e con la siepe potata lungo il cordolo (Via Manzoni): video, ticket 35. */
+const PLATANI = /Corso Piersanti Mattarella/, SIEPI = /Via Alessandro Manzoni/;
 const HISTORIC_PAVED = /Corso Vittorio Emanuele|Via Torrearsa|Via Giuseppe Garibaldi|Mercato del Pesce|Saturno|San Francesco|Badiella|Botteghelle|Cassaretto|Via Cuba|Via Tintori|Via Judica/i;
 function roadSurface(r: Road, isBare: boolean): 0 | 1 | 2 {
   if (isBare || !r.pts.length) return 0;
@@ -103,7 +105,7 @@ export function streetDetails(roads: Road[], hill: boolean[] = [], builtUp: (p: 
   roads.forEach((r, id) => { for (const p of r.pts) if (node(p).n > 1) { const k = nk(p); if (!atNode.has(k)) atNode.set(k, new Set()); atNode.get(k)!.add(id); } });
   const F = builder(), A = builder(), H = builder(); // dettagli in piano, asfalto in piano, tutto in salita
   // Arredo: [x, z, rotazione attorno a y, quota]. Lampione: braccio (+x locale) verso la strada. Auto: muso (+z locale) lungo la strada.
-  const lamps: [number, number, number, number][] = [], parked: [number, number, number, number][] = [], medians: Pt[] = [];
+  const lamps: [number, number, number, number][] = [], parked: [number, number, number, number][] = [], medians: Pt[] = [], planes: Pt[] = [], hedges: [number, number, number, number][] = [];
   const guardSpans: { pts: P3[]; ns: Pt[]; side: number; hw: number; sideW: number }[] = [];
   type End = { p: P3; d: Pt; sn: Pt; src: number; eid: number; side: number; start: boolean; hill: boolean };
   const ends = new Map<string, End[]>(); // per incrocio: gli angoli delle bocche, con la direzione verso il centro
@@ -227,6 +229,14 @@ export function streetDetails(roads: Road[], hill: boolean[] = [], builtUp: (p: 
           }
           if (i0 < 0) i0 = i;
           continue;
+        }
+        if (!up && s * nm[1] < 0) { // marciapiede verso nord (z = −nord)
+          const name = roads[e.id].name, at = (f: number, o: number): Pt => { const q = off([t[i][0] + (t[i + 1][0] - t[i][0]) * f, t[i][1] + (t[i + 1][1] - t[i][1]) * f, 0], nm, s * o); return [q[0], q[1]]; };
+          if (PLATANI.test(name)) planes.push(at(0.25, hw + 0.9)); // a un quarto del pezzo: il lampione sta a metà
+          if (SIEPI.test(name)) { // aiuola di ~8 m lungo il cordolo, varchi di 2 m
+            const [x, z] = at(0.5, hw + 0.75), dx = t[i + 1][0] - t[i][0], dz = t[i + 1][1] - t[i][1];
+            hedges.push([x, z, Math.atan2(-dz, dx), Math.hypot(dx, dz) - 2]);
+          }
         }
         const bi = extra.length ? baseOf(i) : i; // con le stazioni fitte delle bocche inclinate: il pezzo di prima
         if (bi >= 0 && (bi + (s > 0 ? 0 : every / 2)) % every === 0) { // un lampione ogni 40 m per lato, sfalsati
@@ -357,7 +367,7 @@ export function streetDetails(roads: Road[], hill: boolean[] = [], builtUp: (p: 
   // verticale e salgono sul piano; la scocca sta più in alto. Con le pareti erano 3 triangoli su 4 (memoria di Jolt).
   const solid = oneFace([...F.solid, ...H.solid], false);
   return {
-    geometry: geometry(F), asphalt: geometry(A), lamps, parked, medians, solid, chains, guardSpans,
+    geometry: geometry(F), asphalt: geometry(A), lamps, parked, medians, planes, hedges, solid, chains, guardSpans,
     /** In salita: geometria (con colori), fisica dell'asfalto e delle banchine, tipo e proprietario di ogni triangolo. */
     hill: { pos: H.pos, col: H.col, road: Float32Array.from(H.road), cat: H.cat, own: H.own },
     /** Tutti i pezzi per la verifica della rete (in piano: dettagli e asfalto). */

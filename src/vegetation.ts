@@ -25,7 +25,7 @@ export type Vegetation = {
   solid: [number, number, number, number, number][];
 };
 
-export type Species = 'pine' | 'cypress' | 'palm' | 'ficus' | 'broad' | 'olive' | 'oleander' | 'macchia' | 'opuntia' | 'agave';
+export type Species = 'pine' | 'cypress' | 'palm' | 'ficus' | 'broad' | 'plane' | 'olive' | 'oleander' | 'macchia' | 'opuntia' | 'agave' | 'hedge';
 
 /** Verde urbano (Milestone 4): alberi OSM con specie, aree verdi, viali a mare per i filari e test terraferma. */
 export type UrbanGreen = {
@@ -34,12 +34,16 @@ export type UrbanGreen = {
   promenades: { pts: [number, number][]; w: number }[];
   /** Spartitraffico dei viali a palme, un punto ogni ~5 m (streets.ts). */
   medians: [number, number][];
+  /** Platani sul marciapiede, uno ogni ~10 m (streets.ts). */
+  planes: [number, number][];
+  /** Siepi potate lungo il cordolo: [x, z, yaw, lunghezza] (streets.ts). */
+  hedges: [number, number, number, number][];
   onLand: (x: number, z: number) => boolean;
 };
 
 // Ordine delle istanze nei batch (contigue per geometria): prima le specie con impostor albero, poi quelle con impostor cespuglio.
-const SPECIES_LIST: readonly Species[] = ['pine', 'cypress', 'palm', 'ficus', 'broad', 'olive', 'oleander', 'macchia', 'opuntia', 'agave'];
-const TREE_IMPOSTOR = new Set<Species>(['pine', 'cypress', 'palm', 'ficus', 'broad']);
+const SPECIES_LIST: readonly Species[] = ['pine', 'cypress', 'palm', 'ficus', 'broad', 'plane', 'olive', 'oleander', 'macchia', 'opuntia', 'agave', 'hedge'];
+const TREE_IMPOSTOR = new Set<Species>(['pine', 'cypress', 'palm', 'ficus', 'broad', 'plane']);
 const CELL = 240; // riquadri di culling LOD (m)
 const NEAR_DIST = 360; // passaggio 3D → impostor (m, scalato dal preset grafico)
 const FAR_DIST = 2000; // spegnimento oltre la foschia (m, scalato dal preset grafico)
@@ -179,6 +183,27 @@ function buildBroadGeo() {
   for (const ry of [0.3, 2.4]) solid(g, cyl(0.06, 0.12, 1.8, 4).translate(0, 0.9, 0).rotateZ(0.6).rotateY(ry).translate(0, 2.9, 0), '#5a4634', '#7c6450', 2.8, 4.4, 0.15);
   blob(g, 1.75, [1.05, 0.85, 1.05], [0, 4.9, 0], C, '#2b4c21', '#5a843c', 3.0, 6.6, 31);
   crown(g, 9, 0.95, [1.9, 1.45, 1.85], [0, 4.85, 0], '#27451d', '#5f8a3e', 3.2, 6.6, 32);
+  return toGeo(g);
+}
+
+/** Platano da viale (Corso Mattarella, ticket 35): fusto alto chiaro a chiazze, chioma larga già ingiallita a dicembre. */
+function buildPlaneGeo() {
+  const g = newG(), C: [number, number, number] = [0, 6.2, 0];
+  solid(g, cyl(0.16, 0.27, 4.6).translate(0, 2.1, 0), '#8c8670', '#bdb596', -0.2, 4.4);
+  for (const ry of [0.4, 2.5, 4.4]) solid(g, cyl(0.07, 0.13, 2.2, 4).translate(0, 1.1, 0).rotateZ(0.55).rotateY(ry).translate(0, 4.1, 0), '#9a937a', '#b8b092', 4, 6, 0.15);
+  blob(g, 2.1, [1.1, 0.8, 1.1], [0, 6.6, 0], C, '#3d4a22', '#7d7a36', 4.2, 8.6, 33);
+  crown(g, 10, 1.1, [2.4, 1.6, 2.3], [0, 6.5, 0], '#3a4420', '#8f8239', 4.4, 8.6, 34);
+  return toGeo(g);
+}
+
+/** Siepe potata in aiuola (Via Manzoni): blocco lungo 1 (scalato con l'istanza lungo x), alto 0,9, largo 0,8. */
+function buildHedgeGeo() {
+  const g = newG(), box = new THREE.BoxGeometry(1, 0.9, 0.8, 16, 3, 3).translate(0, 0.45, 0), p = box.getAttribute('position');
+  for (let i = 0; i < p.count; i++) { // cima e fianchi a cuscini: niente spigoli da cartone (stessa forma sugli spigoli condivisi)
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), k = 0.06 * Math.sin(x * 31 + z * 9) * Math.sin(y * 13 + x * 17) + 0.04 * Math.sin(x * 57);
+    p.setXYZ(i, x, y > 0.85 ? y + k : y, Math.abs(z) > 0.35 && y > 0.05 ? z + Math.sign(z) * k : z);
+  }
+  solid(g, box, '#14281a', '#2c4a22', 0, 0.95);
   return toGeo(g);
 }
 
@@ -575,6 +600,16 @@ export function buildVegetation(
 
     // Spartitraffico dei viali a palme: Washingtonia fitte dove OSM non ha alberi (Corso Mattarella).
     for (const [x, z] of u.medians) if (free(x, z, 3.6)) put(x, z, 'palm', 141, SOLID_TREE);
+    // Platani sul marciapiede nord di Corso Mattarella e siepi lungo il cordolo di Via Manzoni (video dell'utente, ticket 35).
+    for (const [x, z] of u.planes) if (free(x, z, 5)) put(x, z, 'plane', 151, SOLID_TREE);
+    for (const [x, z, yaw, len] of u.hedges) {
+      if (len < 2) continue;
+      const y = level(x, z);
+      items.push({ x, y: y + 0.1, z, yaw, sx: len, sy: 1, sz: 1, kind: 'hedge', r: 1, g: 1, b: 1, far: false });
+      byKind.hedge++;
+      // collisioni: cubetti da 0,8 m lungo la siepe (il compound accetta solo prismi a base quadrata)
+      for (let d = -len / 2 + 0.4; d < len / 2; d += 0.8) solidOut.push([x + Math.cos(yaw) * d, y + 0.55, z - Math.sin(yaw) * d, 0.4, 0.45]);
+    }
 
     const polyArea = (P: [number, number][]) => Math.abs(P.reduce((s, [x, z], i) => { const [x2, z2] = P[(i + 1) % P.length]; return s + x * z2 - x2 * z; }, 0)) / 2;
     const inside = ([x, z]: [number, number], P: [number, number][]) => {
@@ -649,8 +684,8 @@ export function buildVegetation(
 
   // Costruzione dei 2 BatchedMesh: vicino (5 geometrie 3D) e lontano (2 impostor opachi).
   const nearGeos: Record<Species, THREE.BufferGeometry> = {
-    pine: buildPineGeo(), cypress: buildCypressGeo(), palm: buildPalmGeo(), ficus: buildFicusGeo(), broad: buildBroadGeo(),
-    olive: buildOliveGeo(), oleander: buildOleanderGeo(), macchia: buildMacchiaGeo(), opuntia: buildOpuntiaGeo(), agave: buildAgaveGeo(),
+    pine: buildPineGeo(), cypress: buildCypressGeo(), palm: buildPalmGeo(), ficus: buildFicusGeo(), broad: buildBroadGeo(), plane: buildPlaneGeo(),
+    olive: buildOliveGeo(), oleander: buildOleanderGeo(), macchia: buildMacchiaGeo(), opuntia: buildOpuntiaGeo(), agave: buildAgaveGeo(), hedge: buildHedgeGeo(),
   };
   const nearMaxVerts = SPECIES_LIST.reduce((s, k) => s + nearGeos[k].getAttribute('position').count, 0);
   const nearMat = foliageMaterial();
@@ -718,7 +753,7 @@ export function buildVegetation(
       } else if (it.kind === 'ficus') {
         sc.set(it.sx * 1.9, it.sy * 1.05, it.sz * 1.9);
         mtx.compose(pos, q, sc);
-      } else if (it.kind === 'broad') {
+      } else if (it.kind === 'broad' || it.kind === 'plane') {
         sc.set(it.sx * 0.78, it.sy * 0.8, it.sz * 0.78);
         mtx.compose(pos, q, sc);
       } else if (it.kind === 'olive') {
@@ -729,7 +764,7 @@ export function buildVegetation(
       farBatch.setMatrixAt(fid, mtx);
       // Tinta leggermente adattata per distinguere cipressi scuri e ulivi argentati anche sull'impostor.
       if (it.kind === 'cypress' || it.kind === 'ficus') col.setRGB(it.r * 0.78, it.g * 0.85, it.b * 0.78);
-      else if (it.kind === 'palm' || it.kind === 'broad') col.setRGB(it.r * 1.15, it.g * 1.15, it.b * 1.0);
+      else if (it.kind === 'palm' || it.kind === 'broad' || it.kind === 'plane') col.setRGB(it.r * 1.15, it.g * 1.15, it.b * 1.0);
       else if (it.kind === 'olive') col.setRGB(it.r * 1.12, it.g * 1.12, it.b * 1.05);
       else col.setRGB(it.r, it.g, it.b);
       farBatch.setColorAt(fid, col);

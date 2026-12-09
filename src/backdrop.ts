@@ -109,6 +109,11 @@ export function createBackdrop(scene: THREE.Scene, extra: THREE.Mesh | null = nu
     const inSaline = step(1000, positionLocal.z).mul(step(positionLocal.x, 1000)).mul(step(positionLocal.y, 1.4));
     coastMat.roughnessNode = mix(float(0.92), float(0.65), inSaline);
     coastMat.colorNode = mix(vertexColor(), hazeColor, smoothstep(5000, 26000, cDist).mul(0.38));
+    // blocchi dello skyline (sopra 1 m) entro 500 m: lì ci sono i palazzi veri, e senza profondità spuntavano nel cielo
+    // fra un palazzo e l'altro (da x > 1700 a terra, ticket 35). La distanza vera è da positionLocal: la scala ha centro
+    // nella camera.
+    coastMat.opacityNode = float(1).sub(step(1, positionLocal.y).mul(step(cDist, 500)));
+    coastMat.alphaTest = 0.5;
     const coast = new THREE.Mesh(coastGeo, coastMat);
     coast.matrixAutoUpdate = false;
     coast.renderOrder = -3;
