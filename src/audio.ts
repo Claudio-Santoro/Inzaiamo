@@ -4,10 +4,10 @@
 // - derapata a 3 strati (due bande risonanti modulate da slip/velocità + attrito asfalto + spruzzo d'acqua sul bagnato);
 // - scontri stratificati (sub-bass punch + crunch metallico lamiera + detriti/vetri) e pali tubolari distinti.
 // Parte al primo tasto o tocco (requisito browser); M = muto.
-import { storage } from './platform';
+import { onAppPause, storage } from './platform';
 import type { CarId } from './carModel';
 
-const GEARS = [0, 11, 20, 29, 39, 50, 64]; // m/s a cui cambia marcia
+export const GEARS = [0, 11, 20, 29, 39, 50, 64]; // m/s a cui cambia marcia
 
 type CarSoundProfile = {
   basePitch: number;     // moltiplicatore frequenza base motore
@@ -56,8 +56,9 @@ function makeDistortionCurve(amount: number) {
   return curve;
 }
 
-export function createAudio() {
-  let ctx: AudioContext | null = null, muted = storage.get('inzaiamo.muto') === '1';
+/** `makeCtx`: per la pagina di prova audio (ticket 29), che misura la CPU con un OfflineAudioContext. */
+export function createAudio(makeCtx: () => BaseAudioContext = () => new AudioContext()) {
+  let ctx: BaseAudioContext | null = null, muted = storage.get('inzaiamo.muto') === '1';
   let profile: CarSoundProfile = PROFILES.fuat;
   let master: GainNode;
   let engA: OscillatorNode, engB: OscillatorNode, engC: OscillatorNode, engWhine: OscillatorNode;
@@ -82,7 +83,7 @@ export function createAudio() {
 
   const start = () => {
     if (ctx) return;
-    ctx = new AudioContext();
+    ctx = makeCtx();
     // Compressore leggero finale: suono pieno e definito senza mai andare in clipping durante urti multipli.
     const comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -10; comp.knee.value = 12; comp.ratio.value = 4; comp.attack.value = 0.004; comp.release.value = 0.14;
@@ -153,7 +154,16 @@ export function createAudio() {
     applyProfile();
   };
 
-  for (const ev of ['keydown', 'pointerdown']) addEventListener(ev, start, { once: true });
+  // Sblocco: col dito il gesto valido è pointerup, non pointerdown (HTML, "activation-triggering input event"; ticket 29).
+  const UNLOCK = ['keydown', 'pointerdown', 'pointerup'];
+  for (const ev of UNLOCK) addEventListener(ev, start, { once: true });
+  // Ciclo di vita (ticket 29): in background l'audio si ferma (su Android il motore suonava a schermo spento); torna
+  // alla pagina visibile o al primo tocco, anche dopo una chiamata su iOS (stato 'interrupted').
+  const live = () => (ctx instanceof AudioContext ? ctx : null);
+  onAppPause(() => void live()?.suspend());
+  const wake = () => { const c = live(); if (c && c.state !== 'running' && !document.hidden) void c.resume(); };
+  for (const ev of UNLOCK) addEventListener(ev, wake);
+  document.addEventListener('visibilitychange', wake);
 
   // Breve scoppiettio/burble di scarico in rilascio ad alti giri.
   const triggerBurble = (intensity: number) => {
@@ -173,6 +183,8 @@ export function createAudio() {
   };
 
   return {
+    start,
+    context: () => ctx,
     muted: () => muted,
     /** Audio sì/no (tasto rimappabile e menu), ricordato in storage. */
     setMuted(on: boolean) {

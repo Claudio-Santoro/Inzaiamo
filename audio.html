@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inzaiamo · prova audio / audio check</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; padding: 20px; font: 16px/1.45 system-ui, sans-serif; background: #0d0f14; color: #fff; max-width: 40rem; }
+  h1 { font-size: 1.3rem; margin: 0 0 4px; } h2 { font-size: 1.05rem; margin: 22px 0 6px; }
+  .en { color: #aab; font-size: .9em; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; }
+  button { padding: 12px 16px; border-radius: 8px; border: 2px solid #3a3f4d; background: #222631; color: #fff; font: 600 15px system-ui; }
+  button[aria-pressed="true"] { border-color: #ff6a00; }
+  #cpu, #peso { font-variant-numeric: tabular-nums; white-space: pre-line; background: #222631; padding: 10px 14px; border-radius: 8px; }
+  small { color: #aab; }
+</style>
+</head>
+<body>
+<h1>Prova audio <span class="en">/ Audio check</span></h1>
+<p>Con le cuffie e poi con l'altoparlante. Ogni prova è la stessa guida di 10 s: accelerazione nelle marce, rilascio, derapata.
+<span class="en">Use headphones, then the speaker. Each test is the same 10 s drive: acceleration through the gears, lift-off, drift.</span></p>
+<h2>Motore <span class="en">/ Engine</span></h2>
+<div class="row"><button data-play="synth">A · Sintesi <span class="en">/ Synth</span></button><button data-play="samples">B · Campioni <span class="en">/ Samples</span></button><button data-play="stop">■ Stop</button></div>
+<h2>Urti <span class="en">/ Crashes</span></h2>
+<div class="row"><button data-crash="synth">A · Sintesi <span class="en">/ Synth</span></button><button data-crash="samples">B · Campioni <span class="en">/ Samples</span></button></div>
+<h2>Peso <span class="en">/ Weight</span></h2>
+<div id="peso">…</div>
+<h2>CPU audio <span class="en">/ Audio CPU</span></h2>
+<p><button id="misura">Misura <span class="en">/ Measure</span></button></p>
+<div id="cpu" role="status">20 s di audio resi offline, tutto acceso (motore, derapata, vento, boost). <span class="en">20 s rendered offline, everything on.</span></div>
+<p><small>Fonti e licenze dei campioni: <span id="crediti"></span></small></p>
+<script type="module" src="/src/audioTest.ts"></script>
+</body>
+</html>

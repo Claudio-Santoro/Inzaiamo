@@ -1,7 +1,7 @@
 # Audio: motori, sgommate, crash e mix su mobile
 
 Type: research
-Status: open
+Status: claimed
 
 ## Question
 
@@ -26,3 +26,28 @@ Da decidere:
 
 Fatto quando: scelta scritta con fonti di licenza, un confronto ascoltabile sintesi contro campioni per motore e
 crash, peso misurato, CPU audio misurata sul telefono medio.
+
+## Comments
+
+### 2026-12-09: ricerca e confronto pronti, in attesa dell'ascolto sul telefono
+
+- Ricerca con fonti primarie: `docs/research/29-audio.md`. Proposta: ibrido (campioni per crash e derapata, motore ai
+  campioni solo se vince l'ascolto, sintesi come ripiego a 0 KB); Opus/WebM + AAC `.m4a` di ripiego scelti con
+  `decodeAudioData`; niente musica in gara; volumi Generale / Motore / Effetti nel menu.
+- Sonniss (licenza v2.0 del 27/08/2026): commerciale sì, nessuna attribuzione, ma vietato ridistribuire i suoni "as
+  sound effects" e la consegna web (file scaricati singolarmente dal browser) non è nominata: serve conferma scritta
+  prima di usarli. Il confronto usa quindi solo CC0 di Freesound.
+- Pagina `audio.html` (esclusa dal gioco): prova A sintesi / B campioni per motore (stessa guida di 10 s) e urti, peso,
+  CPU con `OfflineAudioContext` (20 s tutto acceso). Campioni CC0 in `public/audio-prova/`: motore Elantra
+  (microman502 #865228) in 3 loop da 2 s a ~760 / 2 040 / 2 450 giri (stimati dall'altezza dello scoppio), lamiera
+  (harrisonlace #798843) e cofano (LPA134 #329516); Opus 64 kbit/s mono, **85 KB in 7 file**. Nessuna derapata CC0
+  verificata.
+- CPU su PC (Chromium headless, 8 core): sintesi 6,5–11,7% di un core, campioni 4,6%. Sul telefono: da misurare.
+- Corretti in `src/audio.ts`: l'audio si sospende con `onAppPause` e riprende quando la pagina torna visibile o al
+  tocco (anche dallo stato `interrupted` di iOS); sblocco anche su `pointerup` (col dito `pointerdown` non attiva).
+
+### 2026-12-09: richiesta dell'utente
+
+"Audio da sistemare, farlo più realistico." È la conferma che serve passare dalla sintesi pura a qualcosa di più vero:
+campioni di motore (granulare o crossfade per giri), sgommate e crash registrati, coda dei rivali in 3D. Se il ticket
+è ancora `claimed` da un'altra sessione, aggiungi lì questa richiesta invece di aprire un ticket nuovo.
