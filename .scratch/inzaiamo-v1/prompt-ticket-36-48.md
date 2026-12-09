@@ -269,3 +269,20 @@ Alla fine scrivi in "## Answer" del ticket cosa hai fatto, con le misure, impost
 riga in Decisions so far della mappa.
 ```
 
+
+## 49: Città fedele alla mappa: zone vuote, funivia e strade
+
+```
+Rispondi in italiano. Leggi CLAUDE.md, PRODUCT.md, DESIGN.md e la mappa .scratch/inzaiamo-v1/map.md.
+Lavora sul ticket .scratch/inzaiamo-v1/issues/49-citta-fedele-mappa.md: impostalo a "Status: claimed" prima di iniziare
+e segui i suoi criteri di "Fatto quando".
+Regole:
+- un ticket per sessione: non toccare file che altre sessioni stanno modificando (controlla git status);
+- Google Maps e Street View solo per guardare: la geometria viene da OSM e dal LiDAR;
+- misura gli fps del telefono con ?misura;
+- testi in IT + EN;
+- prima di dire "fatto" fai girare npm test;
+- niente commit né deploy se non te li chiedo.
+Alla fine scrivi in "## Answer" del ticket cosa hai fatto, con le misure, imposta "Status: resolved" e aggiungi una
+riga in Decisions so far della mappa.
+```

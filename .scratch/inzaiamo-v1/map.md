@@ -92,6 +92,7 @@ La spec della **v1 giocabile** di Inzaiamo (takedown stile Burnout in città ita
   - [46 ciclo del giorno](issues/46-ciclo-del-giorno.md);
   - [47 negozi con nomi inventati e distribuzione](issues/47-negozi-nomi-e-distribuzione.md);
   - [48 elicottero della caserma](issues/48-elicottero-caserma.md);
+  - [49 città fedele alla mappa: zone vuote, funivia e strade](issues/49-citta-fedele-mappa.md);
   - audio più realistico: nel ticket 29.
 
 ## Out of scope
