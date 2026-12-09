@@ -5,7 +5,7 @@
 // il rivale rinasce dietro dopo RESPAWN passi. Classifica per metri percorsi. Tutto nel passo fisso: deterministico.
 import * as THREE from 'three/webgpu';
 import type { Route } from './route';
-import { bakeCar } from './carModel';
+import { fleetMesh } from './fleet';
 import { reflectSky } from './sky';
 import { t } from './i18n';
 import { buildGate, setHtml, type EventSummary } from './timetrial';
@@ -59,7 +59,7 @@ export function createRace(Jolt: any, world: any, scene: THREE.Scene, route: Rou
   // Rivali: auto vere (car.ts, stessa fisica e stessi aiuti del giocatore) con un pilota; fuori gara sono fuori dalla
   // fisica. Il loro aspetto è un'InstancedMesh leggera (una chiamata di disegno): la scocca dettagliata non si disegna.
   const hidden = new THREE.Scene(), [g0] = route.gates;
-  const im = new THREE.InstancedMesh(bakeCar(), new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.45, roughness: 0.3 }), RIVALS);
+  const im = fleetMesh(RIVALS); // berline della flotta (ticket 43), fari accesi di sera
   im.castShadow = true; im.frustumCulled = false; im.visible = false;
   LIVERY.forEach((c, i) => im.setColorAt(i, new THREE.Color(c)));
   scene.add(im);

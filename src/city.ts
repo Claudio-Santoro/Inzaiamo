@@ -6,7 +6,7 @@ import { roadNet, embankments, triIndex, SIDE } from './roadnet';
 import { facadeMaterial, tagBuilding, encodeBuildingMeta } from './facades';
 import { buildRoute, ANELLO_FARDELLA, ANELLO_LUNGOMARE, ANELLO_CENTRO } from './route';
 import { flatTerrain, hazeMaterial, type Terrain } from './terrain';
-import { bakeCar } from './carModel';
+import { fleetGeometry, fleetMaterial, fleetColor, FLEET_BOX, FLEET_MIX } from './fleet';
 import { encodeSalita, decodeSalita } from './salita';
 import { detailMaterial } from './ground';
 import { addLandmarks, isReplacedByLandmark } from './landmarks';
@@ -241,13 +241,18 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
   lampGlow.visible = false;
   scene.add(lampGlow);
   const props = breakableProps(lamps, lampRefs);
-  const carGeo = bakeCar().translate(0, 0.6, 0); // la stessa auto del traffico, ruote a terra
+  // Auto in sosta (ticket 43): le sagome della flotta in un solo BatchedMesh, sagoma e angolo nel colore d'istanza.
+  // ponytail: il culling per istanza usa la sfera della berlina; il furgone (più alto) può sparire mezzo secondo prima
+  // sul bordo dello schermo. Sfera per geometria se si nota.
   const PARKED = ['#d9d6cf', '#8c9196', '#2c3036', '#6d2a2a', '#2f4a63', '#b9b4a6', '#54606b', '#f0eee8'];
-  const parkedMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.3 });
+  const parkShape = (i: number) => FLEET_MIX[(i * 7) % FLEET_MIX.length];
+  const parkedMat = fleetMaterial('batched', false);
   reflectSky(parkedMat);
-  scene.add(instances(carGeo, parkedMat, parked, (i) => (i < cityParked.length ? PARKED[(i * 37) % PARKED.length] : extraCols[i - cityParked.length]), undefined, true, NEAR, 'auto-sosta'));
+  const parkedRefs: { mesh: THREE.BatchedMesh; idx: number }[] = [];
+  scene.add(instances(fleetGeometry('batched').translate(0, 0.6, 0), parkedMat, parked, undefined, parkedRefs, true, NEAR, 'auto-sosta'));
+  parked.forEach(([, , a], i) => parkedRefs[i].mesh.setColorAt(parkedRefs[i].idx, fleetColor(i < cityParked.length ? PARKED[(i * 37) % PARKED.length] : extraCols[i - cityParked.length], parkShape(i), a)));
   if (parked.length) world.createStaticCompound(
-    parked.map(([x, z, a, y]) => ({ x, y: y + 0.75, z, hx: 0.88, hy: 0.7, hz: 2.05, rotation: yq(a) })),
+    parked.map(([x, z, a, y], i) => ({ x, y: y + 0.75, z, hx: FLEET_BOX[parkShape(i)].hx, hy: 0.7, hz: FLEET_BOX[parkShape(i)].hz, rotation: yq(a) })),
   );
 
   // Edifici: ExtrudeGeometry triangola anche il tetto; il colore per-edificio sta nei vertici.

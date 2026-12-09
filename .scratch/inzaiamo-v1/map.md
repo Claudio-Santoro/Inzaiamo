@@ -100,6 +100,7 @@ La spec della **v1 giocabile** di Inzaiamo (takedown stile Burnout in città ita
 - Incroci ripidi e vie a quote diverse a Erice e Casa Santa (resto del ticket 37): aperto nel [ticket 50](issues/50-incroci-ripidi-abitato.md).
 - [Fuat in scala](issues/42-scala-fuat.md): i GLB erano modellati sul veicolo fisico (4,4 m); Fuat ×0,77 (3,40 m) in grafica e scatola di collisione, ruote fisiche e massa invariate: guida identica. Masuki ×0,79 (3,66 m); ruote visive dentro i parafanghi (`wheelX`).
 - [Freno a mano](issues/38-freno-a-mano.md): girava meno dello sterzo (`drift` 0,85) e da piano non frenava; `drift` 1,5, `driftGrip` 0,075, `hbStop` sotto 36 km/h: inversione a 60 km/h 111° → 165° in 1 s, da 20 km/h si ferma in 4 m. Guida senza freno a mano identica.
+- [Grafica delle auto](issues/43-grafica-auto.md): flotta procedurale di 4 sagome (berlina, utilitaria, SUV, furgone) con la stessa topologia, scelte per istanza (morph su InstancedMesh, attributi nello shader su BatchedMesh): +0 draw call, 728 → 564 triangoli, fari accesi di sera, scatole fisiche per sagoma; clearcoat sulle giocabili. Interni e pipeline Blender non fatti.
 
 ## Out of scope
 

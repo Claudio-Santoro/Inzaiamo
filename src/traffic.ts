@@ -4,7 +4,7 @@
 // dal giocatore rinascono vicino a lui. Tutto nel passo fisso con un generatore pseudo-casuale fisso: deterministico.
 import * as THREE from 'three/webgpu';
 import type { CityData } from './city';
-import { bakeCar } from './carModel';
+import { fleetMesh, setFleetShape, FLEET_BOX, FLEET_MIX } from './fleet';
 import { reflectSky } from './sky';
 
 type Pt = [number, number];
@@ -61,15 +61,17 @@ export function createTraffic(Jolt: any, world: any, scene: THREE.Scene, data: C
   };
 
   // Tutte le auto in una InstancedMesh (una chiamata di disegno, più una per l'ombra).
-  const im = new THREE.InstancedMesh(bakeCar(), new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.35, roughness: 0.4 }), COUNT);
+  const shapeOf = (i: number) => FLEET_MIX[i % FLEET_MIX.length];
+  const im = fleetMesh(COUNT); // sagoma per istanza (ticket 43)
   im.castShadow = true; im.frustumCulled = false;
   const col = new THREE.Color(), m4 = new THREE.Matrix4(), qt = new THREE.Quaternion(), sc = new THREE.Vector3(1, 1, 1), at = new THREE.Vector3();
-  for (let i = 0; i < COUNT; i++) im.setColorAt(i, col.set(COLORS[i % COLORS.length]));
+  for (let i = 0; i < COUNT; i++) { im.setColorAt(i, col.set(COLORS[i % COLORS.length])); setFleetShape(im, i, shapeOf(i)); }
   im.name = 'traffico';
   scene.add(im);
   reflectSky(im); // vernice lucida come prima del ticket 32
   for (let i = 0; i < COUNT; i++) {
-    const body = world.createDynamicBox({ x: 0, y: -100, z: 0, hx: 0.9, hy: 0.6, hz: 2.1, mass: 1300, friction: 0.6, activate: true });
+    const { hx, hz } = FLEET_BOX[shapeOf(i)];
+    const body = world.createDynamicBox({ x: 0, y: -100, z: 0, hx, hy: 0.6, hz, mass: 1300, friction: 0.6, activate: true });
     cars.push({ body, id: body.GetID(), from: '', to: '', w: 9, one: false, speed: 12, free: 0, nm: 0, still: 0, mark: [0, 0], cmd: [0, 0], prev: new THREE.Vector3(), dent: 0, color: COLORS[i % COLORS.length] });
   }
   let started = false;

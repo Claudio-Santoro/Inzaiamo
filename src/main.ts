@@ -3,6 +3,7 @@ import initJolt from 'jolt-physics/wasm-compat';
 import { createJoltWorld } from './physics/jolt-world.js';
 import { buildCity, cullCity, type CityData } from './city';
 import { createCar } from './car';
+import { setFleetLights } from './fleet';
 import { ACTIONS, clearTouch, isKey, keyLabel, keysOf, readInput, resetKeys, setGyro, setKey, type Action } from './input';
 import { LANG_KEY, otherLang, t } from './i18n';
 import { createMinimap } from './minimap';
@@ -206,7 +207,7 @@ const BENCH: [string, number, number, number, MoodId, QualityLevel][] = [
 ];
 const bench = { step: -1, t: 0, frames: 0, worst: 0, tri: 0, calls: 0, rows: [] as string[] };
 function benchSet(mood: MoodId, q: QualityLevel) {
-  sky.setMood(mood); city.setLampGlow(sky.night()); car.updateLights(0, sky.night());
+  sky.setMood(mood); city.setLampGlow(sky.night()); setFleetLights(sky.night()); car.updateLights(0, sky.night());
   quality = applyQuality(resolveQuality(q, renderer), { renderer, sky, scene, camera });
 }
 function benchGo() {
@@ -366,7 +367,7 @@ function selectMood(id: MoodId) {
   moodId = id;
   storage.set(MOOD_KEY, id);
   sky.setMood(id);
-  city.setLampGlow(sky.night());
+  city.setLampGlow(sky.night()); setFleetLights(sky.night());
   car.updateLights(0, sky.night());
   showSky();
 }

@@ -1,6 +1,5 @@
-// Auto: la Fuat del giocatore (GLB) e, per il traffico, una berlinetta procedurale di disegno originale (nessun marchio). Profilo laterale estruso e smussato,
-// cupola di vetro più stretta, tetto in tinta, fari, fanali, paraurti e cerchi. Origine al centro della scocca come la
-// vecchia scatola 1,9 × 0,8 × 4,2 (le ruote le posa il kit), muso verso +z.
+// Auto: le 4 giocabili (GLB, origine al centro della scocca, muso verso +z; le ruote le posa il kit).
+// Traffico, sosta e rivali sono la flotta di fleet.ts (ticket 43).
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -28,21 +27,6 @@ export const CARS: { id: CarId; name: string; armor: number; paint: string; pain
   { id: 'masuki', scale: 0.79, wheelX: 0.85, name: 'Masuki', armor: 0.80, paint: '#ecebe6', paints: ['stock', 'olive', 'sand', 'yellow', 'black', 'red'] },
   { id: 'tanky', scale: 1, wheelX: 0.76, name: 'Tanky', armor: 0.85, paint: '#24497a', paints: ['stock', 'black', 'silver', 'grey', 'white', 'wine'] },
 ];
-
-const W = 1.84; // larghezza della scocca
-
-// Estrude un profilo (x = lunghezza, y = altezza) largo `w`, centrato, con la lunghezza lungo z.
-// Profilo infittito (un punto ogni 25 cm) e diviso in larghezza: servono vertici perché le ammaccature si vedano.
-function profile(pts: [number, number][], w: number, bevel: number, densify = true) {
-  const dense: THREE.Vector2[] = [];
-  pts.forEach(([x, y], i) => {
-    const [nx, ny] = pts[(i + 1) % pts.length], n = Math.max(1, Math.round(Math.hypot(nx - x, ny - y) / 0.25));
-    for (let k = 0; k < (densify ? n : 1); k++) dense.push(new THREE.Vector2(x + ((nx - x) * k) / n, y + ((ny - y) * k) / n));
-  });
-  const g = new THREE.ExtrudeGeometry(new THREE.Shape(dense),
-    { depth: w - bevel * 2, steps: densify ? 6 : 1, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: densify ? 2 : 1, curveSegments: 4 });
-  return g.translate(0, 0, -(w - bevel * 2) / 2).rotateY(-Math.PI / 2);
-}
 
 // Fuat (ticket 23): utilitaria verde acqua da GLB (scocca + passaruota + ruota in lega separata, ottimizzata in Blender
 // per mobile). Caricata una volta all'avvio (top-level await) e copiata: chi la usa resta sincrono.
@@ -228,7 +212,7 @@ const PAINT_MASK: Record<CarId, { ref?: [number, number, number]; light?: number
 };
 function paintableMaterial(src: THREE.MeshStandardMaterial, id: CarId) {
   const k = PAINT_MASK[id], tint = uniform(new THREE.Color()), on = uniform(0);
-  const m = new THREE.MeshStandardNodeMaterial({
+  const m = new THREE.MeshPhysicalNodeMaterial({
     map: src.map, normalMap: src.normalMap, normalScale: src.normalScale, roughnessMap: src.roughnessMap, metalnessMap: src.metalnessMap,
     roughness: src.roughness, metalness: src.metalness, side: src.side,
   });
@@ -246,6 +230,7 @@ function paintableMaterial(src: THREE.MeshStandardMaterial, id: CarId) {
   }
   const tinted = min(tint.mul(L.div(k.lref)), float(1.25));
   m.colorNode = vec4(mix(rgb, tinted, mask.mul(on)), tex.a);
+  m.clearcoatNode = mask; m.clearcoatRoughnessNode = float(0.06); // ticket 43: trasparente lucido sulla vernice
   return { m, paint: { tint, on } };
 }
 
@@ -313,32 +298,6 @@ export async function loadCarModel(id: CarId) {
     wheel: (right: boolean) => cloneWheel(asset.wheel, right),
     glass: buildCarGlassFromAsset(asset),
   };
-}
-
-/** Berlinetta procedurale di prima: resta per il traffico (versione leggera, una draw call per tutte). */
-function buildSedan(paint: string, dense = true) {
-  const body = profile([[-2.08, -0.32], [2.02, -0.32], [2.12, -0.12], [2.06, 0.1], [1.75, 0.22], [0.75, 0.34], [-1.6, 0.4], [-2.02, 0.34], [-2.12, 0.05]], W, 0.07, dense);
-  const glass = profile([[0.72, 0.33], [0.12, 0.74], [-0.9, 0.76], [-1.62, 0.39]], W - 0.24, 0.05, dense);
-  const roof = profile([[0.1, 0.74], [0.18, 0.79], [-0.88, 0.81], [-0.95, 0.76]], W - 0.3, 0.03, dense);
-  const bumpers = mergeGeometries([
-    new THREE.BoxGeometry(W - 0.1, 0.16, 0.18).translate(0, -0.26, 2.05).toNonIndexed(),
-    new THREE.BoxGeometry(W - 0.1, 0.16, 0.18).translate(0, -0.26, -2.06).toNonIndexed(),
-    new THREE.BoxGeometry(W + 0.02, 0.1, 2.5).translate(0, -0.3, 0).toNonIndexed(), // minigonne
-    new THREE.BoxGeometry(0.8, 0.12, 0.05).translate(0, -0.06, 2.12).toNonIndexed(), // mascherina
-    new THREE.BoxGeometry(W - 0.2, 0.2, 0.05).translate(0, 0.2, -2.13).toNonIndexed(), // fascia scura dei fanali
-  ])!;
-  const lamps = (z: number, y: number) => [-1, 1].map((s) => new THREE.BoxGeometry(0.42, 0.11, 0.06).translate(s * 0.62, y, z).toNonIndexed());
-
-  const mesh = new THREE.Group();
-  const add = (g: THREE.BufferGeometry, m: THREE.Material) => { const o = new THREE.Mesh(g, m); o.castShadow = true; mesh.add(o); return o; };
-  const paintMat = new THREE.MeshStandardMaterial({ color: paint, metalness: 0.55, roughness: 0.28 });
-  add(body, paintMat);
-  add(roof, paintMat);
-  add(glass, new THREE.MeshStandardMaterial({ color: '#141a22', metalness: 0.2, roughness: 0.06 }));
-  add(bumpers, new THREE.MeshStandardMaterial({ color: '#1b1d21', roughness: 0.7 }));
-  add(mergeGeometries(lamps(2.13, 0.06))!, new THREE.MeshStandardMaterial({ color: '#fffbe8', emissive: '#fff3cc', emissiveIntensity: 1.2 }));
-  add(mergeGeometries(lamps(-2.16, 0.2))!, new THREE.MeshStandardMaterial({ color: '#ff3b2f', emissive: '#ff1a10', emissiveIntensity: 2 }));
-  return mesh;
 }
 
 /** Ruota: gomma + cerchio a cinque razze, asse lungo x (come la ruota del kit). */
@@ -566,25 +525,4 @@ function buildCarGlassFromAsset(asset: CarAsset): CarGlass {
       }
     },
   };
-}
-
-/** Auto intera (scocca + ruote ferme) cotta in una geometria con colori ai vertici: per il traffico in InstancedMesh,
- *  una chiamata di disegno per tutte. Scocca bianca: la vernice la dà il colore d'istanza. */
-export function bakeCar(): THREE.BufferGeometry {
-  // Versione leggera: profilo non infittito (le ammaccature qui non servono) e ruote a 8 lati, ~1/4 dei triangoli.
-  const car = buildSedan('#ffffff', false);
-  for (const [x, z] of [[-0.82, 1.35], [0.82, 1.35], [-0.82, -1.3], [0.82, -1.3]]) { const w = buildWheel(0.34, 0.24, 8); w.position.set(x, -0.26, z); car.add(w); }
-  car.updateMatrixWorld(true);
-  const parts: THREE.BufferGeometry[] = [];
-  car.traverse((o) => {
-    if (!(o instanceof THREE.Mesh)) return;
-    const m = o.material as THREE.MeshStandardMaterial, src = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', src.getAttribute('position')); g.setAttribute('normal', src.getAttribute('normal'));
-    g.applyMatrix4(o.matrixWorld);
-    const c = m.color.clone().add(m.emissive.clone().multiplyScalar(m.emissiveIntensity * 0.5)), n = g.getAttribute('position').count;
-    g.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: n * 3 }, (_, i) => [c.r, c.g, c.b][i % 3]), 3));
-    parts.push(g);
-  });
-  return mergeGeometries(parts)!;
 }
