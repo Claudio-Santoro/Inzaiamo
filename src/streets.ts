@@ -209,8 +209,10 @@ export function streetDetails(roads: Road[], hill: boolean[] = [], builtUp: (p: 
           if (gap) { medW[i] = gap; return 3; }
         }
         if (up ? [[t[i], ns[i], st[i]], [m, nm, (st[i] + st[i + 1]) / 2], [t[i + 1], ns[i + 1], st[i + 1]]].some(([p, n, sv]) => [0.5, 1].some((f) => onSide(off(p as P3, n as Pt, s * (hw + sw * f)), e.id, e.s0 + r0 + (sv as number), 0.5, ex)))
-          : [[t[i], ns[i]], [m, nm], [t[i + 1], ns[i + 1]]].some(([p, n]) => [0.3, 1, 2].some((f) => onRoad(off(p as P3, n as Pt, s * (hw + f)), e.id)))) return 0;
-        return !bare(e.id) && e.w >= 7 && builtUp([m[0], m[1]]) ? 1 : up ? 2 : 0; // 1 marciapiede, 2 banchina
+          : [[t[i], ns[i]], [m, nm], [t[i + 1], ns[i + 1]]].some(([p, n]) => [0.3, 1, 2].some((f) => onRoad(off(p as P3, n as Pt, s * (hw + f)), e.id)))) return up ? 4 : 0;
+        // 1 marciapiede, 2 banchina, 4 (in salita) un'altra strada o l'altra rampa del tornante subito accanto: niente lato,
+        // muro di sostegno (roadnet.ts, embankments) e la riga di bordo (ticket 37)
+        return !bare(e.id) && e.w >= 7 && builtUp([m[0], m[1]]) ? 1 : up ? 2 : 0;
       });
       let i0 = -1; // inizio del tratto di marciapiede (o di spartitraffico)
       const flush = (i1: number) => {
@@ -256,6 +258,7 @@ export function streetDetails(roads: Road[], hill: boolean[] = [], builtUp: (p: 
       let gStart = -1;
       const gp = (a: number, b?: number) => t.slice(a, b).map((p, k): P3 => [p[0], p[1], p[2] + xs[a + k] * s * (hw + sw)]);
       for (let i = 0; i + 1 < t.length; i++) {
+        if (kind[i] === 4) strip(H, sub(E, i), 2, s * (hw - 0.45), s * (hw - 0.3), PAINT_Y, C_PAINT, CAT.paint, eid);
         if (kind[i] === 2) {
           shoulder(H, sub(E, i), 2, s * hw, s * (hw + sw), eid);
           strip(H, sub(E, i), 2, s * (hw - 0.45), s * (hw - 0.3), PAINT_Y, C_PAINT, CAT.paint, eid);
@@ -270,7 +273,7 @@ export function streetDetails(roads: Road[], hill: boolean[] = [], builtUp: (p: 
       // il lato non c'è) e alla sua quota; due dove il lato cambia.
       let ch: Edge[] = [];
       const top = (k: number) => (k === 1 ? KERB : k === 2 ? SHOULDER_Y : ROAD_Y);
-      const at = (i: number, k: number): Edge => { const o = s * (k ? hw + sw : hw), p = E(i, o); return { o: [p[0], p[1], t[i][2] + xs[i] * o + top(k)], n: [ns[i][0] * s, ns[i][1] * s] }; };
+      const at = (i: number, k: number): Edge => { const o = s * (k && k !== 4 ? hw + sw : hw), p = E(i, o); return { o: [p[0], p[1], t[i][2] + xs[i] * o + top(k)], n: [ns[i][0] * s, ns[i][1] * s] }; };
       const close = () => { if (ch.length > 1) chains.push({ pts: ch, own: [] }); ch = []; };
       for (let i = 0; i + 1 < t.length; i++) {
         if (!ch.length || kind[i - 1] !== kind[i]) ch.push(at(i, kind[i]));
@@ -644,8 +647,10 @@ function sideTest(roads: Road[], bare: (id: number) => boolean) {
   return (p: P3, id: number, s: number, m: number, except?: Set<number>) => (grid.get(Math.floor(p[0] / CELL) + ',' + Math.floor(p[1] / CELL)) ?? []).some(([a, b, h, j, sm]) => {
     if (j !== id && except?.has(j)) return false;
     const dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz || 1, l = Math.sqrt(l2);
-    if (j === id && Math.abs(sm - s) < 25 + l / 2) return false;
     const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / l2));
+    // la stessa strada più vicina di 25 m: conta solo l'altra rampa di un tornante (oltre 8 m lungo la strada e a
+    // un'altra quota), dove i lati si sovrapponevano sospesi l'uno sull'altro (ticket 37)
+    if (j === id && Math.abs(sm - s) < 25 + l / 2 && (Math.abs(sm - l / 2 + t * l - s) < 8 || Math.abs(p[2] - a[2] - (b[2] - a[2]) * t) < 0.5)) return false;
     return Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dz * t) <= h + m;
   });
 }

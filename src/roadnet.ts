@@ -17,10 +17,11 @@ type Road = { name: string; w: number; pts: Pt[] };
 type Hfn = (x: number, z: number) => number;
 
 export const SIDE = 2; // marciapiede o banchina in piano/abitato (m)
-/** Larghezza realistica delle provinciali di montagna (SP31 9 m, SP3 Ericina 8 m) invece degli 11 m generici OSM:
- *  elimina la sovrapposizione dei rami nei tornanti stretti e mantiene due corsie generose per la guida arcade. */
+/** Larghezza realistica delle provinciali di montagna (SP31 9 m, SP3 Ericina 6,5 m) invece degli 11 m generici OSM.
+ *  SP3: nei tornanti fra le porte 13 e 17 le rampe corrono parallele a 7-9 m l'una dall'altra; a 8 m si
+ *  sovrapponevano a quote diverse (bordi sospesi, gradini in corsia: ticket 37). Quella vera è larga ~6 m. */
 export const roadWidth = (r: { name: string; w: number }) =>
-  /Strada Provinciale 3\b/.test(r.name) ? Math.min(r.w, 8)
+  /Strada Provinciale 3\b/.test(r.name) ? Math.min(r.w, 6.5)
   : /Strada (Provinciale|Regionale)/.test(r.name) ? Math.min(r.w, 9)
   : /Corso Piersanti Mattarella/.test(r.name) ? Math.min(r.w, 7) // carreggiate a 9,4 m: con 11 m coprivano lo spartitraffico (ticket 35)
   : r.w;
@@ -358,7 +359,31 @@ export function roadNet(roads: Road[], Hn: Hfn) {
     // nel cono
     for (let pass = 0; pass < 2; pass++) c2 = c2.map((v, i) => { if (flat[i]) return v; let t = 0, m = 0; for (let k = Math.max(0, i - 2); k <= Math.min(s.length - 1, i + 2); k++) if (!flat[k]) { t += c2[k]; m++; } return clampC(i, t / m); });
     yy.splice(0, yy.length, ...c2.map((v, i) => (flat[i] ? yy[i] : Math.max(0, y[i] + v))));
-    return { p, s, yy, cuts, flat };
+    // Tornanti (ticket 37): il bordo d'asfalto (mezza carreggiata lungo la normale bisettrice, come in streets.ts)
+    // sul lato interno è più corto del centro, e nella punta di un tornante stretto si riduce a meno di un metro; se
+    // lì il centro sale come sulle rampe, l'asfalto fra bordo interno e centro arrivava al 100-136% (una fascia scura
+    // di traverso alla corsia). kin[i]: lunghezza del bordo più corto sul tratto i-1 → i rispetto al centro; il limite
+    // di pendenza vale per quel bordo.
+    const hwr = roadWidth(r) / 2;
+    const nrm = p.map((_, i): Pt => {
+      const u = (a: number, b: number): Pt => { const dx = p[b][0] - p[a][0], dz = p[b][1] - p[a][1], l = Math.hypot(dx, dz) || 1; return [-dz / l, dx / l]; };
+      if (i === 0) return u(0, 1);
+      if (i === p.length - 1) return u(i - 1, i);
+      const a = u(i - 1, i), b = u(i, i + 1), l = Math.hypot(a[0] + b[0], a[1] + b[1]);
+      return l > 1e-4 ? [(a[0] + b[0]) / l, (a[1] + b[1]) / l] : a;
+    });
+    const kin = p.map((_, i) => {
+      if (i === 0) return 1;
+      const dx = p[i][0] - p[i - 1][0], dz = p[i][1] - p[i - 1][1], d2 = dx * dx + dz * dz;
+      if (d2 < 1e-6) return 1;
+      let k = 1;
+      for (const sg of [1, -1]) {
+        const ex = p[i][0] + nrm[i][0] * sg * hwr - p[i - 1][0] - nrm[i - 1][0] * sg * hwr, ez = p[i][1] + nrm[i][1] * sg * hwr - p[i - 1][1] - nrm[i - 1][1] * sg * hwr;
+        k = Math.min(k, (ex * dx + ez * dz) / d2); // ripiegato: negativo
+      }
+      return Math.max(0.05, k);
+    });
+    return { p, s, yy, cuts, flat, kin };
   });
   // di nuovo le strade affiancate, con i profili finiti (gli altipiani degli incroci restano fermi)
   sideBySide(roads, prof.map((q, ri) => q?.p ?? line[ri]), prof.map((q, ri) => q?.yy ?? nat[ri]), hill, prof.map((q) => q?.flat ?? []));
@@ -367,7 +392,7 @@ export function roadNet(roads: Road[], Hn: Hfn) {
   const MAX_GRADE = 0.18;
   for (const q of prof) {
     if (!q) continue;
-    const { s, yy, flat } = q, n = yy.length;
+    const { s, yy, flat, kin } = q, n = yy.length;
     const grade = (MAX_GRADE: number) => {
       let changed = false;
       for (const dir of [1, -1]) {
@@ -375,7 +400,7 @@ export function roadNet(roads: Road[], Hn: Hfn) {
           const i = dir > 0 ? k : n - 1 - k, j = i - dir;
           const ds = Math.abs(s[i] - s[j]);
           if (ds < 1e-4) continue;
-          const lim = MAX_GRADE * ds, diff = yy[i] - yy[j];
+          const lim = MAX_GRADE * ds * kin[Math.max(i, j)], diff = yy[i] - yy[j];
           if (Math.abs(diff) <= lim + 1e-4) continue;
           const target = Math.sign(diff) * lim;
           if (!flat[i] && !flat[j]) {
@@ -509,7 +534,7 @@ function touchesRelief(r: Road, Hn: Hfn) {
 export type Edge = { o: P3; n: Pt };
 export type Chain = { pts: Edge[]; own: number[] }; // own: proprietari della superficie dura da non considerare ostacolo
 
-const C_CUT = new THREE.Color('#6e624f'), C_FILL = new THREE.Color('#77784c');
+const C_CUT = new THREE.Color('#6e624f'), C_FILL = new THREE.Color('#77784c'), C_WALL = new THREE.Color('#8f877a'); // muro: pietra
 
 /** hard: superficie dura più alta in (x, z) escludendo i proprietari dati (null se fuori). seg: segmenti 3D delle
  *  strade in salita con mezza larghezza dura, per i coni di scavo e riporto. */
@@ -558,7 +583,10 @@ export function embankments(chains: Chain[], hard: (x: number, z: number, skip: 
       for (let k = 0; k < 5; k++) { const m = (a + b) / 2; if (hard(...at(m), own) !== null) b = m; else a = m; }
       end = b; stop = true; break;
     }
-    if (end < 0.05) return null;
+    // Niente spazio per la scarpata (ticket 37): un'altra strada subito accanto a un'altra quota (rampe parallele dei
+    // tornanti), o le sezioni accanto che si incrociano subito (lato interno dei tornanti). Invece del vuoto sotto il
+    // bordo, un muro di sostegno fino alla quota dell'altra strada o del terreno.
+    if (end < 0.05) end = 0.05;
     const ts = [0, toe > 8 ? toe / 2 : 0, toe, toe + FEATHER].filter((t) => t > 0.3 && t < end - 0.3);
     const t = [0, ...ts, end], p = t.map((tt, i): V => {
       const [x, z] = at(tt);
@@ -566,6 +594,7 @@ export function embankments(chains: Chain[], hard: (x: number, z: number, skip: 
       // colore del terreno, virato a terra o calcare dove la scarpata scava o riporta; piano: c'è già il suolo
       const h = Hn(x, z), d = y - h;
       colorAt(x, z, c).lerp(d < 0 ? C_CUT : C_FILL, THREE.MathUtils.smoothstep(Math.abs(d), 0.3, 2) * 0.75);
+      if (i > 0 && Math.abs(y - oy) > 0.3 && Math.abs(y - oy) > 2 * tt) c.copy(C_WALL); // muro: più ripido di 2:1
       return [x, z, y, c.r, c.g, c.b, y <= 0.02 && h <= 0 ? 1 : 0, i === t.length - 1 && !stop ? 1 : 0];
     });
     return { t, p };
