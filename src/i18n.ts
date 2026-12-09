@@ -3,7 +3,7 @@
 import { storage } from './platform';
 
 const STRINGS = {
-  it: { gyro: 'GIROSCOPIO', on: 'SÌ', off: 'NO', gyroNo: 'Permesso negato', resume: 'RIPRENDI', restart: 'RICOMINCIA', exit: 'ESCI DALLA GARA', options: 'Opzioni', boostMax: 'MAX',
+  it: { gyro: 'GIROSCOPIO', on: 'SÌ', off: 'NO', gyroNo: 'Permesso negato', resume: 'RIPRENDI', landRoad: 'ATTERRA SULLA STRADA', landBase: 'TORNA IN CASERMA', heli: 'ELICOTTERO!', heliTip: 'Gas avanti · freno indietro · sterzo vira · boost sale · freno a mano scende · R o menu per atterrare', restart: 'RICOMINCIA', exit: 'ESCI DALLA GARA', options: 'Opzioni', boostMax: 'MAX',
     left: 'SINISTRA', right: 'DESTRA', gas: 'GAS', brake: 'FRENO', handbrake: 'FRENO A\u00a0MANO', map: 'Mappa: la freccia è la tua auto, in alto è avanti', health: 'SALUTE', crash: 'SCHIANTO!', crashSub: 'AUTO NUOVA IN ARRIVO',
     timeTrial: 'PROVA A TEMPO', ttHint: 'Anello di Via Fardella: segui la linea arancione fino al portale a scacchi', lap: 'GIRO', record: 'RECORD', noRecord: 'nessun record',
     hillclimb: 'CRONOSCALATA', ericeClimb: 'Monte Erice (SP3)', climbInfo: 'salita · fantasma del record',
@@ -11,7 +11,7 @@ const STRINGS = {
     ttLost: 'PROVA ANNULLATA', finished: 'ARRIVO', newRecord: 'NUOVO RECORD!', medals: ['ORO', 'ARGENTO', 'BRONZO'],
     go: 'VIA!', perfectStart: 'PARTENZA PERFETTA', race: 'GARA TAKEDOWN', raceHint: 'Lungomare Dante Alighieri: segui la linea arancione fino al portale a scacchi, 5 rivali, 2 giri', takedowns: 'TAKEDOWN',
     raceHintCentro: 'Centro storico: segui la linea arancione fino al portale a scacchi, 5 rivali, 2 giri',
-    menu: 'MENU', play: 'Scegli dove guidare', freeRide: 'GUIDA LIBERA', freeHint: 'Trapani aperta: i portali a scacchi fanno partire gare e prove', car: 'Auto', mood: 'Cielo', moodDay: 'Pomeriggio', moodSunset: 'Tramonto', moodNight: 'Sera bagnata',
+    menu: 'MENU', play: 'Scegli dove guidare', freeRide: 'GUIDA LIBERA', freeHint: 'Trapani aperta: i portali a scacchi fanno partire gare e prove', car: 'Auto', mood: 'Cielo', moodMorning: 'Mattina', dayCycle: 'CICLO DEL GIORNO', moodDay: 'Pomeriggio', moodSunset: 'Tramonto', moodNight: 'Sera bagnata',
     lungomare: 'Lungomare Dante Alighieri', centro: 'Centro storico', fardella: 'Via Fardella', rivalsLaps: '5 rivali · 2 giri', ghostLaps: '2 giri · fantasma del record',
     takedown: 'TAKEDOWN!', raceLost: 'GARA ANNULLATA', places: ['1° POSTO', '2° POSTO', '3° POSTO', '4° POSTO', '5° POSTO', '6° POSTO'],
     lidarCredit: 'Rilievo LiDAR: MASE, Piano Straordinario di Telerilevamento (CC BY 4.0), modificato',
@@ -26,7 +26,7 @@ const STRINGS = {
     engineName: { fuat: '4 cilindri brillante', porcedes: '2.0 turbo', masuki: 'Aspirato, nota 4x4', tanky: 'V6 rotondo' },
     paintNames: { stock: 'Di serie', red: 'Rosso', yellow: 'Giallo', sand: 'Sabbia', white: 'Bianco', blue: 'Blu', black: 'Nero', night: 'Blu notte', olive: 'Verde oliva', silver: 'Argento', grey: 'Grigio scuro', wine: 'Bordeaux' },
     padHelp: 'Gamepad: levetta sinistra sterzo · RT gas · LT freno · A freno a mano · RB boost · Y raddrizza' },
-  en: { gyro: 'TILT STEERING', on: 'ON', off: 'OFF', gyroNo: 'Permission denied', resume: 'RESUME', restart: 'RESTART', exit: 'QUIT RACE', options: 'Options', boostMax: 'MAX',
+  en: { gyro: 'TILT STEERING', on: 'ON', off: 'OFF', gyroNo: 'Permission denied', resume: 'RESUME', landRoad: 'LAND ON THE ROAD', landBase: 'BACK TO THE BARRACKS', heli: 'HELICOPTER!', heliTip: 'Gas forward · brake back · steer turns · boost climbs · handbrake descends · R or menu to land', restart: 'RESTART', exit: 'QUIT RACE', options: 'Options', boostMax: 'MAX',
     left: 'LEFT', right: 'RIGHT', gas: 'GAS', brake: 'BRAKE', handbrake: 'HANDBRAKE', map: 'Map: the arrow is your car, up is ahead', health: 'HEALTH', crash: 'WRECKED!', crashSub: 'NEW CAR INCOMING',
     timeTrial: 'TIME TRIAL', ttHint: 'Via Fardella loop: follow the orange line to the checkered gate', lap: 'LAP', record: 'RECORD', noRecord: 'no record yet',
     hillclimb: 'HILLCLIMB', ericeClimb: 'Monte Erice (SP3)', climbInfo: 'uphill · record ghost',
@@ -34,7 +34,7 @@ const STRINGS = {
     ttLost: 'TRIAL CANCELLED', finished: 'FINISH', newRecord: 'NEW RECORD!', medals: ['GOLD', 'SILVER', 'BRONZE'],
     go: 'GO!', perfectStart: 'PERFECT START', race: 'TAKEDOWN RACE', raceHint: 'Lungomare Dante Alighieri: follow the orange line to the checkered gate, 5 rivals, 2 laps', takedowns: 'TAKEDOWNS',
     raceHintCentro: 'Old town: follow the orange line to the checkered gate, 5 rivals, 2 laps',
-    menu: 'MENU', play: 'Pick where to drive', freeRide: 'FREE RIDE', freeHint: 'Trapani wide open: checkered gates start races and trials', car: 'Car', mood: 'Sky', moodDay: 'Afternoon', moodSunset: 'Sunset', moodNight: 'Wet night',
+    menu: 'MENU', play: 'Pick where to drive', freeRide: 'FREE RIDE', freeHint: 'Trapani wide open: checkered gates start races and trials', car: 'Car', mood: 'Sky', moodMorning: 'Morning', dayCycle: 'DAY CYCLE', moodDay: 'Afternoon', moodSunset: 'Sunset', moodNight: 'Wet night',
     lungomare: 'Lungomare Dante Alighieri', centro: 'Old town', fardella: 'Via Fardella', rivalsLaps: '5 rivals · 2 laps', ghostLaps: '2 laps · record ghost',
     takedown: 'TAKEDOWN!', raceLost: 'RACE CANCELLED', places: ['1ST PLACE', '2ND PLACE', '3RD PLACE', '4TH PLACE', '5TH PLACE', '6TH PLACE'],
     lidarCredit: 'LiDAR survey: Italian Ministry of Environment (MASE), PST (CC BY 4.0), modified',

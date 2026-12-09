@@ -140,6 +140,9 @@ const MURA: [number, number][][] = [
 // landuse=military 80161282 (ODbL), intonaco beige a lesene ogni ~4,5 m come nel video dell'utente (ticket 35).
 const CASERMA: [number, number][] = [[1629.1, -591.3], [1672.5, -290.5], [1553.5, -272.1], [1434.5, -255.1]];
 const CASERMA_IN: [number, number] = [1420, -450]; // un punto dentro la caserma
+/** Ticket 48: il varco segreto sul muro lungo Corso Mattarella (a metà del terzo tratto). Il pezzo di muro più vicino
+ *  è di un intonaco più fresco e senza lesena: in guida libera, chi ci va contro passa dentro (main.ts). */
+export const CASERMA_VARCO = { x: (CASERMA[2][0] + CASERMA[3][0]) / 2, z: (CASERMA[2][1] + CASERMA[3][1]) / 2 };
 
 function buildMura(paved: (x: number, z: number) => boolean, seaY: number, level: (x: number, z: number) => number) {
   const T = 4.5, TOP = 3.2, PAR = 4.3, PT = 0.6, foot = seaY - 1, SCARP = 1.4; // scarpa: il piede sporge verso il mare
@@ -180,7 +183,7 @@ function buildMura(paved: (x: number, z: number) => boolean, seaY: number, level
   }
   { // muro della caserma: pezzi da ~4,5 m, ognuno con la sua lesena; varchi dove passa una strada
     const HT = 3.4, TW = 0.45, CAP = 0.14, LP = 0.5, LO = 0.12;
-    const cIntonaco = new THREE.Color('#d6c6a0'), cLesena = new THREE.Color('#e0d2ae'), cCap = new THREE.Color('#bba783');
+    const cVarco = new THREE.Color('#e6d9b8'), cIntonaco = new THREE.Color('#d6c6a0'), cLesena = new THREE.Color('#e0d2ae'), cCap = new THREE.Color('#bba783');
     // quadrilatero girato verso (dx, dy, dz): il materiale è a faccia singola
     const face = (a: number[], b: number[], c: number[], d: number[], k: THREE.Color, dx: number, dy: number, dz: number) => {
       const e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], e2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
@@ -200,19 +203,22 @@ function buildMura(paved: (x: number, z: number) => boolean, seaY: number, level
         while (o <= 3 && [t0, (t0 + t1) / 2, t1].some((t) => [0, TW].some((d) => paved(...(at(t, o + d) as [number, number]))))) o += 0.25;
         if (o > 3) continue;
         const [x0, z0] = at(t0, o), [x1, z1] = at(t1, o), y0 = level(x0, z0) - 0.3, y1 = level(x1, z1) - 0.3;
+        const varco = Math.hypot((x0 + x1) / 2 - CASERMA_VARCO.x, (z0 + z1) / 2 - CASERMA_VARCO.z) < 2.6;
         const P = (x: number, z: number, y: number, d: number) => [x + nx * d, y, z + nz * d];
         const wall = (d: number, h0: number, h1: number, c: THREE.Color, s: number) =>
           face(P(x0, z0, y0 + h0, d), P(x1, z1, y1 + h0, d), P(x1, z1, y1 + h1, d), P(x0, z0, y0 + h1, d), c, nx * s, 0, nz * s);
-        wall(0, 0, HT, cIntonaco, -1);           // faccia sulla strada
+        wall(0, 0, HT, varco ? cVarco : cIntonaco, -1); // faccia sulla strada
         wall(TW, 0, HT, cIntonaco, 1);           // faccia interna
         wall(-0.07, HT, HT + CAP, cCap, -1);     // copertina
         wall(TW + 0.07, HT, HT + CAP, cCap, 1);
         face(P(x0, z0, y0 + HT + CAP, -0.07), P(x1, z1, y1 + HT + CAP, -0.07), P(x1, z1, y1 + HT + CAP, TW + 0.07), P(x0, z0, y0 + HT + CAP, TW + 0.07), cCap, 0, 1, 0);
-        // lesena all'inizio del pezzo: sporge LO verso la strada
-        const lx1 = x0 + ux * LP, lz1 = z0 + uz * LP, Q = (x: number, z: number, h: number, d: number) => [x + nx * d, y0 + h, z + nz * d];
-        face(Q(x0, z0, 0, -LO), Q(lx1, lz1, 0, -LO), Q(lx1, lz1, HT, -LO), Q(x0, z0, HT, -LO), cLesena, -nx, 0, -nz);
-        face(Q(x0, z0, 0, 0), Q(x0, z0, 0, -LO), Q(x0, z0, HT, -LO), Q(x0, z0, HT, 0), cLesena, -ux, 0, -uz);
-        face(Q(lx1, lz1, 0, -LO), Q(lx1, lz1, 0, 0), Q(lx1, lz1, HT, 0), Q(lx1, lz1, HT, -LO), cLesena, ux, 0, uz);
+        // lesena all'inizio del pezzo: sporge LO verso la strada (non sul varco)
+        if (!varco) {
+          const lx1 = x0 + ux * LP, lz1 = z0 + uz * LP, Q = (x: number, z: number, h: number, d: number) => [x + nx * d, y0 + h, z + nz * d];
+          face(Q(x0, z0, 0, -LO), Q(lx1, lz1, 0, -LO), Q(lx1, lz1, HT, -LO), Q(x0, z0, HT, -LO), cLesena, -nx, 0, -nz);
+          face(Q(x0, z0, 0, 0), Q(x0, z0, 0, -LO), Q(x0, z0, HT, -LO), Q(x0, z0, HT, 0), cLesena, -ux, 0, -uz);
+          face(Q(lx1, lz1, 0, -LO), Q(lx1, lz1, 0, 0), Q(lx1, lz1, HT, 0), Q(lx1, lz1, HT, -LO), cLesena, ux, 0, uz);
+        }
         solid.push([(x0 + x1) / 2 + nx * TW / 2, (y0 + y1) / 2 + HT / 2, (z0 + z1) / 2 + nz * TW / 2, TW / 2 + LO / 2, HT / 2 + 0.3, (t1 - t0) / 2, Math.atan2(ux, uz)]);
       }
     }

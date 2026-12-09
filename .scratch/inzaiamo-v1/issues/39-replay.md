@@ -26,3 +26,7 @@ Fatto quando:
 - `npm test` è verde.
 
 ## Comments
+
+- 2026-12-09 (Claude, sessione in autonomia): non toccato. Il ticket chiede di chiarire con l'utente cosa non va nel
+  rallentatore di oggi (camera, durata, rivali fermi, momento) o se vuole un replay di fine gara. Domanda aperta per
+  l'utente.

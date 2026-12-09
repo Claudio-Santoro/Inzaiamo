@@ -16,6 +16,8 @@ import { createAudio } from './audio';
 import { createTraffic, TRAFFIC_COUNT } from './traffic';
 import { createCrashFx } from './crashfx';
 import { createRace } from './race';
+import { createHeli } from './heli';
+import { CASERMA_VARCO } from './landmarks';
 import { setupSky, reflectSky, MOODS, type MoodId } from './sky';
 import { ASSET_TIER, haptic, isNative, onAppPause, registerServiceWorker, storage } from './platform';
 import { applyQuality, createDynamicResolution, isWebGPU, loadQualityChoice, nextQualityChoice, resolveQuality, saveQualityChoice, type QualityChoice, type QualityLevel } from './graphics';
@@ -59,6 +61,23 @@ const car = createCar(Jolt, world, scene, city);
 const minimap = createMinimap(data, document.getElementById('minimap') as HTMLCanvasElement);
 const traffic = createTraffic(Jolt, world, scene, data, level);
 traffic.setCount(TRAFFIC_COUNT[quality.level]); // quante auto: secondo il preset (ticket 34)
+// Elicottero della caserma (ticket 48): piazzola nel prato della Caserma Giannettino, muso verso Corso Mattarella;
+// confini del volo = la città con 400 m di margine.
+const HELI_PAD = { x: 1528, z: -500, yaw: Math.PI }, BASE = { x: 1528, z: -484, yaw: Math.PI }; // BASE: auto 16 m più in là
+const allPts = data.roads.flatMap((r) => r.pts), xs = allPts.map((q) => q[0]), zs = allPts.map((q) => q[1]);
+const heli = createHeli(scene, world, level, HELI_PAD, { x0: Math.min(...xs) - 400, x1: Math.max(...xs) + 400, z0: Math.min(...zs) - 400, z1: Math.max(...zs) + 400 });
+/** Punto della strada più vicina, con la direzione della strada (rinascita dopo il volo). */
+function nearestRoad(x: number, z: number) {
+  let best = { x, z, yaw: 0 }, bd = Infinity;
+  for (const r of data.roads) if (!r.alley && r.w >= 5) for (let i = 1; i < r.pts.length; i++) {
+    const [ax, az] = r.pts[i - 1], [bx, bz] = r.pts[i], dx = bx - ax, dz = bz - az;
+    const k = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+    const d = (ax + dx * k - x) ** 2 + (az + dz * k - z) ** 2;
+    if (d < bd) { bd = d; best = { x: ax + dx * k, z: az + dz * k, yaw: Math.atan2(dx, dz) }; }
+  }
+  return best;
+}
+function land(at: { x: number; z: number; yaw: number }) { car.place(at.x, at.z, at.yaw); heli.leave(); }
 const anello = buildRoute(data, ANELLO_FARDELLA);
 const trial = createTimeTrial(anello, 'anello-fardella', scene, level);
 const salitaRoute = buildRoute(data, SALITA_ERICE, 200, false, 60);
@@ -100,14 +119,18 @@ const CAM = matchMedia('(pointer: coarse)').matches ? { d: 5.0, h: 2.05, ly: 0.1
 let camYaw = 0, camY = 0;
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
 let garageOn = false, orbit = 0, dragX: number | null = null; // garage (vedi sotto): stato letto anche dalla camera
+// Soggetto della camera: l'auto, o l'elicottero in volo (più lontano e più alto).
+let subj: THREE.Object3D = car.mesh;
+const HELI_CAM = { d: 13, h: 4.5, ly: 1.5, pull: 3 };
 function chase(dt: number) {
-  fwd.set(0, 0, 1).applyQuaternion(car.mesh.quaternion).setY(0).normalize();
+  subj = heli.on() ? heli.mesh : car.mesh;
+  fwd.set(0, 0, 1).applyQuaternion(subj.quaternion).setY(0).normalize();
   if (garageOn) garageCam(dt);
   else followCam(dt);
   sky.follow(camera.position);
   terrain.update(camera.position);
   backdrop.update(camera.position);
-  minimap.update(car.mesh.position, fwd, car.speed(), shown.target(), 'rivals' in shown ? shown.rivals() : []);
+  minimap.update(subj.position, fwd, car.speed(), shown.target(), 'rivals' in shown ? shown.rivals() : []);
 }
 // Garage: la camera gira lenta attorno all'auto ferma (tre quarti anteriore all'apertura), più bassa e con FOV stretto;
 // l'inquadratura è spostata a destra (setViewOffset) per lasciare a sinistra il pannello.
@@ -127,23 +150,23 @@ function garageCam(dt: number) {
 function followCam(dt: number) {
   // Smorzate solo la direzione (in curva si vede il fianco) e la quota (dossi): la distanza resta CAM.d a ogni velocità.
   // Prima si smorzava la posizione nel mondo e la camera restava indietro di v/5,2 m (~8 m a 150 km/h).
-  const p = car.mesh.position, target = Math.atan2(fwd.x, fwd.z);
+  const p = subj.position, target = Math.atan2(fwd.x, fwd.z), cam = heli.on() ? HELI_CAM : CAM, v = heli.on() ? heli.speed() : car.speed();
   if (!lookInit || dt > 1) { camYaw = target; camY = p.y; }
   camYaw += Math.atan2(Math.sin(target - camYaw), Math.cos(target - camYaw)) * (1 - Math.exp(-dt * 7));
   camY += (p.y - camY) * (1 - Math.exp(-dt * 8));
-  const dist = CAM.d + (Math.min(Math.abs(car.speed()), 60) / 60) * CAM.pull;
-  camera.position.set(p.x - Math.sin(camYaw) * dist, camY + CAM.h, p.z - Math.cos(camYaw) * dist);
+  const dist = cam.d + (Math.min(Math.abs(v), 60) / 60) * cam.pull;
+  camera.position.set(p.x - Math.sin(camYaw) * dist, camY + cam.h, p.z - Math.cos(camYaw) * dist);
   // Vibrazione da velocità: oltre ~120 km/h, pochi cm, più forte col boost; spenta con riduzione del movimento.
   const buzz = reduceMotion.matches ? 0 : Math.max(0, Math.abs(car.speed()) - 33) / 30 * (car.boosting() ? 0.05 : 0.022);
   if (buzz) { const t = performance.now() / 1000; camera.position.y += Math.sin(t * 61) * buzz; camera.position.x += Math.sin(t * 47 + 1.3) * buzz * 0.6; }
   // mai sotto il terreno: su un pendio che sale alle spalle la camera ci finiva dentro e sembrava di cadere sotto
   camera.position.y = Math.max(camera.position.y, level(camera.position.x, camera.position.z) + 1.2);
-  look.copy(car.mesh.position).addScaledVector(fwd, 4.2).setY(car.mesh.position.y + CAM.ly);
+  look.copy(p).addScaledVector(fwd, 4.2).setY(p.y + cam.ly);
   if (!lookInit || dt > 1) { smoothLook.copy(look); lookInit = true; }
   else smoothLook.lerp(look, 1 - Math.exp(-dt * 10));
   camera.lookAt(smoothLook);
   const boostFov = car.boosting() ? (car.fullBoost() ? 10 : 6) : 0;
-  camera.fov = THREE.MathUtils.lerp(camera.fov, 62 + Math.min(Math.abs(car.speed()), 60) * 0.35 + boostFov, 1 - Math.exp(-dt * 4));
+  camera.fov = THREE.MathUtils.lerp(camera.fov, 62 + Math.min(Math.abs(v), 60) * 0.35 + boostFov, 1 - Math.exp(-dt * 4));
   camera.updateProjectionMatrix();
 }
 
@@ -157,6 +180,14 @@ let poleHits = 0, wasRunning = false;
 // (partenza perfetta se premuto solo nell'ultimo mezzo secondo), cifra mostrata (bip e vibrazione a ogni cambio).
 let pendingArm = -1, gasHeld = 0, shownDigit = 0;
 const PERFECT = 30, LAUNCH_BOOST = 30;
+// Ticket 48, solo in guida libera: contro il varco del muro della caserma si passa dentro (l'auto ricompare vicino
+// all'elicottero); fermandosi accanto all'elicottero si sale a bordo.
+let heliTipUntil = 0;
+function freeRoamSecrets(cp: { x: number; z: number }, vx: number, vz: number) {
+  const dx = CASERMA_VARCO.x - cp.x, dz = CASERMA_VARCO.z - cp.z, d = Math.hypot(dx, dz);
+  if (d < 4.2 && (vx * dx + vz * dz) / (d || 1) > 1) { car.place(BASE.x, BASE.z, BASE.yaw); return; }
+  if (Math.hypot(HELI_PAD.x - cp.x, HELI_PAD.z - cp.z) < 7.5 && Math.abs(car.speed()) < 4) { heli.board(); heliTipUntil = simTime + 7; }
+}
 const audio = createAudio();
 const linesEl = document.getElementById('speed-lines')!, boostEl = document.getElementById('boost-btn')!, bvEl = document.getElementById('bv')!, bring = document.getElementById('bring')!;
 const speedEl = document.getElementById('speed')!, fpsEl = document.getElementById('fps')!, arcEl = document.getElementById('arc')!, tipEl = document.getElementById('tip')!;
@@ -264,9 +295,11 @@ renderer.setAnimationLoop((now) => {
   last = now;
   if (!paused) alpha = world.step(dt * fx.timeScale(), (h: number) => {
     if (pendingArm >= 0) { EVENTS[pendingArm].ev.arm(); pendingArm = -1; }
-    const input = readInput(), counting = EVENTS.some((e) => e.ev.counting() > 0);
-    // in griglia l'auto resta frenata: il gas fa solo salire i giri (l'audio legge l'input vero)
-    car.step(counting ? { ...input, gas: 0, brake: 0, steer: 0, handbrake: true, boost: false } : input, h); // il freno da fermo è la retromarcia
+    const input = readInput(), counting = EVENTS.some((e) => e.ev.counting() > 0), flying = heli.on();
+    // in griglia (e in volo) l'auto resta frenata: il gas fa solo salire i giri (l'audio legge l'input vero)
+    car.step(counting || flying ? { ...input, gas: 0, brake: 0, steer: 0, handbrake: true, boost: false, reset: false } : input, h); // il freno da fermo è la retromarcia
+    heli.step(input, h);
+    if (flying && input.reset) land(nearestRoad(heli.pose().x, heli.pose().z)); // R: atterra sulla strada più vicina
     gasHeld = counting && input.gas > 0.5 ? gasHeld + 1 : counting ? 0 : gasHeld;
     const cp = car.pose(), [cvx, cvz] = car.vel();
     const knocked = city.stepProps(h, cp.x, cp.y, cp.z, cp.yaw, cvx, cvz);
@@ -284,12 +317,17 @@ renderer.setAnimationLoop((now) => {
       gasHeld = 0;
     }
     const nowRunning = EVENTS.some((e) => e.ev.running());
+    if (current === -1 && !flying && !run && !nowRunning) freeRoamSecrets(cp, cvx, cvz);
     if (wasRunning && !nowRunning) city.resetProps(); // a gara finita i pali tornano su (ticket 26)
     wasRunning = nowRunning;
     simTime += h;
   });
   car.sync(alpha);
+  heli.sync(alpha, paused ? 0 : dt);
   traffic.sync(alpha);
+  cycleSky();
+  heliTip.classList.toggle('on', heli.on() && simTime < heliTipUntil);
+  menu.classList.toggle('flying', heli.on());
   if (!paused && !car.wrecked()) fx.recordPose(car.mesh, car.wheels, dt);
   const ev = pickEvent();
   if (ev !== shown) { shown = ev; const r = EVENTS.find((e) => e.ev === ev)!.route; minimap.setRoute(r.pts, r.loop); }
@@ -335,7 +373,8 @@ renderer.setAnimationLoop((now) => {
   const inp = readInput();
   const left = EVENTS.reduce((n, e) => Math.max(n, e.ev.counting()), 0), digit = left > 0 ? Math.ceil(left / 60) : 0;
   if (digit !== shownDigit) { if (digit) { audio.beep(false); haptic('ui'); } else if (shownDigit) { audio.beep(true); haptic('boost'); } shownDigit = digit; }
-  audio.update(car.speed(), inp.gas, car.slip(), car.boosting(), sky.wet());
+  if (heli.on()) audio.update(14 + Math.abs(heli.speed()) * 0.3, 0.7, 0, false, sky.wet()); // ponytail: rotore = motore costante, suono vero col ticket 29
+  else audio.update(car.speed(), inp.gas, car.slip(), car.boosting(), sky.wet());
   audio.lowHealth(!paused && !car.wrecked() && car.health() > 0 && car.health() <= 20, dt);
   car.updateLights(inp.brake, sky.night());
   if (!paused) fx.drive(dt, car.mesh, car.speed(), car.slip(), inp.handbrake, inp.brake, car.boosting(), car.grounded(), level, car.health());
@@ -359,7 +398,7 @@ renderer.setAnimationLoop((now) => {
   if (MISURA && !paused) benchFrame(dt);
   cpuAvg += (cpuMs - cpuAvg) * 0.05;
   fps += (1 / Math.max(dt, 1e-3) - fps) * 0.05;
-  const kmh = Math.round(Math.abs(car.speed()) * 3.6);
+  const kmh = Math.round(Math.abs(heli.on() ? heli.speed() : car.speed()) * 3.6);
   put('speed', String(kmh), (v) => (speedEl.textContent = v));
   const pct = Math.min(100, (kmh / ARC_MAX) * 100);
   put('arc', String(100 - pct), (v) => (arcEl.style.strokeDashoffset = v));
@@ -372,25 +411,47 @@ renderer.setAnimationLoop((now) => {
 // Menu (ticket 25): all'avvio e dal pulsante MENU (o Esc) mette in pausa; un evento porta l'auto 40 m prima del suo
 // portale, ferma e nuova: la partenza è lanciata come in guida libera. GUIDA LIBERA riprende da dove si era.
 const menu = document.getElementById('menu')!, list = document.getElementById('events')!;
-// Cielo (Pomeriggio / Tramonto / Sera bagnata): una pillola tra le opzioni che cambia a ogni tocco; cielo, PMREM,
-// bagnato dell'asfalto e luci cambiano in tempo reale.
-const MOOD_KEY = 'inzaiamo.mood';
-const moodLabel: Record<MoodId, string> = { day: t.moodDay, sunset: t.moodSunset, night: t.moodNight };
+// Cielo (Mattina / Pomeriggio / Tramonto / Sera bagnata): una pillola tra le opzioni che salta al momento dopo; cielo,
+// PMREM, bagnato dell'asfalto e luci cambiano in tempo reale. Ciclo del giorno (ticket 46, acceso di serie): dal momento
+// scelto i momenti si susseguono da soli col tempo di gioco, CYCLE secondi ciascuno (16 minuti per un giorno).
+const MOOD_KEY = 'inzaiamo.mood', CYCLE_KEY = 'inzaiamo.ciclo', CYCLE = 240;
+const moodLabel: Record<MoodId, string> = { morning: t.moodMorning, day: t.moodDay, sunset: t.moodSunset, night: t.moodNight };
+let cycleOn = storage.get(CYCLE_KEY) !== '0' && !MISURA, cycleT0 = 0, cycleAt = -1;
 const savedMood = storage.get(MOOD_KEY) as MoodId | null;
 let moodId: MoodId = savedMood && MOODS.includes(savedMood) ? savedMood : 'day';
 const skyBtn = document.getElementById('opt-sky') as HTMLButtonElement;
-const showSky = () => (skyBtn.textContent = `${t.sky}: ${moodLabel[moodId].toUpperCase()}`);
+const cycleBtn = document.getElementById('opt-cycle') as HTMLButtonElement;
+const showSky = () => {
+  skyBtn.textContent = `${t.sky}: ${moodLabel[sky.mood()].toUpperCase()}`;
+  cycleBtn.textContent = `${t.dayCycle}: ${cycleOn ? t.on : t.off}`;
+};
+const skyLights = () => { city.setLampGlow(sky.night()); setFleetLights(sky.night()); car.updateLights(0, sky.night()); };
 function selectMood(id: MoodId) {
-  moodId = id;
+  moodId = id; cycleT0 = simTime; cycleAt = -1;
   storage.set(MOOD_KEY, id);
   sky.setMood(id);
-  city.setLampGlow(sky.night()); setFleetLights(sky.night());
-  car.updateLights(0, sky.night());
+  skyLights();
   showSky();
+}
+/** Ogni frame: col ciclo acceso il cielo avanza ogni quarto di secondo di gioco (lampioni, fari e vetrine col buio). */
+function cycleSky() {
+  if (!cycleOn) return;
+  const k = Math.floor((simTime - cycleT0) * 4);
+  if (k === cycleAt) return;
+  cycleAt = k;
+  const before = sky.mood();
+  sky.setTime(MOODS.indexOf(moodId) + k / 4 / CYCLE);
+  skyLights();
+  if (sky.mood() !== before) showSky();
 }
 showSky();
 if (moodId !== 'day') selectMood(moodId);
-skyBtn.addEventListener('click', () => { selectMood(MOODS[(MOODS.indexOf(moodId) + 1) % MOODS.length]); haptic('ui'); });
+skyBtn.addEventListener('click', () => { selectMood(MOODS[(MOODS.indexOf(sky.mood()) + 1) % MOODS.length]); haptic('ui'); });
+cycleBtn.addEventListener('click', () => {
+  cycleOn = !cycleOn; storage.set(CYCLE_KEY, cycleOn ? '1' : '0');
+  selectMood(sky.mood()); // riparte (o resta fermo) dal momento che si vede
+  haptic('ui');
+});
 
 // Auto e vernice (ticket 23 e 25): la pillola AUTO apre il garage. Il GLB si carica su richiesta e l'auto cambia dal
 // vivo dietro al menu, con resistenza ai danni e suono; la vernice si salva per auto.
@@ -522,6 +583,7 @@ function openMenu(on: boolean) {
 }
 function play(i: number) {
   current = i; started = true;
+  if (heli.on()) land(BASE);
   if (i >= 0) {
     for (const { ev } of EVENTS) ev.stop();
     city.resetProps(); wasRunning = false;
@@ -539,6 +601,9 @@ list.addEventListener('click', (e) => {
   if (b) play(Number(b.dataset.ev));
 });
 document.getElementById('opt-resume')!.addEventListener('click', () => openMenu(false));
+const heliTip = document.getElementById('heli-tip')!;
+document.getElementById('opt-land-road')!.addEventListener('click', () => { const p = heli.pose(); land(nearestRoad(p.x, p.z)); openMenu(false); });
+document.getElementById('opt-land-base')!.addEventListener('click', () => { land(BASE); openMenu(false); });
 document.getElementById('opt-restart')!.addEventListener('click', () => play(current));
 document.getElementById('opt-exit')!.addEventListener('click', () => { for (const { ev } of EVENTS) ev.stop(); city.resetProps(); wasRunning = false; current = -1; started = false; openMenu(true); });
 const qualityBtn = document.getElementById('opt-quality') as HTMLButtonElement;
@@ -652,7 +717,10 @@ Object.assign(window, {
     triangles: () => renderer.info.render.triangles,
     traffic: () => traffic.positions(),
     simTime: () => simTime, // secondi simulati: i test non dipendono dagli fps
+    skyAt: (t: number) => { sky.setTime(t); skyLights(); }, // ciclo del giorno a un istante (scatti, ticket 46)
     addBoost: (n: number) => car.addBoost(n),
+    place: (x: number, z: number, yaw: number) => car.place(x, z, yaw),
+    heli: () => ({ on: heli.on(), ...heli.pose(), v: heli.speed(), calls: renderer.info.render.drawCalls }),
     quality: () => quality.level,
     backend: () => (isWebGPU(renderer) ? 'webgpu' : 'webgl2'),
     tier: () => ASSET_TIER,

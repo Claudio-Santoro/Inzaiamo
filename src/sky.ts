@@ -11,8 +11,9 @@ import {
 import { wetness } from './ground';
 import { nightMix } from './facades';
 
-export type MoodId = 'day' | 'sunset' | 'night';
-export const MOODS: MoodId[] = ['day', 'sunset', 'night'];
+export type MoodId = 'morning' | 'day' | 'sunset' | 'night';
+/** In ordine di ciclo (ticket 46): mattina → pomeriggio → tramonto → sera → mattina. */
+export const MOODS: MoodId[] = ['morning', 'day', 'sunset', 'night'];
 export const HAZE = '#c3cfd4';
 /** Uniform condiviso con terrain.ts, backdrop.ts e city.ts così tutta l'atmosfera segue subito il cielo scelto. */
 export const hazeColor = uniform(new THREE.Color(HAZE));
@@ -29,6 +30,12 @@ type Preset = {
 };
 
 const PRESETS: Record<MoodId, Preset> = {
+  // Mattina (ticket 46): sole basso da est sopra il monte, aria limpida e luce bianca un po' fredda, ombre lunghe verso il mare.
+  morning: {
+    elev: 14, azim: 104, turb: 3.6, ray: 1.5, mie: 0.006, mieG: 0.84, clouds: 0.2,
+    sunCol: '#fff0dc', sunInt: 2.7, envInt: 0.18, refl: 0.42, haze: '#cad8e2', fogNear: 330, fogFar: 1900,
+    wet: 0, night: 0, hemiSky: '#c6dbf0', hemiGnd: '#9d927f', hemiInt: 0.68,
+  },
   // Tardo pomeriggio di Trapani (ticket 15): sole a 26° verso le Egadi, luce calda e ombre lunghe.
   day: {
     // Ticket 32: più contrasto sole/ombra e orizzonte velato come nelle foto. La luce d'ambiente viene meno dal cielo
@@ -58,6 +65,23 @@ const PRESETS: Record<MoodId, Preset> = {
     wet: 1.0, night: 1.0, hemiSky: '#2e4a78', hemiGnd: '#1e1d22', hemiInt: 0.50,
   },
 };
+
+const ca = new THREE.Color(), cb = new THREE.Color();
+const mixHex = (a: string, b: string, w: number) => '#' + ca.set(a).lerp(cb.set(b), w).getHexString();
+/** Preset a metà fra due momenti (ticket 46): numeri e colori interpolati; il cielo della luce d'ambiente anche. */
+function blend(a: Preset, b: Preset, w: number): Preset {
+  if (w <= 0) return a;
+  if (w >= 1) return b;
+  const o = { ...a } as Record<string, unknown>;
+  for (const k of Object.keys(a) as (keyof Preset)[]) {
+    const x = a[k], y = b[k];
+    if (typeof x === 'number' && typeof y === 'number') o[k] = x + (y - x) * w;
+    else if (typeof x === 'string' && typeof y === 'string') o[k] = mixHex(x, y, w);
+  }
+  const ea = a.envSky ?? [a.elev, a.turb, a.ray, a.mie, a.mieG], eb = b.envSky ?? [b.elev, b.turb, b.ray, b.mie, b.mieG];
+  if (a.envSky || b.envSky) o.envSky = ea.map((v, i) => v + (eb[i] - v) * w);
+  return o as Preset;
+}
 
 type Shiny = THREE.Material & { envMap: THREE.Texture | null; envMapIntensity: number };
 const shiny = new Set<Shiny>();
@@ -148,7 +172,7 @@ export function setupSky(renderer: THREE.WebGPURenderer, scene: THREE.Scene) {
   sky.renderOrder = -10; // prima dei fondali (backdrop.ts), che non scrivono profondità
   const nightDome = createNightDome();
 
-  const sunDir = new THREE.Vector3();
+  const sunDir = new THREE.Vector3(), skySun = new THREE.Vector3(); // luce; sole del cielo fisico (verso la sera, sotto l'orizzonte)
   const fog = new THREE.Fog(HAZE, 300, 1800);
   scene.fog = fog;
 
@@ -163,60 +187,62 @@ export function setupSky(renderer: THREE.WebGPURenderer, scene: THREE.Scene) {
   scene.add(sky, nightDome, sun, sun.target, hemi);
 
   let envRT: THREE.RenderTarget | null = null, reflRT: THREE.RenderTarget | null = null;
-  let currentMood: MoodId = 'day';
+  let currentMood: MoodId = 'day', cur: Preset = PRESETS.day, envAt = -1, pmrem: THREE.PMREMGenerator | null = null;
   const lastPos = new THREE.Vector3();
 
+  /** Momento fisso dal menu (o dalla misura): cielo, luce e ambiente del preset. */
   function setMood(id: MoodId) {
-    currentMood = id;
-    const p = PRESETS[id];
-    const isNight = id === 'night';
+    currentMood = id; envAt = -1;
+    apply(PRESETS[id], id === 'night' ? 1 : 0, true);
+  }
+
+  /** Ciclo del giorno (ticket 46): t in [0, 4) sui MOODS; ogni momento resta fermo per il 60% del suo tratto, poi sfuma
+   *  nel successivo. Luce, foschia, emisfero e cielo seguono ogni frame; l'ambiente PMREM (costoso) si rifà solo a
+   *  gradini di 1/8 della sfumatura, cioè ogni ~12 s di gioco con 4 minuti per momento. */
+  function setTime(t: number) {
+    const i = Math.floor(((t % 4) + 4) % 4), f = t - Math.floor(t), w = THREE.MathUtils.smoothstep(f, 0.6, 1);
+    const a = PRESETS[MOODS[i]], b = PRESETS[MOODS[(i + 1) % 4]];
+    currentMood = MOODS[w < 0.5 ? i : (i + 1) % 4];
+    const key = i * 8 + Math.round(w * 8);
+    const regen = key !== envAt;
+    if (regen) envAt = key;
+    const toNight = MOODS[(i + 1) % 4] === 'night', fromNight = MOODS[i] === 'night';
+    // verso e dalla sera il cielo fisico resta quello del giorno col sole che scende sotto l'orizzonte (non sale alla
+    // luna della sera, che ha elev 28)
+    apply(blend(a, b, w), fromNight ? 1 - w : toNight ? w : 0, regen, fromNight ? b : toNight ? a : undefined);
+  }
+
+  /** nightW: quanto è sera (0..1). Oltre 0,7 si vede la cupola notturna al posto del cielo fisico, che intanto si è
+   *  scurito col sole sotto l'orizzonte (`day`: il momento di giorno da cui prende aria e azimut). Niente cupola
+   *  trasparente: senza test di profondità finiva sopra tutta la scena. */
+  function apply(p: Preset, nightW: number, regen: boolean, day?: Preset) {
+    cur = p;
+    const isNight = nightW >= 0.7;
     sunDir.setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - p.elev), THREE.MathUtils.degToRad(p.azim));
     sunDirection.value.copy(sunDir).normalize();
     sky.visible = !isNight;
     nightDome.visible = isNight;
 
     if (!isNight) {
-      sky.turbidity.value = p.turb;
-      sky.rayleigh.value = p.ray;
-      sky.mieCoefficient.value = p.mie;
-      sky.mieDirectionalG.value = p.mieG;
-      sky.cloudCoverage.value = p.clouds;
-      sky.sunPosition.value.copy(sunDir);
+      const sp = day ?? p, e = sp.elev + (-3 - sp.elev) * Math.min(1, nightW / 0.7);
+      sky.turbidity.value = sp.turb;
+      sky.rayleigh.value = sp.ray;
+      sky.mieCoefficient.value = sp.mie;
+      sky.mieDirectionalG.value = sp.mieG;
+      sky.cloudCoverage.value = sp.clouds;
+      skySun.setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - e), THREE.MathUtils.degToRad(sp.azim));
+      sky.sunPosition.value.copy(skySun);
     }
 
-    // Rigenera la mappa d'ambiente PMREM dal cielo attivo (SkyMesh di giorno/tramonto, cupola notturna blu di notte).
-    const activeSky: THREE.Object3D = isNight ? nightDome : sky;
-    const envScene = new THREE.Scene();
-    const prevParent = activeSky.parent;
-    const prevPos = activeSky.position.clone();
-    activeSky.position.set(0, 0, 0);
-    envScene.add(activeSky);
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    // `envSky`: la luce d'ambiente nasce da un altro cielo (al tramonto sole a 19° e aria del vecchio tramonto: la cupola
-    // rossa faceva l'asfalto bruno-arancio, ticket 35 e 36). Poi il cielo che si vede torna com'è.
-    const sk = !isNight && p.envSky;
-    if (sk) {
-      sky.sunPosition.value.setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - sk[0]), THREE.MathUtils.degToRad(p.azim));
-      [sky.turbidity.value, sky.rayleigh.value, sky.mieCoefficient.value, sky.mieDirectionalG.value] = sk.slice(1);
+    if (regen) {
+      // verso la sera anche il cielo della luce d'ambiente ha il sole che scende (senza: ambiente da giorno pieno)
+      const s = Math.min(1, nightW / 0.7), de = day?.envSky;
+      regenEnv(day ?? p, isNight, de ? [de[0] + (-3 - de[0]) * s, de[1], de[2], de[3], de[4]] : day ? undefined : p.envSky);
     }
-    const nextRT = pmrem.fromScene(envScene, 0.02);
-    if (sk) {
-      sky.sunPosition.value.copy(sunDir);
-      [sky.turbidity.value, sky.rayleigh.value, sky.mieCoefficient.value, sky.mieDirectionalG.value] = [p.turb, p.ray, p.mie, p.mieG];
-    }
-    // con `envSky` i riflessi (auto, vetri, mare) vengono dal cielo che si vede, in una seconda mappa
-    const nextRefl = sk ? pmrem.fromScene(envScene, 0.02) : null;
-    if (envRT) envRT.dispose();
-    if (reflRT) reflRT.dispose();
-    envRT = nextRT; reflRT = nextRefl;
-    scene.environment = nextRT.texture;
     scene.environmentIntensity = p.envInt;
-    envTex = (nextRefl ?? nextRT).texture; reflInt = p.refl; seaTex = nextRefl?.texture ?? null;
-    for (const m of shiny) { m.envMap = envTex; m.envMapIntensity = reflInt; m.needsUpdate = true; }
-    for (const m of seaMats) { m.envMap = seaTex; m.envMapIntensity = reflInt * 0.6; m.needsUpdate = true; } // senza: lastra rossa
-    pmrem.dispose();
-    activeSky.position.copy(prevPos);
-    if (prevParent) prevParent.add(activeSky); else scene.add(activeSky);
+    reflInt = p.refl;
+    for (const m of shiny) m.envMapIntensity = reflInt;
+    for (const m of seaMats) m.envMapIntensity = reflInt * 0.6;
 
     sun.color.set(p.sunCol);
     sun.intensity = p.sunInt;
@@ -234,6 +260,41 @@ export function setupSky(renderer: THREE.WebGPURenderer, scene: THREE.Scene) {
     follow(lastPos);
   }
 
+  // Rigenera la mappa d'ambiente PMREM dal cielo attivo (SkyMesh di giorno/tramonto, cupola notturna blu di notte; nel
+  // ciclo tutti e due, la cupola con la sua trasparenza).
+  function regenEnv(p: Preset, isNight: boolean, envSky: number[] | undefined) {
+    const envScene = new THREE.Scene();
+    const skies: THREE.Object3D[] = [isNight ? nightDome : sky];
+    const back = skies.map((o) => [o, o.parent, o.position.clone()] as const);
+    for (const o of skies) { o.position.set(0, 0, 0); envScene.add(o); }
+    pmrem ??= new THREE.PMREMGenerator(renderer); // uno solo, vivo: crearlo ricompila i suoi programmi
+    // `envSky`: la luce d'ambiente nasce da un altro cielo (al tramonto sole a 19° e aria del vecchio tramonto: la cupola
+    // rossa faceva l'asfalto bruno-arancio, ticket 35 e 36). Poi il cielo che si vede torna com'è.
+    const sk = !isNight && envSky;
+    if (sk) {
+      sky.sunPosition.value.setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - sk[0]), THREE.MathUtils.degToRad(p.azim));
+      [sky.turbidity.value, sky.rayleigh.value, sky.mieCoefficient.value, sky.mieDirectionalG.value] = sk.slice(1);
+    }
+    // nel ciclo si riscrive nello stesso render target: stessa texture, niente ricompilazione dei materiali
+    const nextRT = pmrem.fromScene(envScene, 0.02, 0.1, 100, { renderTarget: envRT as any }) // i tipi dicono CubeRenderTarget, il codice vuole il target PMREM;
+    if (sk) {
+      sky.sunPosition.value.copy(skySun);
+      [sky.turbidity.value, sky.rayleigh.value, sky.mieCoefficient.value, sky.mieDirectionalG.value] = [p.turb, p.ray, p.mie, p.mieG];
+    }
+    // con `envSky` i riflessi (auto, vetri, mare) vengono dal cielo che si vede, in una seconda mappa
+    const nextRefl = sk ? pmrem.fromScene(envScene, 0.02, 0.1, 100, { renderTarget: reflRT as any }) : null;
+    if (reflRT && reflRT !== nextRefl) reflRT.dispose();
+    const changed = envRT !== nextRT || reflRT !== nextRefl; // texture nuove: i materiali vanno ricostruiti
+    envRT = nextRT; reflRT = nextRefl;
+    scene.environment = nextRT.texture;
+    envTex = (nextRefl ?? nextRT).texture; seaTex = nextRefl?.texture ?? null;
+    if (changed) {
+      for (const m of shiny) { m.envMap = envTex; m.needsUpdate = true; }
+      for (const m of seaMats) { m.envMap = seaTex; m.needsUpdate = true; } // senza: lastra rossa
+    }
+    for (const [o, parent, pos] of back) { o.position.copy(pos); if (parent) parent.add(o); else scene.add(o); }
+  }
+
   function follow(p: THREE.Vector3) {
     lastPos.copy(p);
     sky.position.copy(p);
@@ -249,8 +310,9 @@ export function setupSky(renderer: THREE.WebGPURenderer, scene: THREE.Scene) {
     follow,
     setMood,
     mood: () => currentMood,
-    night: () => PRESETS[currentMood].night,
-    wet: () => PRESETS[currentMood].wet,
+    setTime,
+    night: () => cur.night,
+    wet: () => cur.wet,
     /** Regola dimensione e raggio della mappa d'ombra in base al preset grafico (graphics.ts). */
     setShadow(size: number, range: number) {
       if (sun.shadow.mapSize.x !== size) {
