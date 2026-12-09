@@ -19,7 +19,7 @@ import { positionWorld, cameraPosition, distance, smoothstep, mix, color, float,
 
 type Pt = [number, number];
 export type CityData = {
-  roads: { name: string; w: number; pts: Pt[]; oneway?: 1; alley?: 1; surf?: 'p' | 'c' }[];
+  roads: { name: string; w: number; pts: Pt[]; oneway?: 1; alley?: 1; v?: 1; surf?: 'p' | 'c' }[]; // alley: senza marciapiedi; v: viale
   buildings: { h: number; pts: Pt[]; k?: string; s?: string; c?: string; rf?: 'p' | 'f' }[];
   trees?: Pt[];
   treeKinds?: string;
@@ -96,16 +96,7 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
   // Abitato: celle di 20 m con un vertice di edificio entro una cella. Fuori, niente marciapiedi né arredo, e in salita
   // le strade hanno la sezione completa (banchine e scarpate).
   const built = new Set<number>(), bk = (x: number, z: number) => (Math.floor(x / 20) + 4096) * 8192 + Math.floor(z / 20) + 4096;
-  // ponytail: delle case aggiunte nel ticket 49 (`l` dal LiDAR, `m` da Microsoft) contano qui solo quelle a 110 m da Corso
-  // Mattarella, come nel ticket 35: le altre cambierebbero le strade vicino ai rilievi e salita.bin, che il ticket 37 sta
-  // rifacendo. Da contare tutte (e rifare `npm run salita`) quando il 37 è chiuso: Casa Santa avrà marciapiedi e lampioni.
-  const matt = data.roads.filter((r) => r.name === 'Corso Piersanti Mattarella');
-  const nearMatt = ([x, z]: Pt) => matt.some((r) => r.pts.some((p, k) => k > 0 && segDist(x, z, r.pts[k - 1], p) < 110));
-  for (const b of data.buildings) {
-    const { l, m } = b as { l?: 1; m?: 1 };
-    if (m || (l && !nearMatt(b.pts[0]))) continue;
-    for (const [x, z] of b.pts) built.add(bk(x, z));
-  }
+  for (const b of data.buildings) for (const [x, z] of b.pts) built.add(bk(x, z)); // anche le case del ticket 49 (LiDAR, Microsoft)
   const builtUp = ([x, z]: Pt) => { for (let dz = -20; dz <= 20; dz += 20) for (let dx = -20; dx <= 20; dx += 20) if (built.has(bk(x + dx, z + dz))) return true; return false; };
   // Rete stradale, un solo sistema in piano e in salita (roadnet.ts, streets.ts): prima le linee 3D di tutte le strade
   // (in salita levigate, incroci a quota comune), poi carreggiate, incroci, marciapiedi, banchine e arredo dalla loro

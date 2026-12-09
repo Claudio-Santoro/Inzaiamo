@@ -8,14 +8,14 @@ import { bakeCar } from './carModel';
 import { reflectSky } from './sky';
 
 type Pt = [number, number];
-const COUNT = 14, SPEED = [11, 15], NEAR = 300, FAR = 480, MIN_W = 9;
+const COUNT = 14, SPEED = [11, 15], NEAR = 300, FAR = 480;
 const COLORS = ['#d9d6cf', '#8c9196', '#2c3036', '#6d2a2a', '#2f4a63', '#b9b4a6', '#3d5a3a', '#f0eee8', '#9a7b4f'];
 
 export function createTraffic(Jolt: any, world: any, scene: THREE.Scene, data: CityData, level: (x: number, z: number) => number = () => 0) {
   // Grafo dei viali: nodo -> vicini con la larghezza della strada.
   const key = (p: Pt) => p.join();
   const pos = new Map<string, Pt>(), adj = new Map<string, { k: string; w: number; one: boolean }[]>();
-  for (const r of data.roads) if (r.w >= MIN_W) for (let i = 1; i < r.pts.length; i++) {
+  for (const r of data.roads) if (r.v) for (let i = 1; i < r.pts.length; i++) {
     for (const [a, b] of r.oneway ? [[r.pts[i - 1], r.pts[i]]] : [[r.pts[i - 1], r.pts[i]], [r.pts[i], r.pts[i - 1]]]) {
       pos.set(key(a), a); pos.set(key(b), b); // anche l'arrivo: in fondo a un senso unico è solo arrivo
       (adj.get(key(a)) ?? adj.set(key(a), []).get(key(a))!).push({ k: key(b), w: r.w, one: !!r.oneway });

@@ -43,7 +43,7 @@ export function buildRoute(data: CityData, anchors: [string, number][], gateEver
   const key = (p: Pt) => p.join();
   const nodes = new Map<string, Pt>(), adj = new Map<string, [string, number][]>();
   for (const r of data.roads) for (let i = 1; i < r.pts.length; i++) {
-    const a = r.pts[i - 1], b = r.pts[i], w = Math.hypot(b[0] - a[0], b[1] - a[1]) * (r.w < 7 ? 3 : r.w < 9 ? 1.4 : 1);
+    const a = r.pts[i - 1], b = r.pts[i], w = Math.hypot(b[0] - a[0], b[1] - a[1]) * (r.v ? 1 : r.alley || r.w < 5 ? 3 : 1.4);
     for (const [p, q] of [[a, b], [b, a]] as const) {
       nodes.set(key(p), p);
       (adj.get(key(p)) ?? adj.set(key(p), []).get(key(p))!).push([key(q), w]);

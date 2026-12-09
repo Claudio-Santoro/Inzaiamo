@@ -11,7 +11,7 @@ import * as THREE from 'three/webgpu';
 import { SIDE, sideWidth, roadWidth, junctionRadius, type P3, type Chain, type Edge } from './roadnet';
 
 type Pt = [number, number];
-type Road = { name: string; w: number; pts: P3[]; surf?: 'p' | 'c' };
+type Road = { name: string; w: number; pts: P3[]; alley?: 1; surf?: 'p' | 'c' }; // alley: vicolo senza marciapiedi
 
 const KERB = 0.15; // altezza del cordolo
 const ROAD_Y = 0.03, PAINT_Y = 0.05, SHOULDER_Y = 0.01; // banchina: 2 cm sotto l'asfalto, mai sotto il suolo
@@ -67,6 +67,7 @@ export function streetDetails(roads: Road[], hill: boolean[] = [], builtUp: (p: 
 
   // Tratti tra un incrocio e l'altro.
   const edges: { id: number; w: number; pts: P3[]; s0: number }[] = [];
+  const alley = (id: number) => !!roads[id].alley;
   roads.forEach((r, id) => {
     const rw = roadWidth(r);
     let a = 0, s0 = 0;
@@ -133,7 +134,7 @@ export function streetDetails(roads: Road[], hill: boolean[] = [], builtUp: (p: 
       ends.set(nk(j), list); src++;
       // Strisce pedonali sugli incroci veri (tre o più strade) dell'abitato, sulle strade asfaltate larghe e non troppo corte,
       // e non dove finirebbero sopra un'altra strada (incroci ammucchiati). Niente strisce verniciate sul basolato storico/Erice.
-      if (roadSurf[e.id] === 0 && node(j).n >= 3 && e.w >= 7 && L > r + 8 && !bare(e.id) && builtUp([j[0], j[1]])) {
+      if (roadSurf[e.id] === 0 && node(j).n >= 3 && !alley(e.id) && L > r + 8 && !bare(e.id) && builtUp([j[0], j[1]])) {
         const z = cut(pts, r - 3, r - 0.5), zm = cut(pts, r - 1.75, r - 1.75)[0];
         if (![-hw + 1, 0, hw - 1].some((o) => onRoad(off(zm, n, o), e.id))) {
           const ez0 = edOf(z), xf = xfall(nk(j), n), ez: Ed = xf ? (i, o) => { const q = ez0(i, o); return [q[0], q[1], q[2] + xf * o]; } : ez0;
@@ -185,7 +186,7 @@ export function streetDetails(roads: Road[], hill: boolean[] = [], builtUp: (p: 
     const E: Ed = xA || xB ? (i, o) => { const q = E0(i, o); return [q[0], q[1], q[2] + xs[i] * o]; } : E0;
     if (up) strip(H, E, t.length, -hw, hw, ROAD_Y, rCol, CAT.road, eid); else strip(A, edOf(trimmed), trimmed.length, -hw, hw, ROAD_Y, rCol, CAT.road, eid); // carreggiata
     if (surf === 0 && e.w >= 6) for (const d of dashes(trimmed, tl)) strip(B, edOf(d), d.length, -0.07, 0.07, PAINT_Y, C_PAINT, CAT.paint, eid);
-    if (e.w < 7 && !up) return;
+    if (alley(e.id) && !up) return;
 
     // Lati: a pezzi di 10 m. Marciapiede nell'abitato; in salita, fuori dall'abitato, banchina; niente dove il pezzo
     // cadrebbe su un'altra strada.
@@ -198,7 +199,7 @@ export function streetDetails(roads: Road[], hill: boolean[] = [], builtUp: (p: 
       const kind = t.slice(1).map((_, i) => {
         const m = mid(t[i], t[i + 1]), nm = mid2(ns[i], ns[i + 1]);
         // accanto alla bocca di un incrocio il lato tocca per forza le strade che vi arrivano (l'angolo lo raccorda):
-        // quelle non contano, le altre sì
+        // quelle non contano, le altre sì; la loro carreggiata però sì (incroci obliqui con strade larghe, ticket 51)
         const ex = new Set<number>([...(st[i] < 4 && node(e.pts[0]).n > 1 ? atNode.get(nk(e.pts[0]))! : []), ...(st[st.length - 1] - st[i + 1] < 4 && node(e.pts[e.pts.length - 1]).n > 1 ? atNode.get(nk(e.pts[e.pts.length - 1]))! : [])]);
         if ([m, t[i], t[i + 1]].some((p, k) => [0.5, 1.5].some((f) => inHull(off(p, k ? ns[i + k - 1] : nm, s * (hw + f)), own)))) return 0;
         // 3: spartitraffico di un viale a palme (oltre il lato c'è l'altra carreggiata con lo stesso nome), anche dove OSM
@@ -208,11 +209,12 @@ export function streetDetails(roads: Road[], hill: boolean[] = [], builtUp: (p: 
           const gap = [sw, 1.75, 1.5, 1.25, 1, 0.75, 0.5].find((f) => [t[i], m, t[i + 1]].every((p) => !onRoad(off(p, nm, s * (hw + f)), e.id, twin)));
           if (gap) { medW[i] = gap; return 3; }
         }
-        if (up ? [[t[i], ns[i], st[i]], [m, nm, (st[i] + st[i + 1]) / 2], [t[i + 1], ns[i + 1], st[i + 1]]].some(([p, n, sv]) => [0.5, 1].some((f) => onSide(off(p as P3, n as Pt, s * (hw + sw * f)), e.id, e.s0 + r0 + (sv as number), 0.5, ex)))
+        if (up ? [[t[i], ns[i], st[i]], [m, nm, (st[i] + st[i + 1]) / 2], [t[i + 1], ns[i + 1], st[i + 1]]].some(([p, n, sv]) => [0.5, 1].some((f) => onSide(off(p as P3, n as Pt, s * (hw + sw * f)), e.id, e.s0 + r0 + (sv as number), 0.5, ex) || (ex.size > 0 && onRoad(off(p as P3, n as Pt, s * (hw + sw * f)), e.id))))
           : [[t[i], ns[i]], [m, nm], [t[i + 1], ns[i + 1]]].some(([p, n]) => [0.3, 1, 2].some((f) => onRoad(off(p as P3, n as Pt, s * (hw + f)), e.id)))) return up ? 4 : 0;
         // 1 marciapiede, 2 banchina, 4 (in salita) un'altra strada o l'altra rampa del tornante subito accanto: niente lato,
         // muro di sostegno (roadnet.ts, embankments) e la riga di bordo (ticket 37)
-        return !bare(e.id) && e.w >= 7 && builtUp([m[0], m[1]]) ? 1 : up ? 2 : 0;
+        // vicolo nell'abitato: niente lato, le facciate stanno sul bordo dell'asfalto
+        return !bare(e.id) && !alley(e.id) && builtUp([m[0], m[1]]) ? 1 : up && !(alley(e.id) && builtUp([m[0], m[1]])) ? 2 : 0;
       });
       let i0 = -1; // inizio del tratto di marciapiede (o di spartitraffico)
       const flush = (i1: number) => {

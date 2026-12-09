@@ -70,7 +70,7 @@ test('fuori strada in salita l\'auto resta sul terreno', async ({ page }) => {
 
 // Verifica di tutta la rete stradale (strade sospese, terreno sopra le strade, gradini, cordoli, arredo, strade
 // interrotte): l'obiettivo è zero; intanto il conto non deve crescere (si abbassa RETE_MAX quando scende).
-const RETE_MAX = 2500;
+const RETE_MAX = 1700;
 test('la rete stradale è senza difetti', async ({ page }) => {
   test.setTimeout(180_000);
   await page.goto('/prova.html');

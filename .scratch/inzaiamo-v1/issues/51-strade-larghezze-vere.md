@@ -39,3 +39,38 @@ Fatto quando:
 - `npm test` è verde.
 
 ## Comments
+
+### 2026-12-09: larghezze, verifica, piloti
+
+Larghezze nei dati (`public/data/fardella.json`), per lunghezza di strada. Prima: classe con minimo 7 m. Dopo: `width`,
+oppure corsie × 3,25 m + sosta; nel centro storico il corridoio vero fra le facciate OSM.
+
+| Strada | Prima (m) | Dopo (m) |
+|---|---|---|
+| Via Giovanbattista Fardella (2 corsie, senso unico) | 11 | 10,5 |
+| Corso Piersanti Mattarella (2 corsie per carreggiata) | 11 | 10,5 |
+| Via Marsala | 11–12 | 10,5 |
+| Via Virgilio (`width` 20 con i marciapiedi) | 11 / 20 | 10,5 |
+| Via Torrearsa | 7 vicolo | 6 vicolo |
+| Via Mura di Tramontana Ovest | 7 vicolo | 5,6 vicolo |
+| Via Vito Carvini | 7 | 4 vicolo |
+| Via Luigi Rabatà | 7 | 4,9 vicolo |
+| Via Vittorio Emanuele | 7 | 4,4 vicolo |
+| Via San Francesco d'Assisi | 7 | 5,2 vicolo |
+| Via Pilazza | 7 | 4,4 vicolo |
+
+Strade per larghezza: prima 2124 da 7–9 m, 146 da 9–11, 233 ≥ 11; dopo 592 < 5, 631 da 5–7, 1077 da 7–9, 191 da 9–11,
+16 ≥ 11. Edifici: 18 980 → 19 197 (+217 recuperati, senza l'arretramento per i vicoli).
+
+Verifica della rete: su HEAD 1801 difetti, con il ticket 1826. In più c'erano soprattutto ostacoli (236 → 299): erano
+marciapiedi in salita, alle bocche degli incroci obliqui con strade larghe. Casa Santa ora è abitato e quindi ha i
+marciapiedi. Entro 4 m dalla bocca il test dei lati ignorava le strade dell'incrocio (`ex`), così il marciapiede finiva
+sulla loro carreggiata. In `src/streets.ts` ora il test guarda la loro carreggiata (`onRoad`). Dopo il fix i difetti
+sono **1665** (ostacoli 188). `salita.bin` è rifatto e `RETE_MAX` è a 1700.
+
+Determinismo: Chromium e Firefox identici al bit; REF in `prova.html` aggiornato a `1b8406b444fb43e9`.
+Piloti (tmp-vista/auto2.mjs): SP31 al 100% in 615 s con salute 100 e 0 urti (prima 619 s, 7 urti); Casa Santa al
+100% in 227 s con salute 100 e 2 urti (prima 195 s, 8 urti).
+`npm test`: 4 su 5 verdi. "carica, disegna…" va in timeout a 10 fps (rendering software WSL), uguale su HEAD pulito.
+
+Restano: gli scatti prima/dopo (centro storico, Fardella, Mattarella, Casa Santa) e `?misura` sul telefono.

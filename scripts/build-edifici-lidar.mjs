@@ -202,7 +202,7 @@ function impronte() {
   };
   const land = new Uint8Array(N), road = new Uint8Array(N), osm = new Uint8Array(N);
   for (const pts of data.land ?? []) fillPoly(land, g, pts);
-  for (const r of data.roads) for (let i = 1; i < r.pts.length; i++) stamp(road, r.pts[i - 1], r.pts[i], r.w / 2 + SIDE);
+  for (const r of data.roads) for (let i = 1; i < r.pts.length; i++) stamp(road, r.pts[i - 1], r.pts[i], r.w / 2 + (r.alley ? 0.5 : SIDE)); // vicoli: senza marciapiedi
   for (const b of data.buildings) {
     for (let i = 0; i < b.pts.length; i++) stamp(osm, b.pts[i], b.pts[(i + 1) % b.pts.length], 1.5);
     fillPoly(osm, g, b.pts);

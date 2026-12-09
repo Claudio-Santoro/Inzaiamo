@@ -640,7 +640,7 @@ export function buildGuardrails(
 
 /** Seleziona e posiziona i cartelli italiani e i semafori su Trapani, SP31 ed Erice (deterministico, mai sull'asfalto né sopra i lampioni). */
 export function placeItalianSigns(
-  roads: { name: string; w: number; pts: [number, number, number][]; oneway?: 1 }[],
+  roads: { name: string; w: number; pts: [number, number, number][]; oneway?: 1; alley?: 1 }[],
   hill: boolean[],
   bare: (id: number) => boolean,
   lamps: number[][],
@@ -816,7 +816,7 @@ export function placeItalianSigns(
     }
 
     // 2) Strade urbane (Trapani, Casa Santa, Erice borgo): segnali su entrambi i sensi di marcia sulle vie a doppio senso
-    if (r.w < 6) return;
+    if (r.w < 6 || r.alley) return; // nei vicoli niente marciapiede dove piantare i pali
     let run = 0;
     for (let i = 0; i + 1 < pts.length; i++) {
       const a = pts[i], b = pts[i + 1];

@@ -455,8 +455,14 @@ if (ENRICH) {
 }
 
 // --- Modalità completa (`npm run osm`): ricostruzione integrale da zero ---
+// Larghezze (ticket 51): carreggiata = `width`, oppure `lanes` × 3,25 m (senza tag: 1 corsia a senso unico, 2 a doppio
+// senso) più la sosta (2 m per lato: 2 lati su primary/secondary/tertiary, 1 su residential/unclassified). Dove OSM ha
+// le facciate su entrambi i lati (centro storico) la strada sta nel corridoio vero (più sotto). Provinciali e regionali
+// che salgono a Erice restano alla larghezza di prima (la guida in salita è tarata lì, roadWidth in src/roadnet.ts).
 const WIDTH = { primary: 12, secondary: 11, tertiary: 9, unclassified: 7, residential: 7, living_street: 5, service: 4, pedestrian: 6 };
-const MIN_W = 7, SIDE = 2;
+const LANE = 3.25, PARK = 2, SIDE = 2, MIN_W = 3; // MIN_W: guidabile dalle auto del gioco (1,9 m di larghezza)
+const PARK_SIDES = { primary: 2, secondary: 2, tertiary: 2, unclassified: 1, residential: 1 };
+const bareRoad = (name) => /Strada (Provinciale|Regionale)/.test(name ?? '');
 const roads = [], buildings = [], trees = [], treeKindArr = [], rows = [];
 
 for (const el of coreElements) {
@@ -467,15 +473,19 @@ for (const el of coreElements) {
   if (t.natural === 'tree_row') rows.push({ pts, k: treeKind(t) });
   else if (t.highway) {
     const one = t.oneway === 'yes' || t.oneway === '1' ? 1 : t.oneway === '-1' ? -1 : 0;
-    const w0 = +t.width || WIDTH[t.highway] || 7;
-    const surf = surfaceCode(t.surface);
+    const surf = surfaceCode(t.surface), bare = bareRoad(t.name);
+    const lanes = +t.lanes || (one ? 1 : 2), viale = /^(primary|secondary|tertiary)$/.test(t.highway);
+    // `width` a volte comprende i marciapiedi (Via Virgilio: 20 m con 2 corsie): al più corsie e sosta
+    const lw = +t.width ? Math.min(+t.width, lanes * LANE + 2 * PARK) : /^(service|living_street|pedestrian)$/.test(t.highway) && !+t.lanes ? (t.highway === 'service' ? 3.5 : 5) : lanes * LANE;
     roads.push({
       name: t.name ?? '',
-      w: Math.max(MIN_W, w0),
+      w: bare ? Math.max(7, +t.width || WIDTH[t.highway] || 7) : lw,
       pts: one === -1 ? pts.reverse() : pts,
       ...(one ? { oneway: 1 } : {}),
-      ...(w0 < MIN_W ? { alley: 1 } : {}),
       ...(surf ? { surf } : {}),
+      ...(viale ? { v: 1 } : {}), // viale: traffico e percorsi di gara (src/traffic.ts, src/route.ts)
+      park: bare || +t.width ? 0 : PARK_SIDES[t.highway] ?? 0, // lati di sosta ancora da aggiungere (tolto dopo)
+      bare,
     });
   } else if (t.building) {
     const h = +t.height || (+t['building:levels'] ? +t['building:levels'] * 3.2 + 0.6 : guessHeight(t.building, pts, el.id));
@@ -499,7 +509,7 @@ for (const row of rows) for (let i = 1; i < row.pts.length; i++) {
   }
 }
 
-// Unione strade spezzate (stesso nome, larghezza, senso unico, vicolo e pavimentazione)
+// Unione strade spezzate (stesso nome, larghezza, sosta, senso unico e pavimentazione)
 {
   const k = (p) => p[0] + ',' + p[1];
   let merged = 0;
@@ -509,7 +519,7 @@ for (const row of rows) for (let i = 1; i < row.pts.length; i++) {
     for (const r of roads) for (const p of r.pts) uses.set(k(p), (uses.get(k(p)) ?? 0) + 1);
     for (let a = 0; a < roads.length && !again; a++) for (let b = 0; b < roads.length && !again; b++) {
       const A = roads[a], B = roads[b];
-      if (a === b || A.name !== B.name || A.w !== B.w || !A.oneway !== !B.oneway || !A.alley !== !B.alley || A.surf !== B.surf) continue;
+      if (a === b || A.name !== B.name || A.w !== B.w || A.park !== B.park || !A.v !== !B.v || !A.oneway !== !B.oneway || A.surf !== B.surf) continue;
       const end = k(A.pts.at(-1));
       if (uses.get(end) !== 2) continue;
       let pts = null;
@@ -522,11 +532,63 @@ for (const row of rows) for (let i = 1; i < row.pts.length; i++) {
   console.log(`strade unite: ${merged}`);
 }
 
-// Arretramento facciate e pulizia alberi in carreggiata
+// Strade nel corridoio tra le facciate OSM: ogni 4 m la distanza dalla facciata a ciascun lato (fino a 15 m), dove le
+// facciate ci sono in almeno metà dei punti. Prima si toglie la sosta,
+// poi il marciapiede: allora è un vicolo (`alley`, senza marciapiedi), asfaltato da facciata a facciata.
+// ponytail: una larghezza per strada intera (la mediana), anche se in un tratto si allarga; larghezze a tratti se serve.
+{
+  const G = 20, grid = new Map();
+  for (const b of buildings) for (let i = 0; i < b.pts.length; i++) {
+    const a = b.pts[i], c = b.pts[(i + 1) % b.pts.length];
+    for (let x = Math.floor(Math.min(a[0], c[0]) / G); x <= Math.floor(Math.max(a[0], c[0]) / G); x++)
+      for (let z = Math.floor(Math.min(a[1], c[1]) / G); z <= Math.floor(Math.max(a[1], c[1]) / G); z++)
+        (grid.get(x + ',' + z) ?? grid.set(x + ',' + z, []).get(x + ',' + z)).push([a, c]);
+  }
+  const R = 15;
+  const ray = (p, d) => { // distanza dalla prima facciata lungo p + s·d, o null
+    let best = R;
+    for (let s = 0; s <= R + G / 2; s += G / 2) for (const [a, c] of grid.get(Math.floor((p[0] + d[0] * s) / G) + ',' + Math.floor((p[1] + d[1] * s) / G)) ?? []) {
+      const ex = c[0] - a[0], ez = c[1] - a[1], den = d[0] * ez - d[1] * ex;
+      if (Math.abs(den) < 1e-9) continue;
+      const ax = a[0] - p[0], az = a[1] - p[1], tt = (ax * ez - az * ex) / den, u = (ax * d[1] - az * d[0]) / den;
+      if (tt >= 0 && u >= 0 && u <= 1 && tt < best) best = tt;
+    }
+    return best < R ? best : null;
+  };
+  // larghezza libera attorno all'asse: due volte la distanza mediana dalla facciata più vicina tra i due lati (la strada
+  // è centrata sull'asse OSM, che non sempre sta a metà tra le case)
+  const corridor = (pts) => {
+    const side = [[], []]; let n = 0;
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (L < 1) continue;
+      const d = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
+      for (let s = Math.min(4, L / 2); s < L; s += 4, n++) [[-d[1], d[0]], [d[1], -d[0]]].forEach((nn, k) => {
+        const h = ray([a[0] + d[0] * s, a[1] + d[1] * s], nn);
+        if (h !== null) side[k].push(h);
+      });
+    }
+    const med = side.filter((g) => g.length >= 3 && g.length >= n / 2).map((g) => g.sort((x, y) => x - y)[g.length >> 1]);
+    return med.length ? 2 * Math.min(...med) : null;
+  };
+  let narrowed = 0, alleys = 0;
+  for (const r of roads) {
+    const C = r.bare ? null : corridor(r.pts);
+    const want = r.w + r.park * PARK;
+    if (C === null || C - 2 * SIDE >= want) r.w = want;
+    else if (C - 2 * SIDE >= r.w) { r.w = C - 2 * SIDE; narrowed++; } // meno sosta, marciapiedi fino alle facciate
+    else { r.w = Math.max(MIN_W, C); r.alley = 1; alleys++; }
+    r.w = +r.w.toFixed(1);
+    delete r.park; delete r.bare;
+  }
+  console.log(`strade nel corridoio delle facciate: ${narrowed} con meno sosta, ${alleys} vicoli senza marciapiedi`);
+}
+
+// Arretramento facciate (dove una facciata entra in carreggiata o marciapiede) e pulizia alberi in carreggiata
 {
   const CELL = 25, grid = new Map();
   for (const r of roads) for (let i = 1; i < r.pts.length; i++) {
-    const a = r.pts[i - 1], b = r.pts[i], c = r.w / 2 + SIDE;
+    const a = r.pts[i - 1], b = r.pts[i], c = r.w / 2 + (r.alley ? 0 : SIDE);
     for (let cx = Math.floor((Math.min(a[0], b[0]) - c) / CELL); cx <= Math.floor((Math.max(a[0], b[0]) + c) / CELL); cx++)
       for (let cz = Math.floor((Math.min(a[1], b[1]) - c) / CELL); cz <= Math.floor((Math.max(a[1], b[1]) + c) / CELL); cz++)
         (grid.get(cx + ',' + cz) ?? grid.set(cx + ',' + cz, []).get(cx + ',' + cz)).push([a, b, c, r.w / 2]);
