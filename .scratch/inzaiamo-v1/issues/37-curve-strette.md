@@ -1,7 +1,7 @@
 # Strade con curve strette
 
 Type: task
-Status: claimed
+Status: resolved
 
 ## Question
 
@@ -131,3 +131,20 @@ corsia, come nelle foto.
   Sant'Anna 2636,-452; Via Emily Dickinson 4512,11). Sono bocche d'incrocio inclinate su strade ripide (pendenza
   trasversale 28–38%, triangoli degeneri) e scarpate tra vie parallele a quote diverse nel borgo. Da fare in un ticket
   a parte sugli incroci ripidi dell'abitato.
+
+## Answer
+
+Le "curve strette" erano i tornanti in salita (SP3 Ericina, cronoscalata porte 13–17), con vuoti sotto la strada e
+falde d'asfalto in corsia. Il tracciato non è cambiato.
+- **SP3 a 6,5 m**: le rampe parallele, a 7–9 m l'una dall'altra, si sovrapponevano a quote diverse.
+- **Muri di sostegno** in pietra dove la scarpata non ci sta.
+- **Lati**: l'altra rampa dello stesso tornante conta come ostacolo; lì niente banchina, ma la riga di bordo.
+- **Pendenza**: il limite vale sul bordo interno, quindi la punta dei tornanti è quasi in piano.
+
+Risultati:
+- difetti della rete da 2346 a 1801;
+- sulla SP3 nessun tornante con asfalto oltre il 60%;
+- determinismo identico al bit sui 3 browser;
+- commit `4bb9156`, pubblicato; l'utente ha approvato il 2026-12-09.
+
+Restano gli incroci ripidi dell'abitato di Erice e Casa Santa, da fare in un ticket a parte.
