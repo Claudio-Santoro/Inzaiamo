@@ -4,12 +4,13 @@ import * as THREE from 'three/webgpu';
 import initJolt from 'jolt-physics/wasm-compat';
 import { createJoltWorld } from '../src/physics/jolt-world.js';
 import { createCar, TUNE, ASSIST } from '../src/car';
+import { CARS } from '../src/carModel';
 
 const DT = 1 / 60;
 type In = { gas?: number; brake?: number; steer?: number; handbrake?: boolean };
 
 // slope: pendenza lungo +Z (0,10 = 10% in salita, -0,10 in discesa): l'auto parte sempre verso +Z (ticket 30).
-export async function measure(over: { tune?: object; assist?: object; slope?: number } = {}) {
+export async function measure(over: { tune?: object; assist?: object; slope?: number; car?: string } = {}) {
   Object.assign(TUNE, over.tune); Object.assign(ASSIST, over.assist); // prove di taratura senza toccare il codice
   const Jolt = await initJolt();
   // un solo mondo (ogni PhysicsSystem di Jolt occupa decine di MB): per ogni prova l'auto riparte ferma da (0, 0)
@@ -19,6 +20,7 @@ export async function measure(over: { tune?: object; assist?: object; slope?: nu
   const g = over.slope ?? 0, th = Math.atan(g), hy = 0.5, Y0 = 1000;
   world.createStaticBox({ x: 0, y: Y0 - hy * Math.cos(th), z: hy * Math.sin(th), hx: 600, hy, hz: 4000, rotation: { x: Math.sin(-th / 2), y: 0, z: 0, w: Math.cos(-th / 2) } });
   const car = createCar(Jolt, world, new THREE.Scene(), { x: 0, z: 0, heading: 0, level: (_x: number, z: number) => Y0 + g * z });
+  if (over.car) car.setSpec(CARS.find((c) => c.id === over.car)!); // ticket 41: caratteristiche dell'auto
   const mk = () => {
     car.place(0, 0, 0);
     let yawRate = 0, prevYaw = 0;
@@ -65,13 +67,14 @@ export async function measure(over: { tune?: object; assist?: object; slope?: nu
   // 3. Spinta e freno: 0-50/100/150, velocità a 10 s; frenata piena da 100 a 0.
   {
     const a = mk(), marks: Record<number, number> = {};
-    for (let k = 1; k <= 600; k++) { a.step({ gas: 1 }); for (const m of [50, 100, 150]) if (!marks[m] && a.kmh() >= m) marks[m] = +(k * DT).toFixed(2); }
-    const top = +a.kmh().toFixed(0);
+    let top = 0;
+    for (let k = 1; k <= 1800; k++) { a.step({ gas: 1 }); for (const m of [50, 100, 150]) if (!marks[m] && a.kmh() >= m) marks[m] = +(k * DT).toFixed(2); if (k === 600) top = +a.kmh().toFixed(0); }
+    const vmax = +a.kmh().toFixed(0); // a 30 s: velocità massima (ticket 41)
     const b = mk(); reach(b, 100);
     const p0 = b.pose(); let n = 0;
     while (b.kmh() > 1 && n < 600) { b.step({ brake: 1 }); n++; }
     const p1 = b.pose();
-    out.spinta = { ...Object.fromEntries(Object.entries(marks).map(([m, s]) => [`0-${m}`, s])), a10s: top, frenata100_m: +Math.hypot(p1.x - p0.x, p1.z - p0.z).toFixed(1), frenata100_s: +(n * DT).toFixed(2) };
+    out.spinta = { ...Object.fromEntries(Object.entries(marks).map(([m, s]) => [`0-${m}`, s])), a10s: top, vmax, frenata100_m: +Math.hypot(p1.x - p0.x, p1.z - p0.z).toFixed(1), frenata100_s: +(n * DT).toFixed(2) };
   }
 
   // 4. Derapata come nel ticket 01: 0,8 s di freno a mano + sterzo, poi dritto col gas.

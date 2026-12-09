@@ -21,11 +21,14 @@ export const PAINT_HEX: Record<Exclude<PaintId, 'stock'>, string> = {
 // (3,65 m con la ruota di scorta) sono riportate alla lunghezza vera: ×0,77 e ×0,79.
 // wheelX: mezza carreggiata delle ruote visive nel modello (la fisica resta a TUNE.halfTrack 0,85): faccia esterna della
 // ruota 2-3 cm dentro il parafango all'altezza del mozzo (misurato sui GLB), altrimenti il battistrada sporge.
-export const CARS: { id: CarId; name: string; armor: number; paint: string; paints: PaintId[]; scale: number; wheelX: number }[] = [
-  { id: 'fuat', name: 'Fuat', armor: 1.0, scale: 0.77, wheelX: 0.79, paint: '#4ab89a', paints: ['stock', 'red', 'yellow', 'sand', 'white', 'blue'] },
-  { id: 'porcedes', scale: 1, wheelX: 0.76, name: 'Porcedes', armor: 1.12, paint: '#b9babd', paints: ['stock', 'black', 'red', 'night', 'grey', 'yellow'] },
-  { id: 'masuki', scale: 0.79, wheelX: 0.85, name: 'Masuki', armor: 0.80, paint: '#ecebe6', paints: ['stock', 'olive', 'sand', 'yellow', 'black', 'red'] },
-  { id: 'tanky', scale: 1, wheelX: 0.76, name: 'Tanky', armor: 0.85, paint: '#24497a', paints: ['stock', 'black', 'silver', 'grey', 'white', 'wine'] },
+// Caratteristiche (ticket 41, ruoli del ticket 23): armor = fattore danno subito (salute), speed e accel = moltiplicatori
+// di velocità massima e coppia su TUNE. Fuat bilanciata; Porcedes la veloce con poca salute; Masuki (4x4) e Tanky
+// (berlina) lente e robuste. vmax e zero100 sono misurati con node scripts/guida.mjs '{"car":"<id>"}' (tabella nel ticket).
+export const CARS: { id: CarId; name: string; armor: number; speed: number; accel: number; vmax: number; zero100: number; paint: string; paints: PaintId[]; scale: number; wheelX: number }[] = [
+  { id: 'fuat', name: 'Fuat', armor: 1.0, speed: 1, accel: 1, vmax: 222, zero100: 3.65, scale: 0.77, wheelX: 0.79, paint: '#4ab89a', paints: ['stock', 'red', 'yellow', 'sand', 'white', 'blue'] },
+  { id: 'porcedes', scale: 1, wheelX: 0.76, name: 'Porcedes', armor: 1.25, speed: 1.08, accel: 1.15, vmax: 239, zero100: 3.17, paint: '#b9babd', paints: ['stock', 'black', 'red', 'night', 'grey', 'yellow'] },
+  { id: 'masuki', scale: 0.79, wheelX: 0.85, name: 'Masuki', armor: 0.75, speed: 0.9, accel: 0.95, vmax: 201, zero100: 3.82, paint: '#ecebe6', paints: ['stock', 'olive', 'sand', 'yellow', 'black', 'red'] },
+  { id: 'tanky', scale: 1, wheelX: 0.76, name: 'Tanky', armor: 0.82, speed: 0.95, accel: 0.88, vmax: 212, zero100: 4.1, paint: '#24497a', paints: ['stock', 'black', 'silver', 'grey', 'white', 'wine'] },
 ];
 
 // Fuat (ticket 23): utilitaria verde acqua da GLB (scocca + passaruota + ruota in lega separata, ottimizzata in Blender

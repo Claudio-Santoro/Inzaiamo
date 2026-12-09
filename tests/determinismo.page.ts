@@ -17,7 +17,7 @@ export async function drive() {
   const t0 = performance.now();
   const salita = new Uint8Array(await (await fetch('/data/salita.bin')).arrayBuffer());
   const city = buildCity(data, scene, world, await loadTerrain(), salita); // come in main.ts: rilievo, precalcolo, città, traffico
-  // Partenza 40 m prima del portale della gara del Lungomare (ticket 28): i 5 rivali veri entrano in gara al passaggio.
+  // Partenza 40 m prima del portale della gara del Lungomare (ticket 28): al passaggio griglia e countdown (ticket 40).
   const route = buildRoute(data, ANELLO_LUNGOMARE), g = route.gates[0];
   const car = createCar(Jolt, world, scene, { x: g.p[0] - g.dir[0] * 40, z: g.p[1] - g.dir[1] * 40, heading: Math.atan2(-g.dir[1], g.dir[0]), level: city.level });
   const traffic = createTraffic(Jolt, world, scene, data, city.level); // come in main.ts: il traffico entra nella fisica
@@ -25,20 +25,23 @@ export async function drive() {
   const within = (x: number, z: number) => ([a, b]: number[]) => (a - x) ** 2 + (b - z) ** 2 < 36;
   car.setNearCar((x, z) => (race.rivals().some(within(x, z)) ? 2 : traffic.positions().some(within(x, z)) ? 1 : 0));
   const t1 = performance.now();
-  // Copione (dal portale: rivali in gara dal secondo ~2): 0-4 s gas; 4-6 s gas + destra; 6-7 s freno a mano + sinistra; 7-12 s gas + sinistra a metà; 12-14 s freno; 14-20 s gas + destra.
+  // Copione (dal portale al secondo ~2: griglia, 3 s di countdown frenati, poi via): 0-4 s gas; 4-6 s gas + destra; 6-7 s freno a mano + sinistra; 7-12 s gas + sinistra a metà; 12-14 s freno; 14-20 s gas + destra.
   const at = (s: number): Record<string, number | boolean> => s < 4 ? { gas: 1, steer: 0 } : s < 6 ? { gas: 1, steer: 1 } : s < 7 ? { gas: 0, steer: -1, handbrake: true }
     : s < 12 ? { gas: 1, steer: -0.5 } : s < 14 ? { brake: 1, steer: 0 } : { gas: 1, steer: 1 };
   const pose: number[] = [], tick = { n: 0 };
   while (tick.n < 1200) {
     world.step(1 / 60, (h) => {
-      const i = at(tick.n / 60);
-      car.step({ gas: 0, brake: 0, steer: 0, handbrake: false, reset: false, ...i }, h);
+      const i = at(tick.n / 60), counting = race.counting() > 0;
+      // come main.ts (ticket 40): passato il portale si va in griglia e si resta frenati durante il countdown
+      car.step({ gas: 0, brake: 0, steer: 0, handbrake: false, reset: false, ...i, ...(counting ? { gas: 0, brake: 0, steer: 0, handbrake: true } : {}) }, h);
       const cp = car.pose(), [cvx, cvz] = car.vel();
       const knocked = city.stepProps(h, cp.x, cp.y, cp.z, cp.yaw, cvx, cvz);
       if (knocked) car.knock(0.92 ** knocked);
       if (traffic.step(cp, car.speed())) car.addBoost(15);
       const b = race.step(cp, car.speed(), car.boosting(), traffic.moving());
       if (b) { car.addBoost(b); car.forgive(0.7); }
+      const g = race.grid();
+      if (g) car.place(g.x, g.z, g.yaw);
       tick.n++;
     });
     if (tick.n % 60 === 0) {

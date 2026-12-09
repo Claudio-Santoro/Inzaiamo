@@ -2,13 +2,18 @@
 // dinamico a cui a ogni passo si impongono velocità e direzione lungo la corsia di destra; quando la velocità vera si
 // scosta da quella comandata è stata urtata e da lì la lascia la fisica (si sbalza, gira, si ferma). Le auto lontane
 // dal giocatore rinascono vicino a lui. Tutto nel passo fisso con un generatore pseudo-casuale fisso: deterministico.
+// Ticket 34: precedenza a destra agli incroci, frenata davanti al giocatore e ai rivali, quante auto secondo il preset.
 import * as THREE from 'three/webgpu';
 import type { CityData } from './city';
 import { fleetMesh, setFleetShape, FLEET_BOX, FLEET_MIX } from './fleet';
 import { reflectSky } from './sky';
 
 type Pt = [number, number];
-const COUNT = 14, SPEED = [11, 15], NEAR = 300, FAR = 480;
+const MAX = 22, SPEED = [11, 15], NEAR = 300, FAR = 480;
+/** Auto per preset grafico (ticket 34). ponytail: il numero entra nella fisica, quindi due telefoni con preset diversi
+ *  non hanno lo stesso mondo: per il multiplayer servirà un numero unico per la partita. */
+export const TRAFFIC_COUNT = { low: 8, medium: 14, high: 18, ultra: 22 } as const;
+const WAIT_MAX = 120; // passi (2 s) di attesa all'incrocio dopo cui si passa comunque: niente blocchi in cerchio
 const COLORS = ['#d9d6cf', '#8c9196', '#2c3036', '#6d2a2a', '#2f4a63', '#b9b4a6', '#3d5a3a', '#f0eee8', '#9a7b4f'];
 
 export function createTraffic(Jolt: any, world: any, scene: THREE.Scene, data: CityData, level: (x: number, z: number) => number = () => 0) {
@@ -22,11 +27,15 @@ export function createTraffic(Jolt: any, world: any, scene: THREE.Scene, data: C
     }
   }
   const nodes = [...adj.keys()];
+  // incroci veri: nodi con 3 o più strade (contando anche i sensi unici in arrivo)
+  const links = new Map<string, Set<string>>();
+  for (const [a, list] of adj) for (const { k } of list) { (links.get(a) ?? links.set(a, new Set()).get(a)!).add(k); (links.get(k) ?? links.set(k, new Set()).get(k)!).add(a); }
+  const junction = (k: string) => (links.get(k)?.size ?? 0) >= 3;
   let seed = 12345;
   const rnd = () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 
   const bi = world.bodyInterface, v3 = new Jolt.Vec3(0, 0, 0), q = new Jolt.Quat(0, 0, 0, 1), rp = new Jolt.RVec3(0, 0, 0);
-  type Car = { body: any; id: any; from: string; to: string; w: number; one: boolean; speed: number; free: number; nm: number; still: number; mark: Pt; cmd: Pt; prev: THREE.Vector3; dent: number; color: string };
+  type Car = { body: any; id: any; from: string; to: string; w: number; one: boolean; speed: number; free: number; nm: number; still: number; mark: Pt; cmd: Pt; prev: THREE.Vector3; dent: number; color: string; go: boolean; wait: number; block: number; pass: number };
   const cars: Car[] = [];
   const hits: { x: number; y: number; z: number; vx: number; vz: number; color: string }[] = [];
 
@@ -39,7 +48,7 @@ export function createTraffic(Jolt: any, world: any, scene: THREE.Scene, data: C
       if (d > min && d < NEAR && (front || i >= 60) && cars.every((o) => o === c || o.body.GetPosition().GetY() < -50 || Math.hypot(o.body.GetPosition().GetX() - x, o.body.GetPosition().GetZ() - z) > 25)) { k = n; break; }
     }
     const nb = adj.get(k)!, e = nb[Math.floor(rnd() * nb.length)];
-    c.from = k; c.to = e.k; c.w = e.w; c.one = e.one; c.speed = SPEED[0] + rnd() * (SPEED[1] - SPEED[0]); c.free = 0; c.still = 0; c.dent = 0;
+    c.from = k; c.to = e.k; c.w = e.w; c.one = e.one; c.speed = SPEED[0] + rnd() * (SPEED[1] - SPEED[0]); c.free = 0; c.still = 0; c.dent = 0; c.go = false; c.wait = 0; c.block = 0; c.pass = 0;
     const [x, z] = lane(c, 0);
     c.mark = [x, z];
     const [fx, fz] = dir(c);
@@ -56,42 +65,44 @@ export function createTraffic(Jolt: any, world: any, scene: THREE.Scene, data: C
   };
   // punto della corsia di destra a frazione t del tratto (sui sensi unici la corsia di destra delle due)
   const lane = (c: Car, t: number): Pt => {
-    const [ax, az] = pos.get(c.from)!, [bx, bz] = pos.get(c.to)!, [fx, fz] = dir(c), off = c.one ? c.w / 5 : c.w / 4;
+    const [ax, az] = pos.get(c.from)!, [bx, bz] = pos.get(c.to)!, [fx, fz] = dir(c), off = (c.one ? c.w / 5 : c.w / 4) - (c.pass ? 3.2 : 0); // in sorpasso: 3,2 m a sinistra
     return [ax + (bx - ax) * t - fz * off, az + (bz - az) * t + fx * off];
   };
 
-  // Tutte le auto in una InstancedMesh (una chiamata di disegno, più una per l'ombra).
   const shapeOf = (i: number) => FLEET_MIX[i % FLEET_MIX.length];
-  const im = fleetMesh(COUNT); // sagoma per istanza (ticket 43)
+  // Tutte le auto in una InstancedMesh (una chiamata di disegno, più una per l'ombra).
+  const im = fleetMesh(MAX); // sagoma per istanza (ticket 43)
   im.castShadow = true; im.frustumCulled = false;
   const col = new THREE.Color(), m4 = new THREE.Matrix4(), qt = new THREE.Quaternion(), sc = new THREE.Vector3(1, 1, 1), at = new THREE.Vector3();
-  for (let i = 0; i < COUNT; i++) { im.setColorAt(i, col.set(COLORS[i % COLORS.length])); setFleetShape(im, i, shapeOf(i)); }
+  for (let i = 0; i < MAX; i++) { im.setColorAt(i, col.set(COLORS[i % COLORS.length])); setFleetShape(im, i, shapeOf(i)); }
   im.name = 'traffico';
   scene.add(im);
   reflectSky(im); // vernice lucida come prima del ticket 32
-  for (let i = 0; i < COUNT; i++) {
+  for (let i = 0; i < MAX; i++) {
     const { hx, hz } = FLEET_BOX[shapeOf(i)];
     const body = world.createDynamicBox({ x: 0, y: -100, z: 0, hx, hy: 0.6, hz, mass: 1300, friction: 0.6, activate: true });
-    cars.push({ body, id: body.GetID(), from: '', to: '', w: 9, one: false, speed: 12, free: 0, nm: 0, still: 0, mark: [0, 0], cmd: [0, 0], prev: new THREE.Vector3(), dent: 0, color: COLORS[i % COLORS.length] });
+    cars.push({ body, id: body.GetID(), from: '', to: '', w: 9, one: false, speed: 12, free: 0, nm: 0, still: 0, mark: [0, 0], cmd: [0, 0], prev: new THREE.Vector3(), dent: 0, color: COLORS[i % COLORS.length], go: false, wait: 0, block: 0, pass: 0 });
   }
-  let started = false;
+  let started = false, count: number = TRAFFIC_COUNT.medium, stuck = 0, me: Pt = [0, 0];
+  // auto oltre il numero del preset: sotto terra, ferme, fuori dal disegno
+  const park = (c: Car, i: number) => { rp.Set(i * 10, -100, 0); bi.SetPosition(c.id, rp, Jolt.EActivation_DontActivate); v3.Set(0, 0, 0); bi.SetLinearVelocity(c.id, v3); c.prev.set(i * 10, -100, 0); bi.DeactivateBody(c.id); };
+  cars.forEach(park); // a dormire finché non servono: Jolt non le simula
+  const active = () => cars.slice(0, count);
 
   return {
     /** Passo fisso, prima della fisica. Ritorna i quasi-incidenti di questo passo (sfiorate senza toccare).
      *  off: niente traffico (prove a tempo); le auto stanno sotto terra e rinascono quando torna false. */
-    step(player: { x: number; z: number; yaw: number }, playerSpeed: number, off = false) {
+    step(player: { x: number; z: number; yaw: number }, playerSpeed: number, off = false, rivals: Pt[] = []) {
       if (off) {
-        if (started) {
-          started = false; im.visible = false;
-          cars.forEach((c, i) => { rp.Set(i * 10, -100, 0); bi.SetPosition(c.id, rp, Jolt.EActivation_DontActivate); v3.Set(0, 0, 0); bi.SetLinearVelocity(c.id, v3); c.prev.set(i * 10, -100, 0); });
-        }
+        if (started) { started = false; im.visible = false; cars.forEach(park); }
         return 0;
       }
       im.visible = true;
-      const me: Pt = [player.x, player.z];
-      if (!started) { started = true; for (const c of cars) place(c, me, player.yaw, 40); }
+      me = [player.x, player.z];
+      if (!started) { started = true; for (const c of active()) place(c, me, player.yaw, 40); }
       let nearMiss = 0;
-      for (const c of cars) {
+      const live = active();
+      for (const c of live) {
         const p = c.body.GetPosition(), x = p.GetX(), z = p.GetZ();
         c.prev.set(x, p.GetY(), z);
         if (c.nm) c.nm--;
@@ -99,10 +110,11 @@ export function createTraffic(Jolt: any, world: any, scene: THREE.Scene, data: C
         if (dPlayer > FAR || p.GetY() < -3 || (c.free > 600 && dPlayer > 150)) { place(c, me, player.yaw); continue; }
         if (c.free) { c.free++; continue; }
         const v = c.body.GetLinearVelocity();
-        // ponytail: incastrata (spigolo, coda) per 4 s lontano dal giocatore: rinasce. Curve sui dati OSM al posto delle rette se serve.
-        if (++c.still >= 240) {
-          if (Math.hypot(x - c.mark[0], z - c.mark[1]) < 4 && dPlayer > 60) { place(c, me, player.yaw); continue; }
-          c.still = 0; c.mark = [x, z];
+        // ponytail: incastrata (spigolo, coda, minirotonde) per 4 s lontano dal giocatore, o 12 s anche vicino: rinasce.
+        // Curve sui dati OSM al posto delle rette se serve.
+        if (++c.still >= 240 && c.still % 60 === 0) {
+          if (Math.hypot(x - c.mark[0], z - c.mark[1]) >= 4) { c.still = 0; c.mark = [x, z]; }
+          else if (dPlayer > 60 || c.still >= 720) { stuck++; place(c, me, player.yaw); continue; }
         }
         // urtata dal giocatore: ora decide la fisica e il muso/coda si ammacca (ticket 05 Q12, senza salute).
         if (dPlayer < 20 && Math.hypot(v.GetX() - c.cmd[0], v.GetZ() - c.cmd[1]) > 2.5) {
@@ -118,17 +130,40 @@ export function createTraffic(Jolt: any, world: any, scene: THREE.Scene, data: C
           const next = (adj.get(c.to) ?? []).filter((e) => e.k !== c.from);
           if (!next.length) { place(c, me, player.yaw); continue; } // vicolo cieco (fine dei dati o senso unico)
           const e = next[Math.floor(rnd() * next.length)];
-          c.from = c.to; c.to = e.k; c.w = e.w; c.one = e.one;
+          c.from = c.to; c.to = e.k; c.w = e.w; c.one = e.one; c.go = false; c.wait = 0;
         }
-        // frena se ha un'altra auto davanti (stessa corsia o incrocio): niente tamponamenti tra civili
+        // frena se ha qualcuno davanti (stessa corsia o incrocio): altre auto, il giocatore, i rivali
         let ahead = Infinity;
-        for (const o of cars) if (o !== c) {
-          const op = o.body.GetPosition(), dx = op.GetX() - x, dz = op.GetZ() - z, along = (dx * c.cmd[0] + dz * c.cmd[1]) / (c.speed || 1);
-          if (along > 0 && along < ahead && Math.abs(dx * c.cmd[1] - dz * c.cmd[0]) / (c.speed || 1) < 2.6) ahead = along;
+        const [fx, fz] = dir(c);
+        const front = (ox: number, oz: number) => {
+          const dx = ox - x, dz = oz - z, along = dx * fx + dz * fz;
+          if (along > 0 && along < ahead && Math.abs(dx * fz - dz * fx) < 2.6) ahead = along;
+        };
+        for (const o of live) if (o !== c) { const op = o.body.GetPosition(); front(op.GetX(), op.GetZ()); }
+        front(player.x, player.z);
+        for (const [rx, rz] of rivals) front(rx, rz);
+        let sp = c.speed * Math.min(1, Math.max(0, (ahead - 7) / 12));
+        // ferma 3 s dietro qualcuno fermo (non a un incrocio): lo supera a sinistra per 4 s
+        // ponytail: non guarda chi arriva nell'altra corsia, lo evita solo la frenata; controllo dell'altra corsia se serve
+        if (c.pass) c.pass--;
+        else if (ahead < 12 && sp < 1) { if (++c.block > 180) { c.pass = 240; c.block = 0; } }
+        else c.block = 0;
+        // incrocio vero davanti: precedenza a chi è già dentro e a chi arriva da destra; si ferma prima della linea
+        const dn = Math.hypot(bx - x, bz - z), stop = c.w / 2 + 4;
+        if (!c.go && junction(c.to) && dn < stop + 14) {
+          const free = c.wait >= WAIT_MAX || live.every((o) => {
+            if (o === c || o.free || (o.to !== c.to && o.from !== c.to)) return true;
+            const op = o.body.GetPosition(), [ox, oz] = [op.GetX() - bx, op.GetZ() - bz], od = Math.hypot(ox, oz);
+            if (o.from === c.to) return od > o.w / 2 + 4; // ne sta uscendo
+            if (o.go) return od > o.w / 2 + 6; // dentro l'incrocio: si aspetta che esca
+            const [gx, gz] = dir(o);
+            return !(od < stop + 14 && Math.abs(gx * fx + gz * fz) < 0.7 && ox * -fz + oz * fx > 0); // da destra, di traverso
+          });
+          if (free) c.go = true;
+          else { c.wait++; sp = Math.min(sp, Math.max(0, dn - stop) * 0.8); }
         }
-        const sp = c.speed * Math.min(1, Math.max(0, (ahead - 7) / 12));
         // segue un punto della corsia 8 m avanti
-        const [fx, fz] = dir(c), len = Math.hypot(bx - ax, bz - az) || 1;
+        const len = Math.hypot(bx - ax, bz - az) || 1;
         const t = Math.min(1, (((x - ax) * fx + (z - az) * fz) + 8) / len);
         const [tx, tz] = lane(c, t), dl = Math.hypot(tx - x, tz - z) || 1;
         c.cmd = [((tx - x) / dl) * sp, ((tz - z) / dl) * sp];
@@ -139,15 +174,26 @@ export function createTraffic(Jolt: any, world: any, scene: THREE.Scene, data: C
       }
       return nearMiss;
     },
+    /** Quante auto (preset grafico: TRAFFIC_COUNT); quelle in più vanno sotto terra. */
+    setCount(n: number) {
+      n = Math.max(0, Math.min(MAX, n));
+      if (started) { for (let i = n; i < count; i++) park(cars[i], i); for (let i = count; i < n; i++) place(cars[i], me); }
+      count = n;
+    },
+    /** Auto rinate perché incastrate (prove del ticket 34). */
+    stuck: () => stuck,
+    /** Stato delle auto (prove del ticket 34). */
+    debug: () => active().map(({ free, wait, go, block, pass, from, to }) => ({ free, wait, go, block, pass, j: junction(to), from, to })),
     /** Posizioni [x, z] delle auto (minimappa, test). */
-    positions: () => (started ? cars.map((c) => [c.body.GetPosition().GetX(), c.body.GetPosition().GetZ()] as Pt) : []),
+    positions: () => (started ? active().map((c) => [c.body.GetPosition().GetX(), c.body.GetPosition().GetZ()] as Pt) : []),
     /** Posizione e velocità [x, z, vx, vz] delle auto (i rivali le schivano). */
-    moving: () => (started ? cars.map((c) => { const p = c.body.GetPosition(), x = p.GetX(), z = p.GetZ(), v = c.body.GetLinearVelocity(); return [x, z, v.GetX(), v.GetZ()]; }) : []),
+    moving: () => (started ? active().map((c) => { const p = c.body.GetPosition(), x = p.GetX(), z = p.GetZ(), v = c.body.GetLinearVelocity(); return [x, z, v.GetX(), v.GetZ()]; }) : []),
     /** Urti appena avvenuti col traffico (per scintille e pezzi staccati, solo grafica). */
     popHits: () => hits.splice(0, hits.length),
     /** Ogni frame: pose interpolate tra il passo precedente e l'attuale (con ammaccatura longitudinale Q12). */
     sync(alpha: number) {
       cars.forEach((c, i) => {
+        if (i >= count) { im.setMatrixAt(i, m4.makeScale(0, 0, 0)); return; }
         const p = c.body.GetPosition(), r = c.body.GetRotation();
         at.set(c.prev.x + (p.GetX() - c.prev.x) * alpha, c.prev.y + (p.GetY() - c.prev.y) * alpha, c.prev.z + (p.GetZ() - c.prev.z) * alpha);
         sc.set(1 + c.dent * 0.04, 1 + c.dent * 0.03, 1 - c.dent * 0.14);

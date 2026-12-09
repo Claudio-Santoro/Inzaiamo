@@ -1,7 +1,7 @@
 # Negozi: nomi inventati e distribuzione credibile
 
 Type: task
-Status: open
+Status: resolved
 
 ## Question
 
@@ -30,5 +30,56 @@ Fatto quando:
 - scatti prima/dopo di Via Fardella nel tratto delle farmacie e in un tratto vuoto;
 - draw call invariate;
 - `npm test` è verde.
+
+## Answer
+
+Fatto il 2026-12-09.
+
+**Causa delle file di farmacie**: un edificio OSM taggato farmacia (`b.s = 'f'`) riceveva l'insegna 3D su *ogni*
+campata di *ogni* lato verso strada (fino a 12 insegne). In più lo shader delle facciate (`facades.ts`) metteva la
+croce verde su ogni vetrina del piano terra. I tipi casuali vicini si ripetevano perché il sorteggio era indipendente
+per campata.
+
+**Nomi**: atlante da 1024² 4×4 a 2048×1024 8×4 (+4 MB di texture, ~5,6 MB di VRAM coi mipmap). 8 tipi × 3 attività
+inventate, nessun marchio, la farmacia tiene la croce verde. Ho cercato i nomi sul web: nessuna attività di Trapani li
+usa. "La Nassa" l'ho scartato perché a Trapani c'è 'A Nassa.
+
+| tipo | nomi |
+|---|---|
+| bar | Bar Cuddureddu, Caffè Zibibbo, Bar Tre Mulini |
+| panificio | Panificio Granu Duci, Forno del Molo, Panificio Spiga e Sale |
+| farmacia | Farmacia Malvarosa, Corallina, Sciroccu |
+| tabacchi | Tabacchi Zagara, Maretta, Ponentino |
+| trattoria | Osteria Corda e Remo, Trattoria U Cuscusu, Trattoria Du Salinaru |
+| gelateria | Gelateria Brioscia, Gelati Gelsomino, Granite Ficodindia |
+| moda | Boutique Libeccio, Moda Scialle Blu, Atelier Maestrale |
+| ottica / libreria | Ottica Lumi, Ottica Veduta, Libreria Carta e Mare |
+
+**Distribuzione** (`urbanProps.ts`): prima si raccolgono le campate candidate, poi si decide tutto insieme, in modo
+deterministico:
+1. ogni POI OSM (`shop`/`amenity`) dà il suo tipo, senza il nome vero, alla campata più vicina entro 12 m;
+2. un edificio taggato ne prende una sola;
+3. poi le altre campate col sorteggio di prima;
+4. sulle vie principali un'insegna ogni 20 m dove non ce n'è nessuna;
+5. mai lo stesso tipo entro 16 m (i 2 negozi vicini) e farmacie ad almeno 150 m l'una dall'altra;
+6. le farmacie vengono solo da OSM.
+
+Nello shader delle facciate la farmacia OSM diventa "altro negozio": la croce resta solo sull'insegna 3D.
+
+Misure (`tests/negozi.page.ts`):
+
+| | prima | dopo |
+|---|---|---|
+| insegne | 1775 | 1984 |
+| di cui farmacie | 114 | 14 |
+| coppie dello stesso tipo a < 15 m | 702 | 1 |
+| coppie di farmacie a < 148 m | 628 | 0 |
+| tratto più lungo di Via Fardella senza insegne entro 20 m | 95 m | 65 m |
+
+Il tratto di 65 m (x ≈ 290–350) è davanti a un edificio arretrato di 17 m dalla carreggiata: non ha una facciata
+sul marciapiede.
+
+Scatti prima/dopo in `tmp-vista/negozi/{prima,dopo}/` (script `tmp-vista/negozi-shot.mjs`): in `f1-farmacia` la fila
+di croci verdi sulla facciata a destra è sparita. Draw call invariate in tutti i 6 punti (30–32).
 
 ## Comments

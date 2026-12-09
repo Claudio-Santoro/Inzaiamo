@@ -5,7 +5,7 @@ import { buildCity, cullCity, type CityData } from './city';
 import { createCar } from './car';
 import { setFleetLights } from './fleet';
 import { ACTIONS, clearTouch, isKey, keyLabel, keysOf, readInput, resetKeys, setGyro, setKey, type Action } from './input';
-import { LANG_KEY, otherLang, t } from './i18n';
+import { LANG_KEY, otherLang, t, num } from './i18n';
 import { createMinimap } from './minimap';
 import { createBackdrop } from './backdrop';
 import { loadTerrain } from './terrain';
@@ -13,7 +13,7 @@ import { dentCar, CARS, PAINT_HEX, loadCarModel, paintCar, type CarId, type Pain
 import { buildRoute, ANELLO_FARDELLA, ANELLO_LUNGOMARE, ANELLO_CENTRO, SALITA_ERICE, pointAt } from './route';
 import { createTimeTrial } from './timetrial';
 import { createAudio } from './audio';
-import { createTraffic } from './traffic';
+import { createTraffic, TRAFFIC_COUNT } from './traffic';
 import { createCrashFx } from './crashfx';
 import { createRace } from './race';
 import { setupSky, reflectSky, MOODS, type MoodId } from './sky';
@@ -58,6 +58,7 @@ const city = buildCity(data, scene, world, terrain, salita), level = city.level;
 const car = createCar(Jolt, world, scene, city);
 const minimap = createMinimap(data, document.getElementById('minimap') as HTMLCanvasElement);
 const traffic = createTraffic(Jolt, world, scene, data, level);
+traffic.setCount(TRAFFIC_COUNT[quality.level]); // quante auto: secondo il preset (ticket 34)
 const anello = buildRoute(data, ANELLO_FARDELLA);
 const trial = createTimeTrial(anello, 'anello-fardella', scene, level);
 const salitaRoute = buildRoute(data, SALITA_ERICE, 200, false, 60);
@@ -152,6 +153,10 @@ let dentVersion = 0, shownSegs = -1, lastHealth = 100, wasWrecked = false, wasBo
 const lastZones = [0, 0, 0, 0, 0], fx = createCrashFx(scene);
 let carPaint = CARS[0].paint;
 let poleHits = 0, wasRunning = false;
+// Countdown della partenza (ticket 40): evento da armare al prossimo passo fisso, passi di gas tenuto durante il countdown
+// (partenza perfetta se premuto solo nell'ultimo mezzo secondo), cifra mostrata (bip e vibrazione a ogni cambio).
+let pendingArm = -1, gasHeld = 0, shownDigit = 0;
+const PERFECT = 30, LAUNCH_BOOST = 30;
 const audio = createAudio();
 const linesEl = document.getElementById('speed-lines')!, boostEl = document.getElementById('boost-btn')!, bvEl = document.getElementById('bv')!, bring = document.getElementById('bring')!;
 const speedEl = document.getElementById('speed')!, fpsEl = document.getElementById('fps')!, arcEl = document.getElementById('arc')!, tipEl = document.getElementById('tip')!;
@@ -209,6 +214,7 @@ const bench = { step: -1, t: 0, frames: 0, worst: 0, tri: 0, calls: 0, rows: [] 
 function benchSet(mood: MoodId, q: QualityLevel) {
   sky.setMood(mood); city.setLampGlow(sky.night()); setFleetLights(sky.night()); car.updateLights(0, sky.night());
   quality = applyQuality(resolveQuality(q, renderer), { renderer, sky, scene, camera });
+  traffic.setCount(TRAFFIC_COUNT[quality.level]);
 }
 function benchGo() {
   const [, x, z, h, mood, q] = BENCH[bench.step];
@@ -257,16 +263,25 @@ renderer.setAnimationLoop((now) => {
   const dt = Math.min((now - last) / 1000, 0.25);
   last = now;
   if (!paused) alpha = world.step(dt * fx.timeScale(), (h: number) => {
-    car.step(readInput(), h);
+    if (pendingArm >= 0) { EVENTS[pendingArm].ev.arm(); pendingArm = -1; }
+    const input = readInput(), counting = EVENTS.some((e) => e.ev.counting() > 0);
+    // in griglia l'auto resta frenata: il gas fa solo salire i giri (l'audio legge l'input vero)
+    car.step(counting ? { ...input, gas: 0, brake: 0, steer: 0, handbrake: true, boost: false } : input, h); // il freno da fermo è la retromarcia
+    gasHeld = counting && input.gas > 0.5 ? gasHeld + 1 : counting ? 0 : gasHeld;
     const cp = car.pose(), [cvx, cvz] = car.vel();
     const knocked = city.stepProps(h, cp.x, cp.y, cp.z, cp.yaw, cvx, cvz);
     if (knocked) { car.knock(0.92 ** knocked); poleHits += knocked; }
-    const run = EVENTS.find((e) => e.ev.running())?.ev; // un evento alla volta
-    if (traffic.step(cp, car.speed(), !!run && !('rivals' in run))) car.addBoost(15); // quasi-incidente; nelle prove a tempo niente traffico
+    const run = EVENTS.find((e) => e.ev.running() || e.ev.counting() > 0)?.ev; // un evento alla volta
+    if (traffic.step(cp, car.speed(), !!run && !('rivals' in run), run && 'rivals' in run ? run.rivals() : [])) car.addBoost(15); // quasi-incidente; nelle prove a tempo niente traffico
     for (const { ev } of EVENTS) {
       if (run && ev !== run) continue;
       if ('rivals' in ev) { const b = ev.step(cp, car.speed(), car.boosting(), traffic.moving()); if (b) { car.addBoost(b); car.forgive(0.7); } } // takedown
       else ev.step(cp);
+    }
+    for (const { ev } of EVENTS) { const g = ev.grid(); if (g) car.place(g.x, g.z, g.yaw); } // in griglia, fermo
+    if (counting && !EVENTS.some((e) => e.ev.counting() > 0)) { // VIA: gas premuto da meno di mezzo secondo = partenza perfetta
+      if (gasHeld > 0 && gasHeld <= PERFECT) car.addBoost(LAUNCH_BOOST);
+      gasHeld = 0;
     }
     const nowRunning = EVENTS.some((e) => e.ev.running());
     if (wasRunning && !nowRunning) city.resetProps(); // a gara finita i pali tornano su (ticket 26)
@@ -318,6 +333,8 @@ renderer.setAnimationLoop((now) => {
   linesEl.classList.toggle('on', car.boosting() && !paused); linesEl.classList.toggle('full', car.fullBoost());
   put('bv', b >= 100 || car.fullBoost() ? `BOOST ${t.boostMax}` : 'BOOST', (v) => (bvEl.textContent = v));
   const inp = readInput();
+  const left = EVENTS.reduce((n, e) => Math.max(n, e.ev.counting()), 0), digit = left > 0 ? Math.ceil(left / 60) : 0;
+  if (digit !== shownDigit) { if (digit) { audio.beep(false); haptic('ui'); } else if (shownDigit) { audio.beep(true); haptic('boost'); } shownDigit = digit; }
   audio.update(car.speed(), inp.gas, car.slip(), car.boosting(), sky.wet());
   audio.lowHealth(!paused && !car.wrecked() && car.health() > 0 && car.health() <= 20, dt);
   car.updateLights(inp.brake, sky.night());
@@ -392,7 +409,7 @@ let modelOn: CarId = 'fuat', loadSeq = 0;
 async function showCar(id: CarId, paint: PaintId) {
   const seq = ++loadSeq;
   carPaint = hexOf(id, paint);
-  car.setArmor(specOf(id).armor);
+  car.setSpec(specOf(id));
   audio.setCar(id);
   if (id !== modelOn) {
     garageEl.classList.add('loading'); gEl('g-load').textContent = t.loadingCar;
@@ -416,10 +433,12 @@ showCar(carId, paintOf(carId));
 
 // Garage: vista dentro il menu (non una finestra), a destra l'auto vera e la camera che le gira attorno (chase).
 // ponytail: niente gamepad qui finché il menu stesso non si naviga col pad (ticket 25, gamepad rimappabile).
-const gBar = [...garageEl.querySelectorAll('.bar i')];
+const gBars = [...garageEl.querySelectorAll('.g-specs .bar')].map((b) => [...b.querySelectorAll('i')]);
 let gIdx = 0, gPaint: PaintId = 'stock';
-// Resistenza in decimi dal fattore danno: Masuki 0,80 → 10, Tanky 0,85 → 9, Fuat 1,0 → 7, Porcedes 1,12 → 5.
-const toughness = (armor: number) => Math.round(Math.min(10, Math.max(1, (1.4 - armor) / 0.06)));
+// In decimi (ticket 41), sempre con il numero accanto: resistenza dal fattore danno (Masuki 0,75 → 10, Tanky 0,82 → 10,
+// Fuat 1,0 → 7, Porcedes 1,25 → 3), velocità da 150 a 250 km/h, scatto dallo 0-100 (3,2 s → 10, 4,1 s → 6).
+const tenths = (v: number) => Math.round(Math.min(10, Math.max(1, v)));
+const toughness = (armor: number) => tenths((1.4 - armor) / 0.06);
 const tick = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>';
 function renderGarage() {
   const c = CARS[gIdx], res = toughness(c.armor);
@@ -427,7 +446,9 @@ function renderGarage() {
   gEl('g-count').textContent = `${gIdx + 1}/${CARS.length}`;
   gEl('g-type').textContent = t.carType[c.id];
   gEl('g-res').textContent = `${res}/10`;
-  gBar.forEach((b, i) => b.classList.toggle('off', i >= res));
+  gEl('g-vmax').textContent = `${c.vmax} km/h`;
+  gEl('g-acc').textContent = t.zero100(num(c.zero100));
+  [res, tenths((c.vmax - 150) / 10), tenths((5.3 - c.zero100) * 5)].forEach((n, k) => gBars[k].forEach((b, i) => b.classList.toggle('off', i >= n)));
   gEl('g-engine').textContent = t.engineName[c.id];
   gEl('g-paint-name').textContent = t.paintNames[gPaint];
   gSw.innerHTML = c.paints.map((p) => `<button type="button" class="sw${p === 'stock' ? ' stock' : ''}" data-paint="${p}" aria-pressed="${p === gPaint}" aria-label="${t.paintNames[p]}" style="--c: ${hexOf(c.id, p)}"><i>${tick}</i></button>`).join('');
@@ -507,8 +528,8 @@ function play(i: number) {
     const r = EVENTS[i].route;
     shown = EVENTS[i].ev;
     minimap.setRoute(r.pts, r.loop);
-    const [p, d] = pointAt(r, -40);
-    car.place(p[0], p[1], Math.atan2(d[0], d[1]));
+    pendingArm = i; // griglia e countdown al prossimo passo fisso (ticket 40)
+    const [p] = pointAt(r, -10);
     street = streetAt(p[0], p[1]);
   }
   openMenu(false);
@@ -531,6 +552,7 @@ qualityBtn.addEventListener('click', () => {
   qualityChoice = nextQualityChoice(qualityChoice);
   saveQualityChoice(qualityChoice);
   quality = applyQuality(resolveQuality(qualityChoice, renderer), { renderer, sky, scene, camera });
+  traffic.setCount(TRAFFIC_COUNT[quality.level]);
   dynRes.reset();
   cullCity(camera.position, quality.cullScale, camera);
   showQuality();

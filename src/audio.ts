@@ -1,13 +1,17 @@
-// Motore audio Web Audio multi-strato (zero file da scaricare, compressore finale contro clipping):
+// Motore audio Web Audio multi-strato (sintesi, più 4 urti registrati da 39 KB; compressore finale contro clipping):
 // - profili motore distinti per auto (Fuat brillante 4 cil. anni '80 vs Masuki 4x4 corposo e ruvido), con cambio marcia,
 //   saturazione di scarico, formanti risonanti, burble in rilascio e turbina boost;
 // - derapata a 3 strati (due bande risonanti modulate da slip/velocità + attrito asfalto + spruzzo d'acqua sul bagnato);
-// - scontri stratificati (sub-bass punch + crunch metallico lamiera + detriti/vetri) e pali tubolari distinti.
+// - scontri stratificati (sub-bass punch + lamiera registrata + detriti/vetri) e pali tubolari distinti.
 // Parte al primo tasto o tocco (requisito browser); M = muto.
-import { onAppPause, storage } from './platform';
+import { assetUrl, onAppPause, storage } from './platform';
 import type { CarId } from './carModel';
 
 export const GEARS = [0, 11, 20, 29, 39, 50, 64]; // m/s a cui cambia marcia
+// Urti registrati (ticket 29): CC0 di Freesound (lamiera harrisonlace #798843, cofano LPA134 #329516), Opus mono, 39 KB
+// in tutto, scaricati dopo il primo tocco. Finché non ci sono, o se il browser non decodifica Opus, la lamiera è sintetica.
+// ponytail: niente ripiego AAC per i Safari che non decodificano Opus in Web Audio: lì resta la sintesi.
+const CRASH_URLS = ['lamiera-1', 'lamiera-2', 'lamiera-3', 'cofano'].map((n) => assetUrl(`/audio-prova/${n}.webm`));
 
 type CarSoundProfile = {
   basePitch: number;     // moltiplicatore frequenza base motore
@@ -70,6 +74,7 @@ export function createAudio(makeCtx: () => BaseAudioContext = () => new AudioCon
   let windFilter: BiquadFilterNode, windGain: GainNode;
   let noise: AudioBuffer;
   let lastGear = 1, lastGas = 0, shiftDip = 0, burbleCd = 0, lowTimer = 0;
+  let crashBufs: AudioBuffer[] = []; // lamiera 1–3, cofano
 
   const applyProfile = () => {
     if (!ctx) return;
@@ -152,6 +157,8 @@ export function createAudio(makeCtx: () => BaseAudioContext = () => new AudioCon
     windFilter.connect(windGain).connect(master); loop(windFilter);
 
     applyProfile();
+    const c = ctx;
+    Promise.all(CRASH_URLS.map(async (u) => c.decodeAudioData(await (await fetch(u)).arrayBuffer()))).then((b) => { crashBufs = b; }, () => {});
   };
 
   // Sblocco: col dito il gesto valido è pointerup, non pointerdown (HTML, "activation-triggering input event"; ticket 29).
@@ -180,6 +187,29 @@ export function createAudio(makeCtx: () => BaseAudioContext = () => new AudioCon
       s.connect(f).connect(g).connect(master);
       s.start(t); s.stop(t + 0.08);
     }
+  };
+
+  /** Lamiera sintetica (prima che arrivino i campioni): rumore sagomato + risonanza metallica breve. */
+  const crunch = (kk: number) => {
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    for (const delay of [0, 0.042]) {
+      const t = now + delay;
+      const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+      s.buffer = noise; f.type = 'bandpass'; f.frequency.value = (delay === 0 ? 780 : 1450) + kk * 1400; f.Q.value = 1.4;
+      const amp = (delay === 0 ? 0.65 : 0.42) * kk;
+      g.gain.setValueAtTime(amp, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.18 + kk * 0.35);
+      s.connect(f).connect(g).connect(master); s.start(t); s.stop(t + 0.65);
+    }
+    // Risonanza metallica breve (telaio/paraurti)
+    const m1 = ctx.createOscillator(), m2 = ctx.createOscillator(), mg = ctx.createGain();
+    m1.type = 'square'; m2.type = 'triangle';
+    m1.frequency.setValueAtTime(240 + Math.random() * 70, now); m1.frequency.exponentialRampToValueAtTime(95, now + 0.14);
+    m2.frequency.setValueAtTime(530 + Math.random() * 140, now); m2.frequency.exponentialRampToValueAtTime(190, now + 0.12);
+    mg.gain.setValueAtTime(0.24 * kk, now); mg.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    m1.connect(mg); m2.connect(mg); mg.connect(master);
+    m1.start(now); m2.start(now); m1.stop(now + 0.18); m2.stop(now + 0.18);
   };
 
   return {
@@ -254,7 +284,7 @@ export function createAudio(makeCtx: () => BaseAudioContext = () => new AudioCon
       windGain.gain.setTargetAtTime(Math.min(0.22, (v / 62) ** 2 * 0.26), now, 0.1);
       windFilter.frequency.setTargetAtTime(260 + v * 22, now, 0.1);
     },
-    /** Urto stratificato (intensità 0-1): sub-bass punch + crunch metallico lamiera + detriti/vetri. */
+    /** Urto stratificato (intensità 0-1): sub-bass punch + lamiera (registrata o sintetica) + detriti/vetri. */
     crash(k: number) {
       if (!ctx || muted) return;
       const now = ctx.currentTime, kk = Math.max(0.15, Math.min(1, k));
@@ -268,24 +298,14 @@ export function createAudio(makeCtx: () => BaseAudioContext = () => new AudioCon
       sg.gain.exponentialRampToValueAtTime(0.001, now + 0.28 + kk * 0.18);
       sub.connect(sg).connect(master); sub.start(now); sub.stop(now + 0.5);
 
-      // 2) Crunch lamiera (rumore sagomato + risonanza metallica breve)
-      for (const delay of [0, 0.042]) {
-        const t = now + delay;
-        const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
-        s.buffer = noise; f.type = 'bandpass'; f.frequency.value = (delay === 0 ? 780 : 1450) + kk * 1400; f.Q.value = 1.4;
-        const amp = (delay === 0 ? 0.65 : 0.42) * kk;
-        g.gain.setValueAtTime(amp, t);
-        g.gain.exponentialRampToValueAtTime(0.001, t + 0.18 + kk * 0.35);
-        s.connect(f).connect(g).connect(master); s.start(t); s.stop(t + 0.65);
-      }
-      // Risonanza metallica breve (telaio/paraurti)
-      const m1 = ctx.createOscillator(), m2 = ctx.createOscillator(), mg = ctx.createGain();
-      m1.type = 'square'; m2.type = 'triangle';
-      m1.frequency.setValueAtTime(240 + Math.random() * 70, now); m1.frequency.exponentialRampToValueAtTime(95, now + 0.14);
-      m2.frequency.setValueAtTime(530 + Math.random() * 140, now); m2.frequency.exponentialRampToValueAtTime(190, now + 0.12);
-      mg.gain.setValueAtTime(0.24 * kk, now); mg.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
-      m1.connect(mg); m2.connect(mg); mg.connect(master);
-      m1.start(now); m2.start(now); m1.stop(now + 0.18); m2.stop(now + 0.18);
+      // 2) Lamiera: registrata (il cofano negli urti forti), un po' più grave quanto più è forte; se no sintetica
+      if (crashBufs.length) {
+        const s = ctx.createBufferSource(), g = ctx.createGain();
+        s.buffer = crashBufs[kk > 0.7 ? 3 : Math.floor(Math.random() * 3)];
+        s.playbackRate.value = 1.08 - kk * 0.2 + Math.random() * 0.08;
+        g.gain.value = 0.35 + kk * 0.6;
+        s.connect(g).connect(master); s.start(now);
+      } else crunch(kk);
 
       // 3) Detriti / vetri su impatti medio-forti
       if (kk > 0.32) {
@@ -344,6 +364,14 @@ export function createAudio(makeCtx: () => BaseAudioContext = () => new AudioCon
         o.connect(g).connect(master);
         o.start(now + delay); o.stop(now + delay + 0.11);
       }
+    },
+    /** Countdown della partenza (ticket 40): bip corto per 3-2-1, lungo e più acuto per il VIA. */
+    beep(go: boolean) {
+      if (!ctx || muted) return;
+      const now = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain(), dur = go ? 0.55 : 0.16;
+      o.type = 'square'; o.frequency.setValueAtTime(go ? 1320 : 660, now);
+      g.gain.setValueAtTime(0.0001, now); g.gain.exponentialRampToValueAtTime(0.16, now + 0.01); g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      o.connect(g).connect(master); o.start(now); o.stop(now + dur + 0.02);
     },
     /** Lampione abbattuto: schiocco metallico tubolare a due parziali, netto e distinto dallo schianto. */
     pole() {

@@ -51,3 +51,15 @@ crash, peso misurato, CPU audio misurata sul telefono medio.
 "Audio da sistemare, farlo più realistico." È la conferma che serve passare dalla sintesi pura a qualcosa di più vero:
 campioni di motore (granulare o crossfade per giri), sgommate e crash registrati, coda dei rivali in 3D. Se il ticket
 è ancora `claimed` da un'altra sessione, aggiungi lì questa richiesta invece di aprire un ticket nuovo.
+
+### 2026-12-09 (sera): urti registrati nel gioco
+
+- `src/audio.ts`: l'urto usa la lamiera registrata (3 lamiere, il cofano sopra 0,7 di intensità, un po' più grave
+  negli urti forti). Restano sintetici il colpo basso (l'altoparlante del telefono non ha bassi nei campioni) e le
+  schegge. I 4 file (39 KB, Opus, CC0) si scaricano dopo il primo tocco. Prima che arrivino, o se il browser non
+  decodifica Opus in Web Audio (vecchi Safari), la lamiera resta sintetica come prima.
+- Prova con `OfflineAudioContext` in Chromium: colpo iniziale con lo stesso volume (RMS 0,081 contro 0,079), coda
+  registrata fino a 1,3 s (RMS 0,010 tra 0,7 e 1,2 s, dove la sintesi tace).
+- **Motore: ancora in sintesi.** I loop CC0 arrivano a 2 450 giri, il gioco va fino a ~6 800, quindi il campione suona
+  fino a 2,8 volte più veloce. Decide l'ascolto su `/audio.html` (online), prova A contro B.
+- Restano: scelta del motore, derapata registrata (nessuna CC0 verificata), CPU sul telefono, volumi separati nel menu.

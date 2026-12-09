@@ -64,6 +64,7 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
   let nearCar: (x: number, z: number) => number = () => 0; // chi c'è addosso: 0 niente, 1 traffico, 2 rivale (lo dice main)
   let rivalT = 1e9; // passi dall'ultimo contatto con un rivale
   let armor = 1.0; // fattore danno subito (ticket 05 Q7: auto pesante perde meno, leggera di più; Fuat = 1.0)
+  let top = TUNE.topSpeed, accelK = 1, gain = 0, lastGas = 0; // velocità massima e spinta dell'auto scelta (ticket 41)
   let health = 100, wreck = 0, lvx = 0, lvz = 0, placeAt: { x: number; z: number; yaw: number; v: number } | null = null;
   const zones = [0, 0, 0, 0, 0]; // ammaccature 0-1: muso, coda, fianco destro (+x), fianco sinistro, tetto
   let dented = 0, held = false; // held: riferimento in più al vincolo del veicolo (vedi active)
@@ -198,6 +199,11 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
       // Urto: salto di velocità dall'ultimo passo (dopo gli aiuti) a ora.
       const v = car.body.GetLinearVelocity(), vx = v.GetX(), vz = v.GetZ(), dvx = vx - lvx, dvz = vz - lvz, dv = Math.hypot(dvx, dvz);
       jolt = wet ? 0 : dv;
+      if (accelK !== 1) { // ticket 41: guadagno di velocità in avanti dell'ultimo passo di Jolt (motore + gomme)
+        const q = car.body.GetRotation(), qx = q.GetX(), qy = q.GetY(), qz = q.GetZ(), qw = q.GetW();
+        const fx = 2 * (qx * qz + qw * qy), fz = 1 - 2 * (qx * qx + qy * qy), fl = Math.hypot(fx, fz) || 1;
+        gain = lastGas > 0 ? (dvx * fx + dvz * fz) / fl : 0;
+      }
       if (dv > HIT && !wet) {
         const q = car.body.GetRotation(), qx = q.GetX(), qy = q.GetY(), qz = q.GetZ(), qw = q.GetW();
         const fx = 2 * (qx * qz + qw * qy), fz = 1 - 2 * (qx * qx + qy * qy), fl = Math.hypot(fx, fz) || 1;
@@ -255,7 +261,7 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
       full = boosting && (full || (!was && boost >= 100));
       if (boosting) {
         boost = Math.max(0, boost - 30 * h);
-        if (fv < TUNE.topSpeed * (full ? 1.3 : 1.18)) {
+        if (fv < top * (full ? 1.3 : 1.18)) {
           const q = car.body.GetRotation(), qx = q.GetX(), qy = q.GetY(), qz = q.GetZ(), qw = q.GetW(), lv = bi.GetLinearVelocity(id);
           const fx = 2 * (qx * qz + qw * qy), fz = 1 - 2 * (qx * qx + qy * qy), fl = Math.hypot(fx, fz) || 1;
           const a = full ? 16 : 10; // m/s²
@@ -283,6 +289,14 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
           if ((wf - target) * Math.sign(ry) > 0) { const d = (target - wf) * Math.min(1, 10 * h); sv.Set(av.GetX() + fx * d, av.GetY() + fy * d, av.GetZ() + fz * d); bi.SetAngularVelocity(id, sv); }
         }
       }
+      // Spinta per auto (ticket 41): 0-100 è limitato dalle gomme, non dalla coppia; si scala il guadagno di velocità del
+      // passo precedente lungo il muso (solo col gas, a terra, senza boost, sotto la punta; urti e spinte esclusi).
+      if (accelK !== 1 && gain > 0 && gain < 0.5 && !boosting && !car.airborne && !wreck && !wet && fv > 0 && fv < top) {
+        const q = car.body.GetRotation(), qx = q.GetX(), qy = q.GetY(), qz = q.GetZ(), qw = q.GetW(), lv = bi.GetLinearVelocity(id);
+        const fx = 2 * (qx * qz + qw * qy), fz = 1 - 2 * (qx * qx + qy * qy), fl = Math.hypot(fx, fz) || 1, d = (accelK - 1) * gain;
+        sv.Set(lv.GetX() + (fx / fl) * d, lv.GetY(), lv.GetZ() + (fz / fl) * d); bi.SetLinearVelocity(id, sv);
+      }
+      lastGas = input.gas;
       const after = car.body.GetLinearVelocity(); lvx = after.GetX(); lvz = after.GetZ();
     },
     /** Velocità orizzontale (m/s) nel passo fisso, per urti leggeri come i pali (ticket 26). */
@@ -349,8 +363,14 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
     resetGlass: () => glass.reset(),
     /** ID del modello auto corrente (per proteggere la fascia vetri in dentCar). */
     modelId: () => modelId,
-    /** Fattore danno subito per modello d'auto (Fuat 1.0, Porcedes 1.12, Masuki 0.80, Tanky 0.85). */
-    setArmor(k: number) { armor = k; },
+    /** Caratteristiche dell'auto scelta (ticket 41): fattore danno e moltiplicatori di velocità massima e spinta sulla
+     *  base TUNE (Fuat = 1, 1, 1: guida tarata invariata). Sterzo, freni, aiuti e massa restano uguali per tutte. */
+    setSpec(s: { armor: number; speed: number; accel: number }) {
+      armor = s.armor; top = TUNE.topSpeed * s.speed; car.o.topSpeed = top;
+      const e = car.controller.GetEngine();
+      e.mMaxRPM = TUNE.maxRPM * s.speed; // una marcia sola: la punta scala con i giri massimi
+      accelK = s.accel;
+    },
     /** Ruote visive (per il replay rallentatore dello schianto, ticket 05). */
     wheels,
     /** Sostituisce il modello visivo di scocca e 4 ruote (selettore auto nel menu) e adatta la scatola di collisione. */

@@ -12,6 +12,8 @@ test('carica, disegna, l\'auto accelera e sterza a destra', async ({ page }) => 
   test.setTimeout(240_000); // rendering software in WSL: a volte quasi 3 minuti solo per caricare e guidare
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
+  // preset basso: qui si verifica la fisica, e col rendering software in WSL il preset automatico disegna < 1 fps
+  await page.addInitScript(() => localStorage.setItem('inzaiamo.quality', 'low'));
   await page.goto('/');
   await page.waitForFunction('window.__game?.ready', null, { timeout: 90_000 });
   await page.click('#events [data-ev="-1"]'); // menu: guida libera
@@ -46,7 +48,7 @@ test('i palazzi fermano l\'auto', async ({ page }) => {
 });
 
 test('a 60 km/h un lampione cade e la salute non scende', async ({ page }) => {
-  test.setTimeout(60_000);
+  test.setTimeout(120_000); // costruisce la città intera: in WSL ~56 s dal ticket 43
   await page.goto('/fonts/OFL-Saira.txt'); // stessa origine senza avviare il gioco né prova.html
   const r = (await page.evaluate("import('/tests/palo.page.ts').then((m) => m.knockLamp())")) as {
     hitTick: number; hitKmh: number; afterKmh: number; brokenBeforeReset: number; brokenAfterReset: number; healthBefore: number; health: number;
@@ -59,6 +61,22 @@ test('a 60 km/h un lampione cade e la salute non scende', async ({ page }) => {
   expect(r.health, 'l\'urto del palo non toglie salute').toBe(r.healthBefore);
   expect(r.health, 'la salute resta piena (10/10 tacche)').toBeGreaterThan(95);
   expect(r.brokenAfterReset, 'resetProps rialza i pali').toBe(0);
+});
+
+test('un\'auto in sosta colpita si sposta e torna al suo posto', async ({ page }) => {
+  test.setTimeout(120_000); // costruisce la città intera come il test del lampione
+  await page.goto('/fonts/OFL-Saira.txt');
+  const r = (await page.evaluate("import('/tests/sosta.page.ts').then((m) => m.pushParked())")) as {
+    hit: number; hitKmh: number; maxDv: number; health: number; moved: number; movedAfterReset: number; backInPlace: number;
+  };
+  expect(r.hit, JSON.stringify(r)).toBeGreaterThan(0);
+  expect(r.hitKmh).toBeGreaterThan(45);
+  // contro un muro il salto di velocità è quasi tutta la velocità; contro 1000 kg che si spostano circa la metà
+  expect(r.maxDv, 'frena meno di un muro').toBeLessThan((r.hitKmh / 3.6) * 0.7);
+  expect(r.health, 'costa meno di un muro').toBeGreaterThan(100 - 0.8 * (r.hitKmh / 3.6 - 2.8) * 0.8);
+  expect(r.moved, 'l\'auto colpita si sposta').toBeGreaterThan(1);
+  expect(r.movedAfterReset, 'resetProps la rimette al suo posto').toBe(0);
+  expect(r.backInPlace).toBeGreaterThanOrEqual(1);
 });
 
 test('fuori strada in salita l\'auto resta sul terreno', async ({ page }) => {

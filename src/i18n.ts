@@ -9,7 +9,7 @@ const STRINGS = {
     hillclimb: 'CRONOSCALATA', ericeClimb: 'Monte Erice (SP3)', climbInfo: 'salita · fantasma del record',
     climbHint: 'Salita SP3 Ericina fino a Porta Trapani: passa sotto il portale a scacchi',
     ttLost: 'PROVA ANNULLATA', finished: 'ARRIVO', newRecord: 'NUOVO RECORD!', medals: ['ORO', 'ARGENTO', 'BRONZO'],
-    race: 'GARA TAKEDOWN', raceHint: 'Lungomare Dante Alighieri: segui la linea arancione fino al portale a scacchi, 5 rivali, 2 giri', takedowns: 'TAKEDOWN',
+    go: 'VIA!', perfectStart: 'PARTENZA PERFETTA', race: 'GARA TAKEDOWN', raceHint: 'Lungomare Dante Alighieri: segui la linea arancione fino al portale a scacchi, 5 rivali, 2 giri', takedowns: 'TAKEDOWN',
     raceHintCentro: 'Centro storico: segui la linea arancione fino al portale a scacchi, 5 rivali, 2 giri',
     menu: 'MENU', play: 'Scegli dove guidare', freeRide: 'GUIDA LIBERA', freeHint: 'Trapani aperta: i portali a scacchi fanno partire gare e prove', car: 'Auto', mood: 'Cielo', moodDay: 'Pomeriggio', moodSunset: 'Tramonto', moodNight: 'Sera bagnata',
     lungomare: 'Lungomare Dante Alighieri', centro: 'Centro storico', fardella: 'Via Fardella', rivalsLaps: '5 rivali · 2 giri', ghostLaps: '2 giri · fantasma del record',
@@ -20,7 +20,7 @@ const STRINGS = {
     controls: 'COMANDI', controlsTitle: 'Comandi da tastiera', pressKey: 'Premi un tasto', pressKeyHint: 'Premi il tasto da assegnare, Esc annulla', noKey: 'nessuno', keySlot: 'tasto', resetKeys: 'RIPRISTINA', done: 'FATTO',
     actReset: 'RADDRIZZA', space: 'Spazio', arrows: 'frecce', hHandbrake: 'freno a mano', hReset: 'raddrizza', hBoost: 'boost', hAudio: 'audio',
     garageHint: 'Trascina per girare l\'auto · ← → cambia auto · Invio sceglie · Esc annulla', prevCar: 'Auto precedente', nextCar: 'Auto successiva',
-    resistance: 'RESISTENZA', engine: 'MOTORE', paint: 'VERNICE', choose: 'SCEGLI', cancel: 'ANNULLA', carPill: 'AUTO', sky: 'CIELO', loadingCar: 'Arriva in garage…',
+    resistance: 'RESISTENZA', topSpeed: 'VELOCITÀ', accel: 'SCATTO', zero100: (s: string) => `0-100 in ${s} s`, engine: 'MOTORE', paint: 'VERNICE', choose: 'SCEGLI', cancel: 'ANNULLA', carPill: 'AUTO', sky: 'CIELO', loadingCar: 'Arriva in garage…',
     resistanceAria: 'resistenza ai danni', ofTen: 'su 10',
     carType: { fuat: 'Utilitaria 4x4 anni \'80', porcedes: 'Compatta sportiva', masuki: 'Fuoristrada', tanky: 'Berlina sportiva' },
     engineName: { fuat: '4 cilindri brillante', porcedes: '2.0 turbo', masuki: 'Aspirato, nota 4x4', tanky: 'V6 rotondo' },
@@ -32,7 +32,7 @@ const STRINGS = {
     hillclimb: 'HILLCLIMB', ericeClimb: 'Monte Erice (SP3)', climbInfo: 'uphill · record ghost',
     climbHint: 'SP3 Ericina climb to Porta Trapani: pass under the checkered gate',
     ttLost: 'TRIAL CANCELLED', finished: 'FINISH', newRecord: 'NEW RECORD!', medals: ['GOLD', 'SILVER', 'BRONZE'],
-    race: 'TAKEDOWN RACE', raceHint: 'Lungomare Dante Alighieri: follow the orange line to the checkered gate, 5 rivals, 2 laps', takedowns: 'TAKEDOWNS',
+    go: 'GO!', perfectStart: 'PERFECT START', race: 'TAKEDOWN RACE', raceHint: 'Lungomare Dante Alighieri: follow the orange line to the checkered gate, 5 rivals, 2 laps', takedowns: 'TAKEDOWNS',
     raceHintCentro: 'Old town: follow the orange line to the checkered gate, 5 rivals, 2 laps',
     menu: 'MENU', play: 'Pick where to drive', freeRide: 'FREE RIDE', freeHint: 'Trapani wide open: checkered gates start races and trials', car: 'Car', mood: 'Sky', moodDay: 'Afternoon', moodSunset: 'Sunset', moodNight: 'Wet night',
     lungomare: 'Lungomare Dante Alighieri', centro: 'Old town', fardella: 'Via Fardella', rivalsLaps: '5 rivals · 2 laps', ghostLaps: '2 laps · record ghost',
@@ -43,7 +43,7 @@ const STRINGS = {
     controls: 'CONTROLS', controlsTitle: 'Keyboard controls', pressKey: 'Press a key', pressKeyHint: 'Press the key to assign, Esc cancels', noKey: 'none', keySlot: 'key', resetKeys: 'RESET', done: 'DONE',
     actReset: 'RESET CAR', space: 'Space', arrows: 'arrows', hHandbrake: 'handbrake', hReset: 'reset', hBoost: 'boost', hAudio: 'sound',
     garageHint: 'Drag to turn the car · ← → switch car · Enter picks · Esc cancels', prevCar: 'Previous car', nextCar: 'Next car',
-    resistance: 'TOUGHNESS', engine: 'ENGINE', paint: 'PAINT', choose: 'PICK', cancel: 'CANCEL', carPill: 'CAR', sky: 'SKY', loadingCar: 'Rolling into the garage…',
+    resistance: 'TOUGHNESS', topSpeed: 'TOP SPEED', accel: 'PICKUP', zero100: (s: string) => `0-100 in ${s} s`, engine: 'ENGINE', paint: 'PAINT', choose: 'PICK', cancel: 'CANCEL', carPill: 'CAR', sky: 'SKY', loadingCar: 'Rolling into the garage…',
     resistanceAria: 'damage toughness', ofTen: 'out of 10',
     carType: { fuat: '80s 4x4 city car', porcedes: 'Sporty hatchback', masuki: 'Off-roader', tanky: 'Sports saloon' },
     engineName: { fuat: 'Lively four-cylinder', porcedes: '2.0 turbo', masuki: 'Naturally aspirated, 4x4 note', tanky: 'Smooth V6' },
@@ -54,6 +54,7 @@ export const LANG_KEY = 'inzaiamo.lingua';
 const saved = storage.get(LANG_KEY);
 const lang = saved === 'it' || saved === 'en' ? saved : navigator.language.toLowerCase().startsWith('it') ? 'it' : 'en';
 export const otherLang = lang === 'it' ? 'en' : 'it';
+export const num = (v: number, d = 1) => v.toLocaleString(lang, { minimumFractionDigits: d, maximumFractionDigits: d });
 export const t = STRINGS[lang];
 document.documentElement.lang = lang;
 for (const el of document.querySelectorAll<HTMLElement>('[data-i18n]')) el.textContent = String(t[el.dataset.i18n as keyof typeof t]);

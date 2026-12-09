@@ -85,6 +85,8 @@
         transition: opacity 200ms var(--ease), scale 400ms var(--ease); white-space: nowrap; }
       .banner.on { opacity: 1; scale: 1; }
       .banner small { display: block; text-align: center; font-size: 0.3em; letter-spacing: 0.14em; font-weight: 600; opacity: 0.9; }
+      /* Countdown della partenza (ticket 40): cifre enormi, il VIA scritto */
+      .banner .count { display: block; font-size: 2.4em; line-height: 1; font-variant-numeric: tabular-nums; text-align: center; }
       @media (prefers-reduced-motion: reduce) { #salute.low .bar i { animation: none; } .banner { transition-duration: 1ms; } }
 
       /* Comandi touch: solo su schermi touch. Ogni pulsante ha icona + testo (mai solo colore). */
@@ -223,6 +225,7 @@
       .g-specs dt { font-size: 12px; letter-spacing: 0.12em; opacity: 0.85; }
       .g-specs dd { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 15px; font-weight: 600; }
       .g-specs dd b { font-weight: 800; font-variant-numeric: tabular-nums; }
+      .g-specs dd:has(.bar) b { min-width: 12ch; } /* barre allineate (ticket 41) */
       .g-specs .bar { display: flex; gap: 3px; transform: skewX(-15deg); filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.6)); }
       .g-specs .bar i { width: 13px; height: 9px; background: var(--ink); }
       .g-specs .bar i.off { background: var(--track); }
@@ -327,6 +330,8 @@
         <p id="g-load" role="status" aria-live="polite"></p>
         <dl class="g-specs">
           <div><dt data-i18n="resistance"></dt><dd><b id="g-res"></b><span class="bar" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></dd></div>
+          <div><dt data-i18n="topSpeed"></dt><dd><b id="g-vmax"></b><span class="bar" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></dd></div>
+          <div><dt data-i18n="accel"></dt><dd><b id="g-acc"></b><span class="bar" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></dd></div>
           <div><dt data-i18n="engine"></dt><dd id="g-engine"></dd></div>
           <div><dt data-i18n="paint"></dt><dd><b id="g-paint-name"></b></dd></div>
         </dl>

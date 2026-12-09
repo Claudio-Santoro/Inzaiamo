@@ -89,3 +89,21 @@ il pilota, non l'auto.
   pilota con lo sterzo più rapido del ticket 31, non la strada.
 - Tempo del giro contro i rivali: col ticket 28.
 - Prova sul telefono in salita.
+
+### Misure dopo i ticket 33, 37, 50 e 51 (9 dicembre 2026)
+
+Piano (`node scripts/guida.mjs`): invariato. 0–100 in 3,65 s, 216 km/h a 10 s, frenata da 100 in 32,3 m.
+
+| giro SP31 (tmp-vista/auto2.mjs) | 7 dicembre | 9 dicembre |
+|---|---|---|
+| su, punta 61 km/h | 616 s, salute 100, 2 urti | 615 s, salute 100, 0 urti |
+| su, punta 108 km/h | 346 s; 3–7 urti; in aria 0,1 s; rollio 4° | 345 s, salute 100; 1 urto (8,9 g a Sant'Anna 3324,−2319, 72 km/h); in aria 0,0 s; rollio 8° |
+| giù, punta 108 km/h | 336 s, salute 100, 3 urti | 335 s, salute 100; 1 urto (8,6 g a 2604,−422, 75 km/h); in aria 0,0 s; rollio 9° |
+| Casa Santa | fermo al 59% | 100% in 227 s, salute 100, 2 urti |
+
+- **Tempo atteso**: medaglie della cronoscalata (`src/main.ts`) a 23,9, 20,6 e 17,2 m/s di media, cioè 370, 429 e
+  514 s sugli 8,84 km. Il pilota con punta a 108 km/h fa l'oro in 345 s; quello a 61 km/h non arriva al bronzo.
+  Sulla SP31 non ci sono rivali (le gare con rivali sono Lungomare e centro).
+- **Rollio**: 8–9° in curva a 100 km/h (prima 4°), nelle curve con pendenza laterale attorno a 3145,−2115. Senza
+  ribaltamenti né danni.
+- **Restano**: i 2 colpi sotto i 9 g (nessun danno) e la prova sul telefono in salita.

@@ -28,7 +28,7 @@ export function encodeBuildingMeta(shop?: string, kind?: string): number {
   const s = shop === 'b' || shop === 'r' ? 1
     : shop === 'w' ? 2
     : shop === 'a' ? 3
-    : shop === 'f' ? 4
+    : shop === 'f' ? 6 // ticket 47: la croce sulle vetrine andava su ogni campata dell'edificio (file di farmacie); ora la farmacia è solo l'insegna 3D di urbanProps
     : shop === 'o' ? 5
     : shop === 'g' ? 6
     : 0;

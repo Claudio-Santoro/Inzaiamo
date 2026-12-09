@@ -13,7 +13,7 @@ import { addLandmarks, isReplacedByLandmark } from './landmarks';
 import { buildVegetation, type Vegetation, type Species } from './vegetation';
 import { buildUrbanProps, extraParkedSpots } from './urbanProps';
 import { cullCells, mergeContiguousCells, type CullCell } from './graphics';
-import { buildGuardrails, buildSignGeometries, createStreetHardwareMaterial, mapToSteelUV, placeItalianSigns, type SignKind } from './signage';
+import { buildGuardrails, buildSignGeometries, createStreetHardwareMaterial, mapToSteelUV, placeItalianSigns, SIGN, type SignKind } from './signage';
 import { hazeColor, reflectSky, reflectSkyOnSea } from './sky';
 import { positionWorld, cameraPosition, distance, smoothstep, mix, color, float, time, mx_noise_vec3, mx_noise_float, vec2, vec3, normalize, transformNormalToView } from 'three/tsl';
 
@@ -177,8 +177,7 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
   world.createStaticMeshQueued({ key: 'marciapiedi', positions: details.solid, indices: Uint32Array.from({ length: details.solid.length / 3 }, (_, i) => i), x: 0, y: 0, z: 0 });
 
   // Arredo: lampioni (distruttibili nel passo fisso, ticket 26) + segnaletica stradale italiana in atlante (ticket 21)
-  // uniti in UN SOLO BatchedMesh con materiale condiviso (+0 draw call) e auto in sosta (corpi statici).
-  // ponytail: auto in sosta statiche (sono muri), dinamiche quando ci saranno i danni (ticket 05).
+  // uniti in UN SOLO BatchedMesh con materiale condiviso (+0 draw call).
   const yq = (a: number) => ({ x: 0, y: Math.sin(a / 2), z: 0, w: Math.cos(a / 2) });
   const lampGeo = mapToSteelUV(mergeGeometries([
     new THREE.CylinderGeometry(0.07, 0.1, 7, 5).translate(0, 3.5, 0).toNonIndexed(),
@@ -190,6 +189,7 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
   const signs = placeItalianSigns(roads3, net.hill, bare, lamps, level, (x, z) => drive.all(x, z).length > 0, data.signals ?? []);
   const signGeos = buildSignGeometries();
   const lampRefs: { mesh: THREE.BatchedMesh; idx: number }[] = [];
+  const breakAt: number[][] = [], breakRefs: { mesh: THREE.BatchedMesh; idx: number }[] = [];
   if (lamps.length + signs.length) {
     const usedKinds = new Set<SignKind>(signs.map((s) => s.kind));
     let maxVerts = lampGeo.getAttribute('position').count;
@@ -225,6 +225,9 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
       const iid = bm.addInstance(signGids.get(s.kind)!);
       bm.setMatrixAt(iid, m4.compose(pv.set(s.x, s.y, s.z), qy.setFromAxisAngle(up, s.yaw), sv));
       regCell(iid, s.x, s.y, s.z);
+      // si rompono come i lampioni (ticket 44); il semaforo a bandiera ha il braccio a sbalzo (5° valore = 1)
+      breakAt.push([s.x, s.z, s.yaw, s.y, s.kind === SIGN.TL_GREEN || s.kind === SIGN.TL_RED ? 1 : 0]);
+      breakRefs.push({ mesh: bm, idx: iid });
     }
     for (const b of byCell.values()) {
       const n = b.ids.length, c = new THREE.Vector3(b.sx / n, b.sy / n, b.sz / n);
@@ -240,7 +243,7 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
   const lampGlow = instances(glowGeo, glowMat, lamps, undefined, undefined, false, 450, 'aloni-lampioni');
   lampGlow.visible = false;
   scene.add(lampGlow);
-  const props = breakableProps(lamps, lampRefs);
+  const props = breakableProps([...lamps, ...breakAt], [...lampRefs, ...breakRefs]);
   // Auto in sosta (ticket 43): le sagome della flotta in un solo BatchedMesh, sagoma e angolo nel colore d'istanza.
   // ponytail: il culling per istanza usa la sfera della berlina; il furgone (più alto) può sparire mezzo secondo prima
   // sul bordo dello schermo. Sfera per geometria se si nota.
@@ -251,9 +254,7 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
   const parkedRefs: { mesh: THREE.BatchedMesh; idx: number }[] = [];
   scene.add(instances(fleetGeometry('batched').translate(0, 0.6, 0), parkedMat, parked, undefined, parkedRefs, true, NEAR, 'auto-sosta'));
   parked.forEach(([, , a], i) => parkedRefs[i].mesh.setColorAt(parkedRefs[i].idx, fleetColor(i < cityParked.length ? PARKED[(i * 37) % PARKED.length] : extraCols[i - cityParked.length], parkShape(i), a)));
-  if (parked.length) world.createStaticCompound(
-    parked.map(([x, z, a, y], i) => ({ x, y: y + 0.75, z, hx: FLEET_BOX[parkShape(i)].hx, hy: 0.7, hz: FLEET_BOX[parkShape(i)].hz, rotation: yq(a) })),
-  );
+  const cars = parkedCars(world, parked.map(([x, z, a, y], i) => ({ x, y: y + 0.7, z, a, ...FLEET_BOX[parkShape(i)], ref: parkedRefs[i], shape: parkShape(i) })));
 
   // Edifici: ExtrudeGeometry triangola anche il tetto; il colore per-edificio sta nei vertici.
   const parts: THREE.BufferGeometry[] = [], roofParts: THREE.BufferGeometry[] = [];
@@ -368,7 +369,7 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
   const [x0, z0] = fardella.pts[m], [x1, z1] = fardella.pts[m + 1];
   const treeY = trees.map(([x, z]): [number, number, number] => [x, z, level(x, z)]);
   // debug: tutto quello che serve alla verifica della rete (tests/rete.ts)
-  return { x: x0, z: z0, heading: Math.atan2(-(z1 - z0), x1 - x0), level, salita, stepProps: props.step, resetProps: props.reset, brokenProps: props.broken, updateLandmarks: lmk.update, setLampGlow: (n: number) => { lampGlow.visible = n > 0.15; glowMat.opacity = Math.min(0.85, n * 0.8); }, debug: { net, parts: details.parts, soft, chains: details.chains, lamps: lamps as [number, number, number, number][], trees: treeY, vegSolid: veg.solid, vegStats: veg.stats, parked: parked as [number, number, number, number][], hillSolid, H: terrain.H, land: polys, data } };
+  return { x: x0, z: z0, heading: Math.atan2(-(z1 - z0), x1 - x0), level, salita, stepProps: (h: number, x: number, y: number, z: number, yaw: number, vx: number, vz: number) => { cars.step(x, y, z, Math.hypot(vx, vz)); return props.step(h, x, y, z, yaw, vx, vz); }, resetProps: () => { props.reset(); cars.reset(); }, brokenProps: props.broken, movedCars: cars.moved, updateLandmarks: lmk.update, setLampGlow: (n: number) => { lampGlow.visible = n > 0.15; glowMat.opacity = Math.min(0.85, n * 0.8); }, debug: { net, parts: details.parts, soft, chains: details.chains, lamps: lamps as [number, number, number, number][], trees: treeY, vegSolid: veg.solid, vegStats: veg.stats, parked: parked as [number, number, number, number][], hillSolid, H: terrain.H, land: polys, data } };
 }
 
 const concat = (...a: ArrayLike<number>[]) => { const out = new Float32Array(a.reduce((s, x) => s + x.length, 0)); let o = 0; for (const x of a) { out.set(x, o); o += x.length; } return out; };
@@ -492,11 +493,12 @@ function instances(geo: THREE.BufferGeometry, mat: THREE.Material, at: number[][
 
 // Arredo distruttibile nel passo fisso (ticket 26): griglia a celle di 20 m per cercare i pali vicini all'auto,
 // caduta deterministica (matrice dell'istanza aggiornata solo sui pali che stanno cadendo) e ripristino a fine gara.
-type Prop = { x: number; y: number; z: number; a: number; mesh: THREE.BatchedMesh; idx: number; state: 0 | 1 | 2; ux: number; uz: number; tilt: number; av: number; slide: number; sv: number };
+type Prop = { x: number; y: number; z: number; a: number; arm: number; flat: number; mesh: THREE.BatchedMesh; idx: number; state: 0 | 1 | 2; ux: number; uz: number; tilt: number; av: number; slide: number; sv: number };
 function breakableProps(at: number[][], refs: { mesh: THREE.BatchedMesh; idx: number }[]) {
+  const FLAT = 1.52; // ~87°: il lampione posa a terra senza affondare
   const G = 20, grid = new Map<number, Prop[]>(), key = (cx: number, cz: number) => (cx + 4096) * 8192 + cz + 4096;
-  const props: Prop[] = at.map(([x, z, a, y = 0], i) => {
-    const p: Prop = { x, y, z, a, mesh: refs[i].mesh, idx: refs[i].idx, state: 0, ux: 0, uz: 1, tilt: 0, av: 0, slide: 0, sv: 0 };
+  const props: Prop[] = at.map(([x, z, a, y = 0, arm = 0], i) => {
+    const p: Prop = { x, y, z, a, arm, flat: FLAT, mesh: refs[i].mesh, idx: refs[i].idx, state: 0, ux: 0, uz: 1, tilt: 0, av: 0, slide: 0, sv: 0 };
     const k = key(Math.floor(x / G), Math.floor(z / G));
     (grid.get(k) ?? grid.set(k, []).get(k)!).push(p);
     return p;
@@ -504,7 +506,6 @@ function breakableProps(at: number[][], refs: { mesh: THREE.BatchedMesh; idx: nu
   const active: Prop[] = [], broken: Prop[] = [];
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), qy = new THREE.Quaternion(), pos = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
   const up = new THREE.Vector3(0, 1, 0), axis = new THREE.Vector3();
-  const FLAT = 1.52; // ~87°: il lampione posa a terra senza affondare
 
   return {
     /** Passo fisso: controlla urto con l'auto (ingombro orientato 1,15 × 2,25 m), anima i pali che cadono. Restituisce quanti pali ha abbattuto ora. */
@@ -524,6 +525,10 @@ function breakableProps(at: number[][], refs: { mesh: THREE.BatchedMesh; idx: nu
             p.state = 1; p.ux = vx / sp; p.uz = vz / sp; p.tilt = 0.08;
             p.av = Math.min(11, 2.2 + sp * 0.24);
             p.slide = 0; p.sv = Math.min(4.5, sp * 0.16);
+            // Semaforo a bandiera: un pezzo solo col perno alla base. Se il braccio (-X locale, lanterna a 2,1 m e 4,1 m
+            // d'altezza) cade in avanti si ferma appoggiato sulla lanterna invece di entrare nell'asfalto.
+            const d = p.arm ? 2.13 * (p.uz * Math.sin(p.a) - p.ux * Math.cos(p.a)) : 0;
+            p.flat = d > 0.1 ? Math.min(FLAT, Math.atan2(4.1, d)) : FLAT;
             active.push(p); broken.push(p); hits++;
           }
         }
@@ -534,8 +539,8 @@ function breakableProps(at: number[][], refs: { mesh: THREE.BatchedMesh; idx: nu
         p.tilt += p.av * h;
         p.slide += p.sv * h;
         p.sv = Math.max(0, p.sv - 9 * h);
-        if (p.tilt >= FLAT) {
-          p.tilt = FLAT; p.sv *= 0.35;
+        if (p.tilt >= p.flat) {
+          p.tilt = p.flat; p.sv *= 0.35;
           if (Math.abs(p.av) < 0.7) { p.av = 0; p.state = 2; active.splice(i, 1); }
           else p.av = -p.av * 0.25;
         }
@@ -556,6 +561,82 @@ function breakableProps(at: number[][], refs: { mesh: THREE.BatchedMesh; idx: nu
     },
     broken: () => broken.length,
     total: () => props.length,
+  };
+}
+
+// Auto in sosta che si spostano negli urti (ticket 45): un corpo statico per auto (creato col permesso di diventare
+// dinamico). Quando il giocatore arriva a mezzo metro diventa dinamica (massa 1000 kg contro i 1200 del giocatore: lo
+// frena e gli toglie meno salute di un muro, perché il salto di velocità è più piccolo); quando Jolt la mette a dormire
+// torna statica dov'è. Al più CAP dinamiche insieme (CPU su mobile): la più vecchia si ferma lì. Tutto nel passo fisso.
+// ponytail: solo il giocatore le sveglia; per rivali e traffico restano muri. Ammaccature (dentCar) non fatte.
+type Parked = { x: number; y: number; z: number; a: number; hx: number; hz: number; ref: { mesh: THREE.BatchedMesh; idx: number }; shape: number };
+function parkedCars(world: any, list: Parked[]) {
+  // mondo finto delle verifiche solo grafiche (rete, scatti): niente corpi
+  if (!world.bodyInterface) return { step() {}, reset() {}, moved: () => 0, active: () => 0 };
+  const J = world.Jolt, bi = world.bodyInterface, { MOVING, NON_MOVING } = world.layers, CAP = 6, G = 20, MASS = 1000;
+  const p = new J.RVec3(0, 0, 0), q = new J.Quat(0, 0, 0, 1), zero = new J.Vec3(0, 0, 0);
+  const grid = new Map<number, number[]>(), key = (cx: number, cz: number) => (cx + 4096) * 8192 + cz + 4096;
+  const ids = list.map((c, i) => {
+    p.Set(c.x, c.y, c.z); q.Set(0, Math.sin(c.a / 2), 0, Math.cos(c.a / 2));
+    const bcs = new J.BodyCreationSettings(world.boxShape(c.hx, 0.7, c.hz), p, q, J.EMotionType_Static, NON_MOVING);
+    bcs.mAllowDynamicOrKinematic = true;
+    bcs.mOverrideMassProperties = J.EOverrideMassProperties_CalculateInertia;
+    bcs.mMassPropertiesOverride.mMass = MASS;
+    bcs.mFriction = 0.75;
+    const body = bi.CreateBody(bcs);
+    J.destroy(bcs);
+    bi.AddBody(body.GetID(), J.EActivation_DontActivate);
+    const k = key(Math.floor(c.x / G), Math.floor(c.z / G));
+    (grid.get(k) ?? grid.set(k, []).get(k)!).push(i);
+    return body.GetID();
+  });
+  const active: number[] = [], moved = new Set<number>();
+  const m = new THREE.Matrix4(), tq = new THREE.Quaternion(), tp = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), lift = new THREE.Vector3(), col = new THREE.Vector4();
+  const freeze = (i: number) => { bi.SetLinearVelocity(ids[i], zero); bi.SetAngularVelocity(ids[i], zero); bi.SetMotionType(ids[i], J.EMotionType_Static, J.EActivation_DontActivate); bi.SetObjectLayer(ids[i], NON_MOVING); };
+  const draw = (i: number) => {
+    const c = list[i], r = bi.GetRotation(ids[i]);
+    tq.set(r.GetX(), r.GetY(), r.GetZ(), r.GetW());
+    const b = bi.GetPosition(ids[i]);
+    tp.set(b.GetX(), b.GetY(), b.GetZ()).sub(lift.set(0, 0.7, 0).applyQuaternion(tq)); // la sagoma poggia 0,7 m sotto il centro (scatola alta 1,4 m a terra)
+    c.ref.mesh.setMatrixAt(c.ref.idx, m.compose(tp, tq, one));
+    c.ref.mesh.getColorAt(c.ref.idx, col); // w = sagoma·8 + angolo
+    const yaw = 2 * Math.atan2(tq.y, tq.w), a = ((yaw % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+    c.ref.mesh.setColorAt(c.ref.idx, col.setW(c.shape * 8 + a));
+  };
+  return {
+    /** Passo fisso, prima di Jolt: sveglia le auto in sosta a portata del giocatore, ridisegna quelle che si muovono. */
+    step(x: number, y: number, z: number, speed: number) {
+      for (let k = active.length - 1; k >= 0; k--) {
+        const i = active[k];
+        draw(i);
+        if (!bi.IsActive(ids[i])) { freeze(i); active.splice(k, 1); } // ferma: Jolt l'ha messa a dormire
+      }
+      if (speed < 0.5) return;
+      const gx = Math.floor(x / G), gz = Math.floor(z / G);
+      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) for (const i of grid.get(key(gx + dx, gz + dz)) ?? []) {
+        const c = list[i];
+        if (active.includes(i) || Math.abs(c.y - y) > 2.5) continue;
+        const b = moved.has(i) ? bi.GetPosition(ids[i]) : null, cx = b ? b.GetX() : c.x, cz = b ? b.GetZ() : c.z;
+        if (Math.hypot(cx - x, cz - z) > 2.3 + c.hz + 0.5 + speed / 30) continue; // giocatore ~2,3 m dal centro allo spigolo
+        if (active.length >= CAP) freeze(active.shift()!);
+        bi.SetObjectLayer(ids[i], MOVING);
+        bi.SetMotionType(ids[i], J.EMotionType_Dynamic, J.EActivation_Activate);
+        active.push(i); moved.add(i);
+      }
+    },
+    /** Fine gara o ripartenza: tutte di nuovo al loro posto, statiche. */
+    reset() {
+      for (const i of moved) {
+        const c = list[i];
+        if (active.includes(i)) freeze(i);
+        p.Set(c.x, c.y, c.z); q.Set(0, Math.sin(c.a / 2), 0, Math.cos(c.a / 2));
+        bi.SetPositionAndRotation(ids[i], p, q, J.EActivation_DontActivate);
+        draw(i);
+      }
+      moved.clear(); active.length = 0;
+    },
+    moved: () => moved.size,
+    active: () => active.length,
   };
 }
 

@@ -59,9 +59,10 @@ function inPoly([x, z]: Pt, poly: Pt[]) {
   return c;
 }
 
-// --- 1) ATLANTE INSEGNE E TENDE PARASOLE (1024x1024, 4x4 celle, ZERO marchi reali) ---
-// Celle 0..7 (righe 0..1, v >= 0.5): insegne luminose italiane/siciliane di fantasia (emissive di sera)
-// Celle 8..12 (righe 2..3, v < 0.5): tessuti a righe tende parasole, pietra balconi, metallo scuro/antenne
+// --- 1) ATLANTE INSEGNE E TENDE PARASOLE (2048x1024, 8x4 celle da 256 px, ZERO marchi reali) ---
+// Righe 0..2 (v >= 0.25): insegne luminose, colonna = tipo, riga = una delle 3 attività di fantasia (ticket 47).
+// Riga 3 (v < 0.25): tessuti a righe delle tende parasole, pietra dei balconi, metallo scuro/antenne.
+// Cella dell'insegna = tipo + 8 × variante.
 const SHOP_CELL = {
   BAR: 0,
   PANIFICIO: 1,
@@ -71,19 +72,31 @@ const SHOP_CELL = {
   GELATERIA: 5,
   MODA: 6,
   OTTICA: 7,
-  AWN_RED: 8,
-  AWN_GREEN: 9,
-  AWN_NAVY: 10,
-  AWN_OCHRE: 11,
-  STONE: 12,
-  IRON: 13,
+  AWN_RED: 24,
+  AWN_GREEN: 25,
+  AWN_NAVY: 26,
+  AWN_OCHRE: 27,
+  STONE: 28,
+  IRON: 29,
 } as const;
+// Nomi propri inventati, plausibili a Trapani (controllati: nessuna attività vera di Trapani con questi nomi, niente
+// marchi). [riga grande, riga piccola] per tipo, 3 varianti ciascuno.
+const SHOP_NAMES: [string, string][][] = [
+  [['BAR', 'CUDDUREDDU'], ['CAFFÈ', 'ZIBIBBO'], ['BAR', 'TRE MULINI']],
+  [['PANIFICIO', 'GRANU DUCI'], ['FORNO', 'DEL MOLO'], ['PANIFICIO', 'SPIGA E SALE']],
+  [['FARMACIA', 'MALVAROSA'], ['FARMACIA', 'CORALLINA'], ['FARMACIA', 'SCIROCCU']],
+  [['T TABACCHI', 'ZAGARA'], ['T TABACCHI', 'MARETTA'], ['T TABACCHI', 'PONENTINO']],
+  [['OSTERIA', 'CORDA E REMO'], ['TRATTORIA', 'U CUSCUSU'], ['TRATTORIA', 'DU SALINARU']],
+  [['GELATERIA', 'BRIOSCIA'], ['GELATI', 'GELSOMINO'], ['GRANITE', 'FICODINDIA']],
+  [['BOUTIQUE', 'LIBECCIO'], ['MODA', 'SCIALLE BLU'], ['ATELIER', 'MAESTRALE']],
+  [['OTTICA', 'LUMI'], ['OTTICA', 'VEDUTA'], ['LIBRERIA', 'CARTA E MARE']],
+];
 
 function shopUV(idx: number) {
-  const col = idx % 4, row = Math.floor(idx / 4), pad = 0.008;
+  const col = idx % 8, row = Math.floor(idx / 8), pad = 0.008;
   return {
-    u0: col / 4 + pad,
-    u1: (col + 1) / 4 - pad,
+    u0: col / 8 + pad / 2,
+    u1: (col + 1) / 8 - pad / 2,
     v0: 1 - (row + 1) / 4 + pad,
     v1: 1 - row / 4 - pad,
   };
@@ -117,12 +130,12 @@ function buildShopAtlas(): THREE.CanvasTexture | null {
   if (typeof document === 'undefined') return null;
   const S = 256;
   const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = S * 4;
+  canvas.width = S * 8; canvas.height = S * 4;
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
 
   const cell = (idx: number, fn: (c: CanvasRenderingContext2D) => void) => {
-    const col = idx % 4, row = Math.floor(idx / 4);
+    const col = idx % 8, row = Math.floor(idx / 8);
     ctx.save();
     ctx.beginPath();
     ctx.rect(col * S, row * S, S, S);
@@ -141,33 +154,31 @@ function buildShopAtlas(): THREE.CanvasTexture | null {
         c.fillRect(S * 0.14, S * 0.38, S * 0.22, S * 0.24);
         c.fillRect(S * 0.21, S * 0.26, S * 0.08, S * 0.48);
         c.fillStyle = fg;
-        c.font = '800 32px sans-serif';
         c.textAlign = 'center'; c.textBaseline = 'middle';
-        c.fillText(l1, S * 0.65, S * 0.50);
+        c.font = '800 32px sans-serif';
+        c.fillText(l1, S * 0.65, l2 ? S * 0.40 : S * 0.50, S * 0.56);
+        if (l2) { c.font = '700 24px sans-serif'; c.fillText(l2, S * 0.65, S * 0.62, S * 0.56); }
         return;
       }
       c.fillStyle = fg;
       c.textAlign = 'center'; c.textBaseline = 'middle';
       if (l2) {
         c.font = '800 44px sans-serif';
-        c.fillText(l1, S / 2, S * 0.37);
+        c.fillText(l1, S / 2, S * 0.37, S * 0.86);
         c.font = '700 30px sans-serif';
-        c.fillText(l2, S / 2, S * 0.69);
+        c.fillText(l2, S / 2, S * 0.69, S * 0.86);
       } else {
         c.font = '800 42px sans-serif';
-        c.fillText(l1, S / 2, S * 0.51);
+        c.fillText(l1, S / 2, S * 0.51, S * 0.86);
       }
     });
   };
 
-  signBoard(SHOP_CELL.BAR, '#5a1d1b', '#e8c47a', '#fff3dc', 'BAR CAFFÈ', 'ESPRESSO');
-  signBoard(SHOP_CELL.PANIFICIO, '#6e4920', '#f0d89e', '#fff4da', 'PANIFICIO', 'FORNO CALDO');
-  signBoard(SHOP_CELL.FARMACIA, '#f2faf5', '#159848', '#127a3a', 'FARMACIA', undefined, true);
-  signBoard(SHOP_CELL.TABACCHI, '#142d5e', '#f2f2ee', '#ffffff', 'T', 'TABACCHI');
-  signBoard(SHOP_CELL.TRATTORIA, '#7a2b1f', '#e5b869', '#fff2d8', 'TRATTORIA', 'PESCE FRESCO');
-  signBoard(SHOP_CELL.GELATERIA, '#1d566e', '#f6d68c', '#fff7e5', 'GELATERIA', 'GRANITE');
-  signBoard(SHOP_CELL.MODA, '#1e222b', '#d4be8e', '#f5ede0', 'BOUTIQUE', 'MODA');
-  signBoard(SHOP_CELL.OTTICA, '#1c3b5c', '#c8dff2', '#ffffff', 'OTTICA', 'LIBRERIA');
+  const STYLE: [string, string, string][] = [
+    ['#5a1d1b', '#e8c47a', '#fff3dc'], ['#6e4920', '#f0d89e', '#fff4da'], ['#f2faf5', '#159848', '#127a3a'], ['#142d5e', '#f2f2ee', '#ffffff'],
+    ['#7a2b1f', '#e5b869', '#fff2d8'], ['#1d566e', '#f6d68c', '#fff7e5'], ['#1e222b', '#d4be8e', '#f5ede0'], ['#1c3b5c', '#c8dff2', '#ffffff'],
+  ];
+  SHOP_NAMES.forEach((names, t) => names.forEach(([l1, l2], v) => signBoard(t + 8 * v, ...STYLE[t], l1, l2, t === SHOP_CELL.FARMACIA)));
 
   const stripedAwning = (idx: number, c1: string, c2: string) => {
     cell(idx, (c) => {
@@ -200,11 +211,11 @@ function createShopFrontMaterial() {
   const tex = buildShopAtlas();
   const mat = new THREE.MeshStandardNodeMaterial({ roughness: 0.72, metalness: 0.12 });
   // Tende e insegne: una geometria per sagoma, la cella dell'atlante arriva per istanza nell'alfa del colore del
-  // BatchedMesh (cella / 16, rgb = 1). Il materiale è opaco: three forza comunque l'alfa a 1.
-  const cell = batchColor.a.mul(16).round();
-  const u = uv().add(vec2(cell.mod(4).mul(0.25), cell.div(4).floor().mul(-0.25)).mul(attribute('cellVar', 'float')));
-  const isSign = step(0.5, u.y); // righe 0..1 = insegne retroilluminate
-  const isIron = step(0.25, u.x).mul(step(u.x, 0.5)).mul(step(u.y, 0.25));
+  // BatchedMesh (cella / 32, rgb = 1). Il materiale è opaco: three forza comunque l'alfa a 1.
+  const cell = batchColor.a.mul(32).round();
+  const u = uv().add(vec2(cell.mod(8).mul(0.125), cell.div(8).floor().mul(-0.25)).mul(attribute('cellVar', 'float')));
+  const isSign = step(0.25, u.y); // righe 0..2 = insegne retroilluminate
+  const isIron = step(0.625, u.x).mul(step(u.x, 0.75)).mul(step(u.y, 0.25));
   if (tex) mat.colorNode = texture(tex, u);
   else mat.color = new THREE.Color('#c8bea8');
   mat.roughnessNode = mix(float(0.80), float(0.28), isSign);
@@ -212,7 +223,7 @@ function createShopFrontMaterial() {
   if (tex) {
     const rgb = texture(tex, u).rgb;
     // Insegne accese la sera (e leggero bagliore verde farmacia anche di giorno)
-    const isPharm = step(0.5, u.x).mul(step(u.x, 0.75)).mul(step(0.75, u.y));
+    const isPharm = step(0.25, u.x).mul(step(u.x, 0.375)).mul(isSign);
     const emStrength = mix(isPharm.mul(0.28), float(1.45), nightMix);
     mat.emissiveNode = rgb.mul(isSign).mul(emStrength);
   }
@@ -645,7 +656,7 @@ export function buildUrbanProps(
       const iid = bm.addInstance(gids.get(it.kind)!);
       bm.setMatrixAt(iid, m4.compose(pv.set(it.x, it.y, it.z), q.setFromAxisAngle(up, it.yaw), sv.setScalar(it.sc ?? 1)));
       if (it.col) bm.setColorAt(iid, col.set(it.col));
-      if (it.cell !== undefined) bm.setColorAt(iid, cell.setW(it.cell / 16));
+      if (it.cell !== undefined) bm.setColorAt(iid, cell.setW(it.cell / 32));
       const ck = `${Math.floor(it.x / CELL)},${Math.floor(it.z / CELL)}`;
       let b = byCell.get(ck);
       if (!b) { b = { ids: [], sx: 0, sy: 0, sz: 0, xyz: [] }; byCell.set(ck, b); }
@@ -661,19 +672,22 @@ export function buildUrbanProps(
   // =========================================================================
   // 1) VOLUMETRIA 3D SUI FRONTI EDIFICI (tende, insegne, balconcini, antenne)
   // =========================================================================
-  const shopItems: { kind: string; x: number; y: number; z: number; yaw: number; sc?: number }[] = [];
+  const shopItems: { kind: string; x: number; y: number; z: number; yaw: number; sc?: number; cell?: number }[] = [];
+  // Campate candidate per un'insegna: si decide dopo, tutte insieme (distribuzione del ticket 47).
+  type Bay = { bi: number; x: number; z: number; y: number; yaw: number; tx: number; tz: number; nx: number; nz: number; rb: number; clearance: number; mainSt: boolean; cat?: string; prob: number };
+  const bays: Bay[] = [];
   const furnItems: { kind: string; x: number; y: number; z: number; yaw: number; sc?: number }[] = [];
 
-  const signForCat = (cat: string | undefined, r: number): string => {
-    if (cat === 'f') return 'sign_farm';
-    if (cat === 'b') return r < 0.65 ? 'sign_bar' : 'sign_gel';
-    if (cat === 'r') return 'sign_trat';
-    if (cat === 'a') return 'sign_pan';
-    if (cat === 'w') return 'sign_moda';
-    if (cat === 'o') return 'sign_ott';
-    if (cat === 'g') return r < 0.45 ? 'sign_tab' : 'sign_ott';
-    const pool = ['sign_bar', 'sign_moda', 'sign_pan', 'sign_tab', 'sign_gel', 'sign_ott', 'sign_trat'];
-    return pool[Math.floor(r * pool.length) % pool.length];
+  // Categoria OSM (lettere di fetch-osm) → tipo d'insegna; 'g' (altri negozi) e 'b' si dividono fra due tipi.
+  const typeForCat = (cat: string, r: number): number => {
+    const C = SHOP_CELL;
+    if (cat === 'f') return C.FARMACIA;
+    if (cat === 'b') return r < 0.65 ? C.BAR : C.GELATERIA;
+    if (cat === 'r') return C.TRATTORIA;
+    if (cat === 'a') return C.PANIFICIO;
+    if (cat === 'w') return C.MODA;
+    if (cat === 'o') return C.OTTICA;
+    return r < 0.45 ? C.TABACCHI : C.OTTICA;
   };
   const awnKinds = ['awn_red', 'awn_green', 'awn_navy', 'awn_ochre'];
 
@@ -758,15 +772,8 @@ export function buildUrbanProps(
           }
         }
 
-        // Insegna 3D (a bandiera sui viali principali + fascia sul fronte)
-        if ((hasRealShop || isFardellaZone) && rb < (hasRealShop ? 0.72 : 0.40)) {
-          const sk = signForCat(b.s, h01(bi, k, 61));
-          const flag = (b.s === 'f' || (rb < 0.38 && clearance >= 1.45));
-          const sx = fx + (flag ? tx * 1.2 : 0) + nx * 0.05;
-          const sz = fz + (flag ? tz * 1.2 : 0) + nz * 0.05;
-          shopItems.push({ kind: flag ? sk + '_flag' : sk, x: sx, y: yWall + (flag ? 3.25 : 2.75), z: sz, yaw });
-          stats.signs++;
-        }
+        // Insegna 3D (a bandiera o a fascia): qui solo la candidata, il tipo si sceglie dopo (ticket 47)
+        bays.push({ bi, x: fx, z: fz, y: yWall, yaw, tx, tz, nx, nz, rb, clearance, mainSt, cat: b.s, prob: (hasRealShop || isFardellaZone) ? (hasRealShop ? 0.72 : 0.40) : 0 });
 
         // Balconcino 3D sporgente ai piani superiori su Via Fardella & Corso Vittorio Emanuele (silhouette viva!)
         if (mainSt && b.h >= 9.5 && clearance >= 1.45 && (k % 2 === 0) && rEdge < 0.58) {
@@ -781,6 +788,58 @@ export function buildUrbanProps(
       }
     }
   });
+
+  // Insegne (ticket 47). Prima le attività vere: un POI OSM (shop/amenity) dà il suo tipo, senza nome vero, alla campata
+  // più vicina entro 12 m; un edificio taggato ne prende una sola (prima ogni campata di ogni lato: file di farmacie).
+  // Poi le altre campate col sorteggio di prima, e sui viali principali una ogni 20 m dove non c'è niente
+  // (nessun tratto vuoto oltre ~40 m). Mai lo stesso tipo entro 16 m (≈ i 2 negozi vicini), farmacie a ≥ 150 m l'una
+  // dall'altra. Deterministico: ordine fisso dei dati e semi h01.
+  {
+    const G = 40, gk = (x: number, z: number) => `${Math.floor(x / G)},${Math.floor(z / G)}`;
+    const bayGrid = new Map<string, number[]>(), placed = new Map<string, { x: number; z: number; t: number }[]>();
+    bays.forEach((b, i) => { const k = gk(b.x, b.z); (bayGrid.get(k) ?? bayGrid.set(k, []).get(k)!).push(i); });
+    const near = (x: number, z: number, r: number, fn: (p: { x: number; z: number; t: number }) => boolean) => {
+      const n = Math.ceil(r / G), cx = Math.floor(x / G), cz = Math.floor(z / G);
+      for (let dz = -n; dz <= n; dz++) for (let dx = -n; dx <= n; dx++) for (const p of placed.get(`${cx + dx},${cz + dz}`) ?? []) if ((p.x - x) ** 2 + (p.z - z) ** 2 < r * r && fn(p)) return true;
+      return false;
+    };
+    const taken = new Set<number>();
+    const place = (i: number, want: number) => {
+      const b = bays[i];
+      const ok = (t: number) => !near(b.x, b.z, 16, (p) => p.t === t) && (t !== SHOP_CELL.FARMACIA || !near(b.x, b.z, 150, (p) => p.t === t));
+      let t = want;
+      // tipo occupato nei dintorni: il primo libero a partire da uno a caso (farmacia esclusa dal giro)
+      for (let j = 0, r0 = Math.floor(h01(i, 7, 67) * 7); !ok(t) && j < 7; j++) t = [0, 1, 3, 4, 5, 6, 7][(r0 + j) % 7];
+      if (!ok(t)) return;
+      const k = gk(b.x, b.z);
+      (placed.get(k) ?? placed.set(k, []).get(k)!).push({ x: b.x, z: b.z, t });
+      taken.add(i);
+      const flag = t === SHOP_CELL.FARMACIA || (b.rb < 0.38 && b.clearance >= 1.45);
+      shopItems.push({
+        kind: flag ? 'sign_flag' : 'sign', cell: t + 8 * Math.floor(h01(i, 5, 71) * 3),
+        x: b.x + (flag ? b.tx * 1.2 : 0) + b.nx * 0.05, y: b.y + (flag ? 3.25 : 2.75), z: b.z + (flag ? b.tz * 1.2 : 0) + b.nz * 0.05, yaw: b.yaw,
+      });
+      stats.signs++;
+    };
+    const closestBay = (x: number, z: number, r: number, pick: (i: number) => boolean) => {
+      let best = -1, bd = r * r;
+      const cx = Math.floor(x / G), cz = Math.floor(z / G);
+      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) for (const i of bayGrid.get(`${cx + dx},${cz + dz}`) ?? []) {
+        const d = (bays[i].x - x) ** 2 + (bays[i].z - z) ** 2;
+        if (d < bd && !taken.has(i) && pick(i)) { bd = d; best = i; }
+      }
+      return best;
+    };
+    const tagged = new Set<number>();
+    (data.pois ?? []).forEach(([px, pz, cat], pi) => {
+      const i = closestBay(px, pz, 12, () => true);
+      if (i >= 0) { tagged.add(bays[i].bi); place(i, typeForCat(cat, h01(pi, 3, 61))); }
+    });
+    bays.forEach((b, i) => { if (b.cat && !tagged.has(b.bi)) { tagged.add(b.bi); place(i, typeForCat(b.cat, h01(i, 3, 61))); } });
+    const pool = [0, 1, 3, 4, 5, 6, 7]; // farmacie solo da OSM, come le vetrine di facades.ts
+    bays.forEach((b, i) => { if (!taken.has(i) && b.rb < b.prob) place(i, pool[Math.floor(h01(i, 9, 61) * 7)]); });
+    bays.forEach((b, i) => { if (!taken.has(i) && b.mainSt && !near(b.x, b.z, 20, () => true)) place(i, pool[Math.floor(h01(i, 9, 61) * 7)]); });
+  }
 
   // =========================================================================
   // 2) MICRO-ARREDO: pensiline bus OSM, dehors bar, panchine, fioriere, bitte
@@ -953,15 +1012,8 @@ export function buildUrbanProps(
     ['balcony', makeBalconyGeo()],
     ['antenna', makeAntennaGeo()],
   ]);
-  const SHOP_KIND: Record<string, [string, number]> = {
-    awn_red: ['awning', SHOP_CELL.AWN_RED], awn_green: ['awning', SHOP_CELL.AWN_GREEN], awn_navy: ['awning', SHOP_CELL.AWN_NAVY], awn_ochre: ['awning', SHOP_CELL.AWN_OCHRE],
-    sign_bar: ['sign', SHOP_CELL.BAR], sign_pan: ['sign', SHOP_CELL.PANIFICIO], sign_farm: ['sign', SHOP_CELL.FARMACIA], sign_tab: ['sign', SHOP_CELL.TABACCHI],
-    sign_trat: ['sign', SHOP_CELL.TRATTORIA], sign_gel: ['sign', SHOP_CELL.GELATERIA], sign_moda: ['sign', SHOP_CELL.MODA], sign_ott: ['sign', SHOP_CELL.OTTICA],
-  };
-  const shopShaped = shopItems.map((it) => {
-    const flag = it.kind.endsWith('_flag'), sk = SHOP_KIND[flag ? it.kind.slice(0, -5) : it.kind];
-    return sk ? { ...it, kind: flag ? 'sign_flag' : sk[0], cell: sk[1] } : it;
-  });
+  const AWN: Record<string, number> = { awn_red: SHOP_CELL.AWN_RED, awn_green: SHOP_CELL.AWN_GREEN, awn_navy: SHOP_CELL.AWN_NAVY, awn_ochre: SHOP_CELL.AWN_OCHRE };
+  const shopShaped = shopItems.map((it) => (it.kind in AWN ? { ...it, kind: 'awning', cell: AWN[it.kind] } : it));
   addInstancedBatch(shopGeos, createShopFrontMaterial(), shopShaped, 320, false, 'fronti-negozi');
   for (const g of shopGeos.values()) g.dispose();
 

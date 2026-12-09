@@ -35,3 +35,4 @@ tmp-vista/**
 !tmp-vista/garage/garage.mjs
 !tmp-vista/garage/load.mjs
 !tmp-vista/garage/shot.mjs
+!tmp-vista/negozi-shot.mjs

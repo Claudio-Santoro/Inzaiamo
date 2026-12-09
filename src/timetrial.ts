@@ -1,5 +1,5 @@
-// Prova a tempo (ticket 06): in guida libera c'è un portale di partenza a scacchi; passandoci sotto parte il tempo
-// (partenza lanciata). Si passa per le porte in ordine, GIRI giri, poi medaglia e record. Tempo e porte si contano
+// Prova a tempo (ticket 06): in guida libera c'è un portale di partenza a scacchi; passandoci sotto (o dal menu)
+// l'auto va ferma dietro il portale e parte il countdown 3-2-1-VIA (ticket 40), poi il tempo. Si passa per le porte in ordine, GIRI giri, poi medaglia e record. Tempo e porte si contano
 // nel passo fisso: lo stesso giro dà lo stesso tempo su ogni dispositivo. Il giro migliore resta come fantasma.
 import * as THREE from 'three/webgpu';
 import type { Route } from './route';
@@ -8,6 +8,12 @@ import { t } from './i18n';
 import { storage } from './platform';
 
 const PASS = 13, LOST = 320; // m per passare una porta, m per perdersi su anello cittadino
+/** Countdown della partenza (ticket 40), in passi fissi: 3, 2 e 1 da 60 passi, poi VIA. */
+export const COUNT = 180, GO_SHOW = 50;
+/** Cifra del countdown con `n` passi rimasti (3, 2, 1). */
+export const countDigit = (n: number) => Math.ceil(n / 60);
+/** Banner del countdown: numeri grandi, mai solo colore. */
+export const countHtml = (n: number) => `<b class="count">${n > 0 ? countDigit(n) : t.go}</b>`;
 type Pose = { x: number; y: number; z: number; yaw: number };
 type Best = { steps: number; ghost: number[] };
 /** Per le schede del menu: record in testo e stelle 0–3 (oro/argento/bronzo, 1°/2°/3° posto). */
@@ -53,7 +59,13 @@ export function createTimeTrial(route: Route, id: string, scene: THREE.Scene, le
   ghost.visible = false;
   scene.add(ghost);
 
-  let state: 'free' | 'run' | 'cool' = 'free', steps = 0, lap = 1, next = 1, cool = 0, rec: number[] = [];
+  let state: 'free' | 'count' | 'run' | 'cool' = 'free', steps = 0, lap = 1, next = 1, cool = 0, rec: number[] = [], count = 0;
+  let grid: { x: number; z: number; yaw: number } | null = null;
+  const arm = () => {
+    const { p, dir } = route.gates[0];
+    state = 'count'; count = COUNT; result = null; lost = false;
+    grid = { x: p[0] - dir[0] * 10, z: p[1] - dir[1] * 10, yaw: Math.atan2(dir[0], dir[1]) }; // 10 m dietro il portale
+  };
   let result: { medal: number; steps: number; record: boolean } | null = null, lost = false;
   const dist = (pose: Pose, i: number) => Math.hypot(pose.x - route.gates[i].p[0], pose.z - route.gates[i].p[1]);
   const saveBest = (b: Best) => {
@@ -66,7 +78,11 @@ export function createTimeTrial(route: Route, id: string, scene: THREE.Scene, le
     step(pose: Pose) {
       if (state === 'cool' && ++cool > 300) state = 'free'; // 5 s prima che il portale riparta
       if (state === 'free') {
-        if (dist(pose, 0) < PASS) { state = 'run'; steps = 0; lap = 1; next = 1; rec = []; result = null; lost = false; }
+        if (dist(pose, 0) < PASS) arm();
+        return;
+      }
+      if (state === 'count') {
+        if (--count <= 0) { state = 'run'; steps = 0; lap = 1; next = 1; rec = []; }
         return;
       }
       if (state !== 'run') return;
@@ -112,15 +128,23 @@ export function createTimeTrial(route: Route, id: string, scene: THREE.Scene, le
           ? `<span>${t.lap} ${lap}/${laps}</span><b>${clock(steps)}</b><small>${rec}</small>`
           : `<span>${title} · ${Math.min(next, lastGate)}/${lastGate}</span><b>${clock(steps)}</b><small>${rec}</small>`
         : `<span>${title}</span><small>${hint} · ${rec}</small>`);
-      const show = state === 'cool' && cool < 270;
+      const counting = state === 'count' || (state === 'run' && steps < GO_SHOW);
+      const show = (state === 'cool' && cool < 270) || counting;
       hud.banner.classList.toggle('on', show);
-      if (show) setHtml(hud.banner, lost ? `${t.ttLost}<small>${hint}</small>`
+      if (counting) setHtml(hud.banner, countHtml(state === 'count' ? count : 0));
+      else if (show) setHtml(hud.banner, lost ? `${t.ttLost}<small>${hint}</small>`
         : `${result!.medal >= 0 ? t.medals[result!.medal] : t.finished} ${clock(result!.steps)}<small>${result!.record ? t.newRecord : rec}</small>`);
     },
     /** Per la minimappa: la prossima porta (in guida libera la partenza). */
     target: (): [number, number] => route.gates[state === 'run' ? next : 0].p,
     running: () => state === 'run',
     busy: () => state !== 'free',
+    /** Dal menu: auto in griglia e countdown (ticket 40). */
+    arm,
+    /** Una volta sola dopo arm(): dove mettere ferma l'auto del giocatore. */
+    grid: () => { const g = grid; grid = null; return g; },
+    /** Countdown in corso: passi rimasti (0 = no). L'auto resta frenata, il motore sale di giri. */
+    counting: () => (state === 'count' ? count : 0),
     /** Medaglia e record salvati per le schede del menu. */
     summary: (): EventSummary | null => {
       if (!best) return null;

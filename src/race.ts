@@ -1,5 +1,5 @@
-// Gara takedown (ticket 06, rivali veri dal ticket 28): portale a scacchi in guida libera, partenza lanciata con 5
-// rivali, GIRI giri. I rivali sono auto vere (car.ts) con un pilota: profilo di velocità del giro, sorpassi, contatti
+// Gara takedown (ticket 06, rivali veri dal ticket 28): portale a scacchi in guida libera; passandoci (o dal menu) si
+// va in griglia con 5 rivali, 2 per fila, e parte il countdown 3-2-1-VIA (ticket 40). GIRI giri. I rivali sono auto vere (car.ts) con un pilota: profilo di velocità del giro, sorpassi, contatti
 // cercati col giocatore (spinte di lato, speronate), corsia chiusa davanti al suo boost, elastico leggero sul distacco.
 // Il takedown è quello del giocatore rovesciato: urto forte di lato o da dietro, o a muro appena toccato da lui;
 // il rivale rinasce dietro dopo RESPAWN passi. Classifica per metri percorsi. Tutto nel passo fisso: deterministico.
@@ -8,7 +8,7 @@ import type { Route } from './route';
 import { fleetMesh } from './fleet';
 import { reflectSky } from './sky';
 import { t } from './i18n';
-import { buildGate, setHtml, type EventSummary } from './timetrial';
+import { buildGate, setHtml, countHtml, COUNT, GO_SHOW, type EventSummary } from './timetrial';
 import { storage } from './platform';
 import { createCar, TUNE, ASSIST } from './car';
 
@@ -104,11 +104,25 @@ export function createRace(Jolt: any, world: any, scene: THREE.Scene, route: Rou
   const place = (g: THREE.Group, i: number) => { const { p, dir } = route.gates[i]; g.position.set(p[0], level(p[0], p[1]), p[1]); g.rotation.y = Math.atan2(dir[0], dir[1]); };
   place(startGate, 0);
 
-  let state: 'free' | 'run' | 'cool' = 'free', me = 0, meLat = 0, off = 0, cool = 0, takedowns = 0, flash = 0, next = 1, lap = 1, steps = 0;
+  let state: 'free' | 'count' | 'run' | 'cool' = 'free', count = 0, grid: { x: number; z: number; yaw: number } | null = null, me = 0, meLat = 0, off = 0, cool = 0, takedowns = 0, flash = 0, next = 1, lap = 1, steps = 0;
   let result: { pos: number; takedowns: number; steps: number } | null = null, lost = false;
   const stats = { attacks: 0, passes: 0 }; // per le prove (tmp-vista/gara.html)
   const m4 = new THREE.Matrix4(), sc = new THREE.Vector3(1, 1, 1);
   const position = () => 1 + rivals.filter((r) => r.s > me).length;
+  // Griglia (ticket 40): 2 per fila, 8 m fra le file, la prima 6 m dietro il portale; il giocatore in terza fila a destra.
+  // lane > 0 = a sinistra del verso di marcia, come in put().
+  const ME = 4, SLOT = (k: number): [number, number] => [-6 - Math.floor(k / 2) * 8, k % 2 ? 1.7 : -1.7];
+  const HOLD = { ...IDLE, handbrake: true }; // fermi: il freno da fermo è la retromarcia
+  const arm = () => {
+    state = 'count'; count = COUNT; result = null; lost = false; im.visible = true; seed = 28;
+    rivals.forEach((r, i) => {
+      const [s, lane] = SLOT(i < ME ? i : i + 1);
+      r.base = r.lane = lane; r.cool = 120 + i * 60; r.car.active(true); put(r, s, 0);
+    });
+    const [s, lane] = SLOT(ME), [[x, z], [fx, fz]] = at(s);
+    grid = { x: x - fz * lane, z: z + fx * lane, yaw: Math.atan2(fx, fz) };
+    me = s; meLat = lane;
+  };
   const end = () => { im.visible = false; rivals.forEach(park); };
   let seed = 28;
   const rnd = () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -119,10 +133,15 @@ export function createRace(Jolt: any, world: any, scene: THREE.Scene, route: Rou
       pose = player;
       if (state === 'cool' && ++cool > 300) state = 'free';
       if (state === 'free') {
-        if (Math.hypot(pose.x - route.gates[0].p[0], pose.z - route.gates[0].p[1]) < PASS) {
-          state = 'run'; me = 0; off = 0; takedowns = 0; next = 1; lap = 1; steps = 0; result = null; lost = false; im.visible = true; seed = 28;
-          // metà destra della strada: a sinistra solo per sorpassare (lì arriva il traffico contromano)
-          rivals.forEach((r, i) => { r.base = r.lane = i % 2 ? 2.4 : 0.6; r.cool = 120 + i * 60; r.car.active(true); put(r, 18 + i * 11, Math.max(20, playerSpeed)); });
+        if (Math.hypot(pose.x - route.gates[0].p[0], pose.z - route.gates[0].p[1]) < PASS) arm();
+        return 0;
+      }
+      if (state === 'count') { // tutti fermi in griglia; al VIA si parte
+        for (const r of rivals) r.car.step(HOLD, 1 / 60);
+        if (--count <= 0) {
+          state = 'run'; off = 0; takedowns = 0; next = 1; lap = 1; steps = 0;
+          // dopo il via, metà destra della strada: a sinistra solo per sorpassare (lì arriva il traffico contromano)
+          rivals.forEach((r, i) => { r.base = i % 2 ? 2.4 : 0.6; r.aim = r.lane; });
         }
         return 0;
       }
@@ -252,15 +271,23 @@ export function createRace(Jolt: any, world: any, scene: THREE.Scene, route: Rou
       setHtml(hud.tt, state === 'run'
         ? `<span>${t.race} · ${t.lap} ${lap}/${LAPS}</span><b>${position()}<small>/${RIVALS + 1}</small></b><small>${t.takedowns} ${takedowns}</small>`
         : `<span>${t.race}</span><small>${hint}</small>`);
-      const show = (state === 'cool' && cool < 270) || (state === 'run' && flash > 0);
+      const counting = state === 'count' || (state === 'run' && steps < GO_SHOW);
+      const show = (state === 'cool' && cool < 270) || (state === 'run' && flash > 0) || counting;
       hud.banner.classList.toggle('on', show);
-      if (show) setHtml(hud.banner, state === 'run' ? `${t.takedown}<small>+${TAKEDOWN_BOOST} BOOST</small>`
+      if (counting) setHtml(hud.banner, countHtml(state === 'count' ? count : 0));
+      else if (show) setHtml(hud.banner, state === 'run' ? `${t.takedown}<small>+${TAKEDOWN_BOOST} BOOST</small>`
         : lost ? `${t.raceLost}<small>${hint}</small>`
         : `${t.places[result!.pos - 1]}<small>${t.takedowns} ${result!.takedowns}</small>`);
     },
     target: (): Pt => route.gates[state === 'run' ? next : 0].p,
     running: () => state === 'run',
     busy: () => state !== 'free',
+    /** Dal menu: griglia e countdown (ticket 40). */
+    arm,
+    /** Una volta sola dopo arm(): dove mettere fermo il giocatore. */
+    grid: () => { const g = grid; grid = null; return g; },
+    /** Countdown in corso: passi rimasti (0 = no). */
+    counting: () => (state === 'count' ? count : 0),
     /** Miglior piazzamento salvato per le schede del menu. */
     summary: (): EventSummary | null => best
       ? { badge: `${t.places[best.pos - 1]}${best.takedowns ? ` · ${best.takedowns} TD` : ''}`, won: best.pos <= 3, stars: Math.max(0, 4 - best.pos) }
@@ -268,7 +295,7 @@ export function createRace(Jolt: any, world: any, scene: THREE.Scene, route: Rou
     /** Dal menu: la gara in corso finisce senza risultato, i rivali tornano al parcheggio. */
     stop() { if (state === 'run') end(); state = 'free'; result = null; lost = false; },
     /** Per la minimappa: posizioni dei rivali in gara. */
-    rivals: (): Pt[] => (state === 'run' ? rivals.filter((r) => !r.down).map((r) => { const p = r.car.pose(); return [p.x, p.z]; }) : []),
+    rivals: (): Pt[] => (state === 'run' || state === 'count' ? rivals.filter((r) => !r.down).map((r) => { const p = r.car.pose(); return [p.x, p.z]; }) : []),
     /** Per le prove: rivali (distanza percorsa, velocità, salute) e contatti cercati, sorpassi. */
     debug: () => ({ me, rivals: rivals.map((r) => { const p = r.car.pose(); return { s: r.s, lat: r.lat, lane: r.lane, x: p.x, z: p.z, v: r.car.speed(), hp: r.car.health(), down: r.down > 0, touch: r.touch }; }), ...stats }),
     /** Takedown appena avvenuti (per pezzi staccati, scintille e fumo nero). */
