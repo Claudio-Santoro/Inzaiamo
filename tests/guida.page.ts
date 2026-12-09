@@ -91,6 +91,22 @@ export async function measure(over: { tune?: object; assist?: object; slope?: nu
     }
     return { v, angolo10_ms: +inizio.toFixed(0), angolo_max: +peak.toFixed(0), rotazione: +turned.toFixed(0), v_dopo: +vEnd.toFixed(0), riallineata_s: rec < 0 ? '>1,7' : +rec.toFixed(2) };
   });
+
+  // 5. Freno a mano (ticket 38): 1 s senza gas (velocità sul terreno, non lungo il muso), con sterzo pieno (inversione) e senza (frenata); confronto col solo sterzo.
+  out.frenomano = [20, 40, 60, 100, 150].map((v) => {
+    const run = (i: In) => {
+      const a = mk(); reach(a, v);
+      const p0 = a.pose(); let prev = p0, peak = 0, ground = 0;
+      for (let k = 0; k < 60; k++) {
+        a.step(i);
+        const p = a.pose(), dx = p.x - prev.x, dz = p.z - prev.z; prev = p; ground = Math.hypot(dx, dz) / DT * 3.6;
+        if (Math.hypot(dx, dz) > 1e-3) peak = Math.max(peak, Math.abs(wrap(Math.atan2(dx, dz) - p.yaw)) * 57.3);
+      }
+      return { rot: +(Math.abs(wrap(a.pose().yaw - p0.yaw)) * 57.3).toFixed(0), v: +ground.toFixed(0), slip: +peak.toFixed(0), m: +Math.hypot(prev.x - p0.x, prev.z - p0.z).toFixed(1) };
+    };
+    const hs = run({ steer: 1, handbrake: true }), s = run({ steer: 1 }), h = run({ handbrake: true });
+    return { v, rot_fm: hs.rot, rot_sterzo: s.rot, v_fm: hs.v, slip_fm: hs.slip, v_solo_fm: h.v, m_solo_fm: h.m };
+  });
   return out;
 }
 

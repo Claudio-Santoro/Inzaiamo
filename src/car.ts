@@ -5,7 +5,7 @@ import { uv, uniform, float, abs, exp, clamp, smoothstep, length } from 'three/t
 import { WheeledVehicle } from './physics/jolt-vehicle.js';
 import type { Input } from './input';
 import { SEA_Y } from './city';
-import { buildCarMesh, buildFuatGlass, buildFuatWheel, dentCar, type CarGlass, type CarId } from './carModel';
+import { buildCarMesh, buildFuatGlass, buildFuatWheel, dentCar, CARS, type CarGlass, type CarId } from './carModel';
 
 // Auto: 1200 kg, 4WD (con le gomme di Jolt la sola trazione posteriore pattina), ~62 m/s di punta.
 // Velocità massima = maxRPM·2π/60 / (gearRatio·3.42) · wheelRadius. 0-100 in 3,6 s.
@@ -23,7 +23,8 @@ export const TUNE = {
 //   yaw: quanto della differenza di rotazione si corregge a ogni passo (più morbido = sterzata fluida senza scatti)
 //   aMax: tetto di accelerazione laterale (m/s²): quanto stringe la curva ad alta velocità
 //   grip: quanto la velocità viene ruotata verso il muso a ogni passo (l'auto va dove punta)
-//   drift / driftGrip / driftDecel: col freno a mano, rotazione (×), aderenza residua, velocità persa al massimo (m/s²)
+//   drift / driftGrip / driftDecel: col freno a mano, rotazione in più (× imbardata e tetto), aderenza residua, velocità
+//     persa al massimo (m/s²); hbStop / hbStopV: sotto hbStopV (m/s) il freno a mano frena fino a hbStop m/s² e taglia il gas
 //   steerLow / steerHigh / L: angolo di sterzo da fermo e a velocità massima (rad), passo (m)
 //   steerIn / steerInFall / steerOut / steerCounter: velocità del volante (corse al secondo) in attacco da fermo, quanto
 //     cala a velocità massima, nel ritorno al centro e nel controsterzo; steerCurve: quanto ammorbidisce vicino al centro
@@ -31,7 +32,8 @@ export const TUNE = {
 //   brake: decelerazione in più del freno, oltre l'aderenza delle gomme (m/s²)
 export const ASSIST = {
   // ticket 31: yaw 0,19→0,4, volante e derapata più rapidi, freno +3 m/s² (misure in scripts/guida.mjs)
-  yaw: 0.4, aMax: 48, grip: 0.24, drift: 0.85, driftGrip: 0.035, driftDecel: 3, steerLow: 0.48, steerHigh: 0.14, L: 2.7,
+  // ticket 38: freno a mano che gira davvero (drift 0,85→1,5, driftGrip 0,035→0,075) e da piano blocca (hbStop)
+  yaw: 0.4, aMax: 48, grip: 0.24, drift: 1.5, driftGrip: 0.075, driftDecel: 3, hbStop: 10, hbStopV: 10, steerLow: 0.48, steerHigh: 0.14, L: 2.7,
   steerIn: 10, steerInFall: 3, steerOut: 16, steerCounter: 18, steerCurve: 0.25, driftIn: 12, driftOut: 4.2, brake: 3,
   airLevel: 4, // ticket 30: in volo beccheggio e rollio si smorzano (1/s), si atterra sulle ruote
   rollMax: 15 * (Math.PI / 180), rollBack: 1.5, // ticket 33: a terra oltre 15° di rollio l'auto torna giù (rad/s)
@@ -86,8 +88,8 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
     // Sterzata: curva progressiva verso la velocità angolare "da binario" (v·tan δ / L), con tetto di aderenza laterale.
     const k = Math.min(1, Math.abs(v) / TUNE.topSpeed);
     const delta = steerVal * (a.steerLow + (a.steerHigh - a.steerLow) * Math.pow(k, 0.85));
-    const cap = (a.aMax * (1 + (a.drift - 1) * driftMix)) / Math.abs(v);
-    const w = Math.max(-cap, Math.min(cap, (v * Math.tan(delta)) / a.L));
+    const boost = 1 + (a.drift - 1) * driftMix, cap = (a.aMax * boost) / Math.abs(v);
+    const w = Math.max(-cap, Math.min(cap, (boost * v * Math.tan(delta)) / a.L));
     const av = bi.GetAngularVelocity(id), wy = av.GetY();
     const yawResp = a.yaw * (1 - k * 0.22); // più vellutata ad alta velocità
     sv.Set(av.GetX(), wy + (-w - wy) * yawResp, av.GetZ()); // destra = rotazione oraria vista dall'alto = -Y
@@ -98,7 +100,9 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
     const lv = bi.GetLinearVelocity(id), vx = lv.GetX(), vz = lv.GetZ();
     const nx = fx / fl, nz = fz / fl, sp = Math.hypot(vx, vz), dir = Math.sign(vx * nx + vz * nz) || 1;
     const tx = vx + (dir * nx * sp - vx) * grip, tz = vz + (dir * nz * sp - vz) * grip, tl = Math.hypot(tx, tz) || 1;
-    driftSpeed = handbrake ? Math.max(sp, (driftSpeed || sp) - a.driftDecel * h) : 0;
+    // ticket 38: piano il freno a mano non tiene più su la velocità ma frena fino a fermare l'auto
+    const stop = a.hbStop * Math.max(0, 1 - sp / a.hbStopV);
+    driftSpeed = handbrake ? Math.max(0, Math.max(sp, (driftSpeed || sp) - a.driftDecel * h) - stop * h) : 0;
     const out = handbrake ? driftSpeed : sp;
     sv.Set((tx / tl) * out, lv.GetY(), (tz / tl) * out);
     bi.SetLinearVelocity(id, sv);
@@ -135,16 +139,29 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
   let glass: CarGlass = buildFuatGlass();
   const glassSlot = new THREE.Group();
   glassSlot.userData.noDent = true;
-  mesh.add(bodySlot, glassSlot, lights);
+  // Scala del modello (ticket 42): scocca, vetri e luci in `look`, rimpiccioliti attorno al suolo; anche la scatola di
+  // collisione segue (massa e inerzia invariate: guida identica). Ruote fisiche invariate, quelle visive spostate in sync.
+  const GROUND = -0.64; // suolo nel riferimento della scocca, auto ferma (misurato)
+  const look = new THREE.Group(), wp = new THREE.Vector3();
+  look.add(bodySlot, glassSlot, lights);
+  mesh.add(look);
+  let scale = 1, kx = 1; // kx: carreggiata visiva / fisica, già in scala
+  const fit = (s: number, wheelX = TUNE.halfTrack) => {
+    scale = s; kx = (s * wheelX) / TUNE.halfTrack; look.scale.setScalar(s); look.position.y = GROUND * (1 - s);
+    const [hx, , hz] = TUNE.halfExtents;
+    car.fitChassisBox(hx * s, -hz * s, hz * s);
+  };
 
   const applyModel = (model: { body: THREE.Group; wheel: (right: boolean) => THREE.Group; glass?: CarGlass }, id: CarId = 'fuat') => {
     modelId = id;
+    const spec = CARS.find((c) => c.id === id);
+    fit(spec?.scale ?? 1, spec?.wheelX);
     bodySlot.clear();
     bodySlot.add(model.body);
     glassSlot.clear();
     glass = model.glass ?? buildFuatGlass();
     glassSlot.add(glass.group);
-    wheels.forEach((w, i) => { w.clear(); w.add(model.wheel(i % 2 === 0)); });
+    wheels.forEach((w, i) => { w.clear(); const m = model.wheel(i % 2 === 0); m.scale.setScalar(scale); w.add(m); });
     [bodySlot, ...wheels].forEach((o) => o.traverse((c) => (c.castShadow = true)));
     if (zones.some((z) => z > 0)) { dentCar(bodySlot, zones, modelId); glass.update(zones, wreck > 0); }
   };
@@ -227,7 +244,8 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
       const diff = targetSteer - smoothSteer;
       smoothSteer += Math.abs(diff) <= maxDelta ? diff : Math.sign(diff) * maxDelta;
       const curvedSteer = Math.sign(smoothSteer) * ((1 - ASSIST.steerCurve) * Math.abs(smoothSteer) + ASSIST.steerCurve * smoothSteer * smoothSteer);
-      car.update(h, { throttle: input.gas, brake: input.brake, steer: curvedSteer, handbrake: input.handbrake }, env);
+      const hbGas = input.handbrake ? Math.min(1, Math.abs(car.fwdSpeed as number) / ASSIST.hbStopV) : 1; // ticket 38: piano il freno a mano blocca
+      car.update(h, { throttle: input.gas * hbGas, brake: input.brake, steer: curvedSteer, handbrake: input.handbrake }, env);
       assist(curvedSteer, input.handbrake, h);
       const fv = car.fwdSpeed as number;
       if (!wreck && !wet && Math.abs(fv) > 10 && api.slip() > 4) boost = Math.min(100, boost + 25 * h);
@@ -335,10 +353,23 @@ export function createCar(Jolt: any, world: any, scene: THREE.Scene, spawn: { x:
     setArmor(k: number) { armor = k; },
     /** Ruote visive (per il replay rallentatore dello schianto, ticket 05). */
     wheels,
-    /** Sostituisce il modello visivo di scocca e 4 ruote (selettore auto nel menu, fisica invariata). */
+    /** Sostituisce il modello visivo di scocca e 4 ruote (selettore auto nel menu) e adatta la scatola di collisione. */
     setModel: applyModel,
+    /** Scala della scatola di collisione e della grafica (i rivali, disegnati come berlinette, restano a 1). */
+    fit,
     /** Ogni frame: posa interpolata tra gli ultimi due passi (alpha da world.step). */
-    sync(alpha: number) { car.applyPoseTo(mesh, wheels, alpha); },
+    sync(alpha: number) {
+      car.applyPoseTo(mesh, wheels, alpha);
+      if (scale === 1 && kx === 1) return;
+      // ruote visive nel modello in scala (stessa trasformazione della scocca, attorno al suolo) e dentro i parafanghi
+      // ponytail: girano alla velocità delle ruote fisiche (r 0,36), il 23% più lente del dovuto; poco visibile in corsa
+      mesh.updateMatrixWorld();
+      for (const w of wheels) {
+        mesh.worldToLocal(wp.copy(w.position));
+        wp.set(wp.x * kx, (wp.y - GROUND) * scale + GROUND, wp.z * scale);
+        w.position.copy(mesh.localToWorld(wp));
+      }
+    },
   };
   return api;
 }

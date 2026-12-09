@@ -98,6 +98,8 @@ La spec della **v1 giocabile** di Inzaiamo (takedown stile Burnout in città ita
   - [51 strade larghe come quelle vere e marciapiedi nelle zone nuove](issues/51-strade-larghezze-vere.md);
   - audio più realistico: nel ticket 29.
 - Incroci ripidi e vie a quote diverse a Erice e Casa Santa (resto del ticket 37): aperto nel [ticket 50](issues/50-incroci-ripidi-abitato.md).
+- [Fuat in scala](issues/42-scala-fuat.md): i GLB erano modellati sul veicolo fisico (4,4 m); Fuat ×0,77 (3,40 m) in grafica e scatola di collisione, ruote fisiche e massa invariate: guida identica. Masuki ×0,79 (3,66 m); ruote visive dentro i parafanghi (`wheelX`).
+- [Freno a mano](issues/38-freno-a-mano.md): girava meno dello sterzo (`drift` 0,85) e da piano non frenava; `drift` 1,5, `driftGrip` 0,075, `hbStop` sotto 36 km/h: inversione a 60 km/h 111° → 165° in 1 s, da 20 km/h si ferma in 4 m. Guida senza freno a mano identica.
 
 ## Out of scope
 

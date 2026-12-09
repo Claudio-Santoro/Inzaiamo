@@ -18,11 +18,15 @@ export const PAINT_HEX: Record<Exclude<PaintId, 'stock'>, string> = {
   red: '#b3221c', yellow: '#e0b21c', sand: '#c4ab80', white: '#e9e8e3', blue: '#1f4f9e', black: '#17181b',
   night: '#1c2a52', olive: '#56653a', silver: '#a9acb2', grey: '#5a5e64', wine: '#6a1a20',
 };
-export const CARS: { id: CarId; name: string; armor: number; paint: string; paints: PaintId[] }[] = [
-  { id: 'fuat', name: 'Fuat', armor: 1.0, paint: '#4ab89a', paints: ['stock', 'red', 'yellow', 'sand', 'white', 'blue'] },
-  { id: 'porcedes', name: 'Porcedes', armor: 1.12, paint: '#b9babd', paints: ['stock', 'black', 'red', 'night', 'grey', 'yellow'] },
-  { id: 'masuki', name: 'Masuki', armor: 0.80, paint: '#ecebe6', paints: ['stock', 'olive', 'sand', 'yellow', 'black', 'red'] },
-  { id: 'tanky', name: 'Tanky', armor: 0.85, paint: '#24497a', paints: ['stock', 'black', 'silver', 'grey', 'white', 'wine'] },
+// scale (ticket 42): i GLB sono modellati sul veicolo fisico (passo 2,7 m); Fuat (3,38 m) e Masuki
+// (3,65 m con la ruota di scorta) sono riportate alla lunghezza vera: ×0,77 e ×0,79.
+// wheelX: mezza carreggiata delle ruote visive nel modello (la fisica resta a TUNE.halfTrack 0,85): faccia esterna della
+// ruota 2-3 cm dentro il parafango all'altezza del mozzo (misurato sui GLB), altrimenti il battistrada sporge.
+export const CARS: { id: CarId; name: string; armor: number; paint: string; paints: PaintId[]; scale: number; wheelX: number }[] = [
+  { id: 'fuat', name: 'Fuat', armor: 1.0, scale: 0.77, wheelX: 0.79, paint: '#4ab89a', paints: ['stock', 'red', 'yellow', 'sand', 'white', 'blue'] },
+  { id: 'porcedes', scale: 1, wheelX: 0.76, name: 'Porcedes', armor: 1.12, paint: '#b9babd', paints: ['stock', 'black', 'red', 'night', 'grey', 'yellow'] },
+  { id: 'masuki', scale: 0.79, wheelX: 0.85, name: 'Masuki', armor: 0.80, paint: '#ecebe6', paints: ['stock', 'olive', 'sand', 'yellow', 'black', 'red'] },
+  { id: 'tanky', scale: 1, wheelX: 0.76, name: 'Tanky', armor: 0.85, paint: '#24497a', paints: ['stock', 'black', 'silver', 'grey', 'white', 'wine'] },
 ];
 
 const W = 1.84; // larghezza della scocca

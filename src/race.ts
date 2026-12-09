@@ -68,7 +68,7 @@ export function createRace(Jolt: any, world: any, scene: THREE.Scene, route: Rou
   let pose = { x: 0, z: 0, yaw: 0 }; // giocatore, per il «chi c'è addosso» dei rivali
   const rivals: Rival[] = LIVERY.map((color, i) => {
     const car = createCar(Jolt, world, hidden, { x: g0.p[0], z: g0.p[1] - 500 - i * 10, heading: 0, level });
-    car.active(false);
+    car.active(false); car.fit(1); // aspetto da berlinetta (4,3 m): scatola di collisione intera, non quella della Fuat
     const r: Rival = { car, s: 0, lat: 0, lane: 0, base: 0, aim: 0, prof: profile(SKILL[i][0], SKILL[i][1]), fast: profile(SKILL[i][0], SKILL[i][1] + CATCH), aggr: SKILL[i][2] > 0, down: 0, touch: 1e9, still: 0, off: 0, attack: 0, cool: 0, color };
     // urto con un'auto entro 6 m: 2 il giocatore (takedown come per lui), 1 un altro rivale
     car.setNearCar((x, z) => (Math.hypot(pose.x - x, pose.z - z) < 6 ? 2 : rivals.some((o) => o !== r && !o.down && Math.hypot(o.car.pose().x - x, o.car.pose().z - z) < 6) ? 1 : 0));
