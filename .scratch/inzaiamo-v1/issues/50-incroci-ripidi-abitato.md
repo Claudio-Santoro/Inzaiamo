@@ -108,3 +108,8 @@ Fatto quando:
   fino a 15 cm dentro il terreno. La verifica ora confronta i vertici in float32 (`tests/rete.ts`).
   `oneFace` scarta i triangoli degeneri in float32: uno solo bastava a Jolt per rifiutare un intero blocco di
   collisioni ("strade in salita 9" restava senza fisica). Impronta di determinismo 8402ce6c4c45cca6, `npm test` 7/7.
+  Verifica della rete dopo i muri a piombo (commit c22f0f0): 884 difetti, **10 oltre 2 m** (erano 82), **0 sospesi**.
+  Per tipo: scarpata 509, ostacolo 188, gradino 136, interrotta 34, cordolo 11, terreno 6.
+  I 10 oltre 2 m sono tutti "scarpata", da 2,00 a 3,84 m; i peggiori a x 3925.9 z −961.5 (3,84 m), x 3931.3 z −962.0
+  (3,58 m), x 2557.2 z −415.2 (3,30 m), x 2326.3 z −582.0 (2,74 m).
+  Resta aperto: le 10 scarpate oltre 2 m; i piloti della salita e la guida a Erice non sono rimisurati.
