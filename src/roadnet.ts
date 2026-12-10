@@ -539,7 +539,19 @@ const C_CUT = new THREE.Color('#6e624f'), C_FILL = new THREE.Color('#77784c'), C
 /** hard: superficie dura più alta in (x, z) escludendo i proprietari dati (null se fuori). seg: segmenti 3D delle
  *  strade in salita con mezza larghezza dura, per i coni di scavo e riporto. */
 export function embankments(chains: Chain[], hard: (x: number, z: number, skip: number[], eps?: number) => number | null,
-  segs: [number, number, number, number, number, number, number][], Hn: Hfn, colorAt: (x: number, z: number, c: THREE.Color) => THREE.Color) {
+  segs: [number, number, number, number, number, number, number][], Hn: Hfn, colorAt: (x: number, z: number, c: THREE.Color) => THREE.Color,
+  walled: (x: number, z: number) => boolean = () => false) {
+  // Ticket 50: nell'abitato le scarpate sono muri di sostegno: coni a 8:1 e raccordo corto (stesso algoritmo, quindi
+  // stessa copertura). Il colore a pietra viene dalla regola dei 2:1 qui sotto. Fra due vie a quote diverse: muro sotto
+  // quella alta, ripiano, muro sopra quella bassa (dove ci sono le case).
+  // In scavo il muro arriva a WCAP m, poi pendio 1:2: nel borgo di Erice il terreno del modello sta ~9 m sopra le vie
+  // (comprende le case) e fra due vicoli restava un cumulo.
+  // Il muro cresce con continuità col dislivello (w: 0 sotto 1 m, 1 oltre 3 m): i muri bassi restano i pendii di prima
+  // (agli angoli frastagliati delle bocche d'incrocio i muri bassi facevano denti di sega) e non c'è una soglia a scatto.
+  const WALL = 8, WCAP = 3;
+  const wOf = (x: number, z: number, drop: number) => (walled(x, z) ? THREE.MathUtils.smoothstep(drop, 1, 3) : 0);
+  const fall = (w: number, d: number) => d * ((1 - w) / FILL + w * WALL); // discesa del cono di riporto a distanza d
+  const rise = (w: number, d: number) => (1 - w) * d / CUT + w * Math.min(d * WALL, WCAP + d * 0.5); // salita del cono di scavo
   const SG = 25, grid = new Map<number, number[]>(), gk = (x: number, z: number) => (x + 4096) * 8192 + z + 4096;
   segs.forEach((g, i) => {
     for (let x = Math.floor((Math.min(g[0], g[3]) - REACH) / SG); x <= Math.floor((Math.max(g[0], g[3]) + REACH) / SG); x++)
@@ -551,14 +563,15 @@ export function embankments(chains: Chain[], hard: (x: number, z: number, skip: 
    *  i tratti di strada entro REACH. Se due strade si contraddicono, a metà. */
   const ground = (x: number, z: number) => {
     let lo = -Infinity, hi = Infinity;
+    const h = Hn(x, z), wl = walled(x, z);
     for (const i of grid.get(gk(Math.floor(x / SG), Math.floor(z / SG))) ?? []) {
       const [ax, az, ay, bx, bz, by, e] = segs[i], dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1;
       const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2)), d = Math.hypot(x - ax - dx * t, z - az - dz * t);
       if (d > REACH) continue;
       const y = ay + (by - ay) * t, dd = Math.max(0, d - e);
-      lo = Math.max(lo, y - dd / FILL); hi = Math.min(hi, y + dd / CUT);
+      const w = wl ? THREE.MathUtils.smoothstep(Math.abs(h - y), 1, 3) : 0;
+      lo = Math.max(lo, y - fall(w, dd)); hi = Math.min(hi, y + rise(w, dd));
     }
-    const h = Hn(x, z);
     return lo <= hi ? Math.min(hi, Math.max(lo, h)) : (lo + hi) / 2;
   };
 
@@ -570,10 +583,10 @@ export function embankments(chains: Chain[], hard: (x: number, z: number, skip: 
     const [ox, oz, oy] = E.o, [nx, nz] = E.n;
     const at = (t: number): Pt => [ox + nx * t, oz + nz * t];
     // piede: dove il cono dal bordo incontra il terreno naturale
-    const cut = Hn(...at(1)) > oy;
+    const h1 = Hn(...at(1)), cut = h1 > oy, w = wOf(ox, oz, Math.abs(h1 - oy)), feather = FEATHER + (4 - FEATHER) * w, dt = w > 0 ? 0.25 : 1;
     let toe = SLOPE_MAX;
-    for (let t = 1; t <= SLOPE_MAX; t++) { const g = Hn(...at(t)), ys = oy + (cut ? t / CUT : -t / FILL); if (cut ? ys >= g : ys <= g) { toe = t; break; } }
-    let end = Math.min(lim, toe + FEATHER), stop = false;
+    for (let t = dt; t <= SLOPE_MAX; t += dt) { const g = Hn(...at(t)), ys = oy + (cut ? rise(w, t) : -fall(w, t)); if (cut ? ys >= g : ys <= g) { toe = t; break; } }
+    let end = Math.min(lim, toe + feather), stop = false;
     // primo punto dentro un'altra superficie dura: lì la scarpata finisce, sul suo bordo
     // (dentro di 5 cm almeno: una sezione che sfiora il bordo di un'altra strada passa; poi il bordo esatto)
     for (let t = 0.5; t <= end; t += 0.5) if (hard(...at(t), own, 0.05) !== null) {
@@ -587,14 +600,17 @@ export function embankments(chains: Chain[], hard: (x: number, z: number, skip: 
     // tornanti), o le sezioni accanto che si incrociano subito (lato interno dei tornanti). Invece del vuoto sotto il
     // bordo, un muro di sostegno fino alla quota dell'altra strada o del terreno.
     if (end < 0.05) end = 0.05;
-    const ts = [0, toe > 8 ? toe / 2 : 0, toe, toe + FEATHER].filter((t) => t > 0.3 && t < end - 0.3);
+    // a muro il piede può stare a 25 cm; ma se un'altra strada è a meno di 4 m, dritto fino a lei (niente fosso fino al
+    // terreno fra le due: con i muri le sezioni accanto facevano denti di sega)
+    const ts = stop && w > 0.5 && end < 4 ? [] : [0, ...(cut && w > 0.5 ? [WCAP / WALL, WCAP / WALL + 0.1] : []), toe > 8 ? toe / 2 : 0, toe, toe + feather].filter((t) => t > dt * 0.4 && t < end - dt * 0.4).sort((a, b) => a - b).filter((t, i, a) => !i || t > a[i - 1] + 0.05);
     const t = [0, ...ts, end], p = t.map((tt, i): V => {
       const [x, z] = at(tt);
       const y = i === 0 ? oy : i === t.length - 1 && stop ? hard(x, z, own) ?? ground(x, z) : ground(x, z);
       // colore del terreno, virato a terra o calcare dove la scarpata scava o riporta; piano: c'è già il suolo
       const h = Hn(x, z), d = y - h;
       colorAt(x, z, c).lerp(d < 0 ? C_CUT : C_FILL, THREE.MathUtils.smoothstep(Math.abs(d), 0.3, 2) * 0.75);
-      if (i > 0 && Math.abs(y - oy) > 0.3 && Math.abs(y - oy) > 2 * tt) c.copy(C_WALL); // muro: più ripido di 2:1
+      // muro: più ripido di 2:1; in scavo solo fino alla cima del muro (poi il pendio 1:2 ha il colore del terreno)
+      if (i > 0 && Math.abs(y - oy) > 0.3 && Math.abs(y - oy) > 2 * tt && !(cut && w > 0.5 && tt > WCAP / WALL + 0.01)) c.copy(C_WALL);
       return [x, z, y, c.r, c.g, c.b, y <= 0.02 && h <= 0 ? 1 : 0, i === t.length - 1 && !stop ? 1 : 0];
     });
     return { t, p };

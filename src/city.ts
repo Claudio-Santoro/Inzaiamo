@@ -117,7 +117,7 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
   }
   const hard = triIndex(hardTris, hardOwn), drive = triIndex(driveTris);
   const segs = data.roads.flatMap((r, i) => net.lines[i].slice(1).map((b, k): [number, number, number, number, number, number, number] => { const a = net.lines[i][k]; return [a[0], a[1], a[2], b[0], b[1], b[2], r.w / 2 + SIDE]; }));
-  const soft = embankments(details.chains, (x, z, skip, eps) => hard.top(x, z, skip, eps), segs, terrain.Hn, terrain.colorAt);
+  const soft = embankments(details.chains, (x, z, skip, eps) => hard.top(x, z, skip, eps), segs, terrain.Hn, terrain.colorAt, (x, z) => builtUp([x, z])); // muri di sostegno nell'abitato (ticket 50)
   // In salita grafica e fisica sono gli stessi triangoli: asfalto, banchine, piano dei marciapiedi, scarpate e raccordi.
   // Il terreno a maglie di 10 m scende sotto le scarpate; il loro bordo esterno si posa poi sul terreno, e si ripete.
   // L'ultima volta il bordo entra 15 cm nel terreno: tra un vertice e l'altro il terreno piega, così non resta luce.

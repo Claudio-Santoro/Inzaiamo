@@ -2,7 +2,7 @@
 // Superfici della fisica: terreno (campo di altezza, con il suolo a 0 sotto la città), strade in salita (asfalto,
 // banchine, scarpate e raccordi) e piani dei marciapiedi.
 // - sospeso: il bordo libero di un pezzo di strada (carreggiata, incrocio, marciapiede, banchina, scarpata) non ha
-//   niente sotto entro 30 cm appena fuori dal bordo (si vedrebbe una lastra sottile sospesa);
+//   niente sotto entro 30 cm appena fuori dal bordo, a 2 cm (si vedrebbe una lastra sottile sospesa);
 // - terreno: terreno, o la scarpata di un'altra strada, più di 5 cm sopra una carreggiata, un incrocio, un
 //   marciapiede o una banchina;
 // - gradino: tra due superfici di marcia (carreggiate e incroci) che si toccano, più di 5 cm; dentro un incrocio
@@ -92,7 +92,8 @@ export function verifyNet(d: Debug, area?: [number, number, number, number]) {
       let ox = -dz / l, oz = dx / l;
       if ((o[0] - p[0]) * ox + (o[2] - p[2]) * oz > 0) { ox = -ox; oz = -oz; } // verso fuori dal triangolo
       for (const f of [0.1, 0.5, 0.9]) {
-        const x = p[0] + dx * f + ox * 0.05, z = p[2] + dz * f + oz * 0.05, y = p[1] + (r[1] - p[1]) * f;
+        // 2 cm fuori: in cima a un muro di sostegno (8:1, ticket 50) a 5 cm c'erano già 40 cm di salto
+        const x = p[0] + dx * f + ox * 0.02, z = p[2] + dz * f + oz * 0.02, y = p[1] + (r[1] - p[1]) * f;
         const s = Math.max(ground(x, z), phys.top(x, z) ?? -Infinity);
         if (s < y - 0.3) { add('sospeso' + T.kind, x, z, y, y - s); break; }
       }

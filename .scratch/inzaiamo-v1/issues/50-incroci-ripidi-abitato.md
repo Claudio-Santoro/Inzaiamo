@@ -70,3 +70,35 @@ Fatto quando:
 
   Da progettare in una sessione dedicata. Il codice è tornato com'era e `salita.bin` è invariato.
 
+
+- 2026-12-10 (Claude, sessione 2): **muri di sostegno fatti** (`embankments` in `roadnet.ts`, predicato `walled` =
+  abitato da `city.ts`). Stesso algoritmo delle scarpate, quindi stessa copertura e continuità; cambiano solo i coni:
+  - **ripidità continua** col dislivello fra strada e terreno: `w` = smoothstep(dislivello, 1 m, 3 m). A `w` = 0 i
+    pendii di prima (1:1 scavo, 1:1,5 riporto, raccordo 15 m); a `w` = 1 il muro;
+  - **riporto** a muro 8:1;
+  - **scavo**: muro alto al massimo 3 m (`WCAP`), poi pendio 1:2. Nel borgo di Erice il terreno del modello sta
+    ~9 m sopra le vie (comprende le case) e fra due vicoli restava un cumulo;
+  - **colore**: pietra (`C_WALL`) solo sul muro, con un punto subito dopo la cima a colore del terreno;
+  - se un'altra strada è a meno di 4 m, la sezione va dritta fino a lei, senza fosso in mezzo.
+
+  Perché la soglia continua: muri a scatto facevano denti di sega dove le sezioni vicine alternano scavo/riporto o
+  arresto vicino/lontano, soprattutto agli angoli frastagliati delle bocche d'incrocio (catena 352 a Sant'Anna).
+
+  **Verifica** (`tests/rete.ts`): il "sospeso" ora si sonda a 2 cm dal bordo invece di 5. In cima a un muro 8:1, a
+  5 cm c'erano già 40 cm di salto. Con la geometria di prima la sonda nuova dà gli stessi numeri (1664 contro 1665).
+
+  | Sonda a 2 cm | Difetti | Oltre 2 m |
+  |---|---|---|
+  | prima | 1664 | 86 |
+  | dopo | 1641 | 82 |
+
+  Scarpate sopra le superfici dure: 556 → 507. Sospeso: 730 → 757.
+
+  - `npm run salita` rigenerato;
+  - nuovo `REF` in `prova.html` (`80c1e54b2ce97f44`), identico in Chromium, Firefox e WebKit;
+  - `npm test` verde (7/7);
+  - scatti: `tmp-vista/finestre/prima`, poi `dopo`, `muri`…`muri6` (l'ultimo è quello buono).
+
+  Resta aperto:
+  - 82 difetti oltre 2 m, soprattutto "sospeso" alle bocche d'incrocio inclinate, il primo punto del ticket;
+  - i piloti della salita e la guida a Erice non sono rimisurati.
