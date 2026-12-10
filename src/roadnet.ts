@@ -724,3 +724,41 @@ export function triIndex(tris: ArrayLike<number>, owner?: ArrayLike<number>) {
     },
   };
 }
+
+/** Muri a piombo sotto i bordi liberi della salita (ticket 50). Il terreno a maglie di 10 m, per stare sotto l'asfalto e
+ *  le scarpate, scende anche nei cunei che nessuna superficie copre (bocche d'incrocio inclinate, angoli saltati perché
+ *  lì c'è un'altra strada): da lì si vedeva il bordo sospeso, fino a 10 m. Dove a 2 cm fuori da un bordo libero non c'è
+ *  niente entro 30 cm (la stessa regola della verifica della rete), un muro fino a 15 cm dentro il terreno; tutte e
+ *  due le facce, perché ci si può arrivare contro anche dal basso.
+ *  hard: triangoli duri della salita (cat: il loro tipo, la vernice non conta), soft: le scarpate, H: il terreno finale. */
+export function skirts(hard: ArrayLike<number>, cat: ArrayLike<number>, soft: ArrayLike<number>, H: (x: number, z: number) => number, paint: number) {
+  const tris: number[] = [];
+  for (let t = 0; t < cat.length; t++) if (cat[t] !== paint) for (let k = 0; k < 9; k++) tris.push(hard[t * 9 + k]);
+  for (let i = 0; i < soft.length; i++) tris.push(soft[i]);
+  const idx = triIndex(tris), q = (v: number) => Math.round(v * 1000), count = new Map<string, number>();
+  const vk = (t: number, i: number) => `${q(tris[t + i * 3])},${q(tris[t + i * 3 + 1])},${q(tris[t + i * 3 + 2])}`;
+  const ek = (t: number, i: number) => { const a = vk(t, i), b = vk(t, (i + 1) % 3); return a < b ? a + '|' + b : b + '|' + a; };
+  for (let t = 0; t < tris.length; t += 9) for (let i = 0; i < 3; i++) count.set(ek(t, i), (count.get(ek(t, i)) ?? 0) + 1);
+  const pos: number[] = [], col: number[] = [];
+  for (let t = 0; t < tris.length; t += 9) {
+    const v = [0, 1, 2].map((i) => [tris[t + i * 3], tris[t + i * 3 + 1], tris[t + i * 3 + 2]]);
+    const [a, b, c] = v, ny = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]);
+    const nx = (b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1]), nz = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+    if (Math.abs(ny) < 0.3 * Math.hypot(nx, ny, nz)) continue; // pareti: la verifica non le guarda
+    for (let i = 0; i < 3; i++) {
+      if (count.get(ek(t, i))! > 1) continue;
+      const p = v[i], r = v[(i + 1) % 3], o = v[(i + 2) % 3], dx = r[0] - p[0], dz = r[2] - p[2], l = Math.hypot(dx, dz);
+      if (l < 0.05) continue;
+      let ox = -dz / l, oz = dx / l;
+      if ((o[0] - p[0]) * ox + (o[2] - p[2]) * oz > 0) { ox = -ox; oz = -oz; }
+      const hangs = [0.1, 0.5, 0.9].some((f) => {
+        const x = p[0] + dx * f + ox * 0.02, z = p[2] + dz * f + oz * 0.02, y = p[1] + (r[1] - p[1]) * f;
+        return Math.max(H(x, z), idx.top(x, z) ?? -Infinity) < y - 0.3;
+      });
+      if (!hangs) continue;
+      const pb = [p[0], Math.min(p[1], H(p[0], p[2]) - 0.15), p[2]], rb = [r[0], Math.min(r[1], H(r[0], r[2]) - 0.15), r[2]];
+      for (const T of [[p, r, rb], [p, rb, pb], [p, rb, r], [p, pb, rb]]) for (const w of T) { pos.push(w[0], w[1], w[2]); col.push(C_WALL.r, C_WALL.g, C_WALL.b); }
+    }
+  }
+  return { pos, col };
+}

@@ -102,3 +102,9 @@ Fatto quando:
   Resta aperto:
   - 82 difetti oltre 2 m, soprattutto "sospeso" alle bocche d'incrocio inclinate, il primo punto del ticket;
   - i piloti della salita e la guida a Erice non sono rimisurati.
+
+- 2026-12-10 (Claude, sessione 3): **muri a piombo sotto i bordi sospesi** (`skirts` in `roadnet.ts`, chiamata da
+  `city.ts`): dove a 2 cm fuori da un bordo libero non c'è niente entro 30 cm (la regola della verifica), un muro
+  fino a 15 cm dentro il terreno. La verifica ora confronta i vertici in float32 (`tests/rete.ts`).
+  `oneFace` scarta i triangoli degeneri in float32: uno solo bastava a Jolt per rifiutare un intero blocco di
+  collisioni ("strade in salita 9" restava senza fisica). Impronta di determinismo 8402ce6c4c45cca6, `npm test` 7/7.

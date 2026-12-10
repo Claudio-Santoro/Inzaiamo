@@ -2,7 +2,7 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { streetDetails, oneFace, CAT } from './streets';
-import { roadNet, embankments, triIndex, SIDE } from './roadnet';
+import { roadNet, embankments, skirts, triIndex, SIDE } from './roadnet';
 import { facadeMaterial, tagBuilding, encodeBuildingMeta } from './facades';
 import { buildRoute, ANELLO_FARDELLA, ANELLO_LUNGOMARE, ANELLO_CENTRO } from './route';
 import { flatTerrain, hazeMaterial, type Terrain } from './terrain';
@@ -133,6 +133,8 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
   const drops = saved?.drops ?? terrain.drops();
   terrain.lower(drops); // al cm, come il precalcolo
   for (const i of soft.outer) soft.pos[i + 1] = terrain.H(soft.pos[i], soft.pos[i + 2]) - 0.15;
+  const sk = skirts(H.pos, H.cat, soft.pos, terrain.H, CAT.paint); // muri a piombo sotto i bordi sospesi (ticket 50)
+  soft.pos = concat(soft.pos, sk.pos); soft.col = concat(soft.col, sk.col);
   const salita = saved ? pre : encodeSalita({ ...net, drops }); // per npm run salita e per il test che lo confronta
   const hillSolid = concat(H.road, soft.pos), surface = triIndex(concat(hillSolid, details.solid));
   terrain.build(scene);

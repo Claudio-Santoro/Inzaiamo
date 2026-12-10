@@ -50,8 +50,9 @@ export function verifyNet(d: Debug, area?: [number, number, number, number]) {
   const out: Defect[] = [];
   const add = (type: string, x: number, z: number, y: number, v: number) => out.push({ type, x, z, y, v });
 
-  // Bordi liberi: lato di triangolo non condiviso con un altro (vertici al mm).
-  const edgeCount = new Map<string, number>(), q = (v: number) => Math.round(v * 1000);
+  // Bordi liberi: lato di triangolo non condiviso con un altro (vertici al mm, in float32 come nella GPU: le scarpate
+  // sono Float32Array, l'asfalto no, e a x ≈ 5000 l'arrotondamento al mm poteva cadere diverso)
+  const edgeCount = new Map<string, number>(), q = (v: number) => Math.round(Math.fround(v) * 1000);
   const ek = (a: number[], b: number[]) => { const ka = `${q(a[0])},${q(a[1])},${q(a[2])}`, kb = `${q(b[0])},${q(b[1])},${q(b[2])}`; return ka < kb ? ka + '|' + kb : kb + '|' + ka; };
   type T = { v: number[][]; kind: number };
   const tris: T[] = [];

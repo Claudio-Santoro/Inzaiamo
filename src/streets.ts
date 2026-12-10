@@ -384,9 +384,12 @@ export function streetDetails(roads: Road[], hill: boolean[] = [], builtUp: (p: 
  *  le pareti in tutti e due i versi (l'avvolgimento qui dipende dal lato della strada), o tolte con walls = false. */
 export function oneFace(t: ArrayLike<number>, walls = true) {
   const out: number[] = [];
+  const f = Math.fround;
   for (let i = 0; i < t.length; i += 9) {
-    const ax = t[i + 3] - t[i], ay = t[i + 4] - t[i + 1], az = t[i + 5] - t[i + 2], bx = t[i + 6] - t[i], by = t[i + 7] - t[i + 1], bz = t[i + 8] - t[i + 2];
+    // differenze sui valori già in float32, come li vedrà Jolt
+    const ax = f(t[i + 3]) - f(t[i]), ay = f(t[i + 4]) - f(t[i + 1]), az = f(t[i + 5]) - f(t[i + 2]), bx = f(t[i + 6]) - f(t[i]), by = f(t[i + 7]) - f(t[i + 1]), bz = f(t[i + 8]) - f(t[i + 2]);
     const nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx, flat = Math.abs(ny) > 0.5 * Math.hypot(nx, ny, nz);
+    if (nx * nx + ny * ny + nz * nz < 1e-10) continue; // degenere: Jolt rifiuta l'intera mesh (soglia sua 1e-12, qui con margine)
     const fwd = [t[i], t[i + 1], t[i + 2], t[i + 3], t[i + 4], t[i + 5], t[i + 6], t[i + 7], t[i + 8]];
     const back = [t[i], t[i + 1], t[i + 2], t[i + 6], t[i + 7], t[i + 8], t[i + 3], t[i + 4], t[i + 5]];
     if (!flat) { if (walls) out.push(...fwd, ...back); }
