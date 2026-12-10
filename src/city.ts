@@ -287,7 +287,14 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
     if (!ligny && b.c) c.lerp(cOsm.set(b.c), 0.62);
     const seed = ligny ? -1 : zone + r * 0.99;
     const bmeta = ligny ? 0 : encodeBuildingMeta(b.s, b.k);
-    tagBuilding(g, c, depth, seed, bmeta);
+    // piani contati dal suolo di ogni parete: terreno, o strada, marciapiede e scarpata lì davanti (a 1 m), se più alti;
+    // sempre almeno 3 m di palazzo sopra
+    // (una volta per angolo del lotto: i vertici delle pareti sono gli angoli; in piano fuori da Erice e Casa Santa niente)
+    const gp = hi > 0 && (hi - lo > 0.3 || zone >= 2) ? b.pts.map(([x, z]) => Math.min(depth - 3, Math.max(level(x, z), level(x + 1, z), level(x - 1, z), level(x, z + 1), level(x, z - 1)) - lo)) : null;
+    const gk = (x: number, z: number) => Math.round(x * 4) * 131071 + Math.round(z * 4), gm = new Map<number, number>();
+    if (gp) b.pts.forEach(([x, z], j) => gm.set(gk(x, z), gp[j]));
+    const gndAt = (x: number, z: number) => gm.get(gk(x, z)) ?? 0;
+    tagBuilding(g, c, depth, seed, bmeta, gp ? gndAt : undefined);
     parts.push(g);
     cellOf.push(`${Math.floor(cx / 400)},${Math.floor(cz / 400)}`);
     if (replaced) hidden.add(g);
@@ -369,7 +376,7 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
   const [x0, z0] = fardella.pts[m], [x1, z1] = fardella.pts[m + 1];
   const treeY = trees.map(([x, z]): [number, number, number] => [x, z, level(x, z)]);
   // debug: tutto quello che serve alla verifica della rete (tests/rete.ts)
-  return { x: x0, z: z0, heading: Math.atan2(-(z1 - z0), x1 - x0), level, salita, stepProps: (h: number, x: number, y: number, z: number, yaw: number, vx: number, vz: number) => { cars.step(x, y, z, Math.hypot(vx, vz)); return props.step(h, x, y, z, yaw, vx, vz); }, resetProps: () => { props.reset(); cars.reset(); }, brokenProps: props.broken, movedCars: cars.moved, updateLandmarks: lmk.update, setLampGlow: (n: number) => { lampGlow.visible = n > 0.15; glowMat.opacity = Math.min(0.85, n * 0.8); }, debug: { net, parts: details.parts, soft, chains: details.chains, lamps: lamps as [number, number, number, number][], trees: treeY, vegSolid: veg.solid, vegStats: veg.stats, parked: parked as [number, number, number, number][], hillSolid, H: terrain.H, land: polys, data } };
+  return { x: x0, z: z0, heading: Math.atan2(-(z1 - z0), x1 - x0), level, salita, stepProps: (h: number, x: number, y: number, z: number, yaw: number, vx: number, vz: number) => { cars.step(x, y, z, Math.hypot(vx, vz)); return props.step(h, x, y, z, yaw, vx, vz); }, resetProps: () => { props.reset(); cars.reset(); }, brokenProps: props.broken, movedCars: cars.moved, replayTrack: cars.track, updateLandmarks: lmk.update, setLampGlow: (n: number) => { lampGlow.visible = n > 0.15; glowMat.opacity = Math.min(0.85, n * 0.8); }, debug: { net, parts: details.parts, soft, chains: details.chains, lamps: lamps as [number, number, number, number][], trees: treeY, vegSolid: veg.solid, vegStats: veg.stats, parked: parked as [number, number, number, number][], hillSolid, H: terrain.H, land: polys, data } };
 }
 
 const concat = (...a: ArrayLike<number>[]) => { const out = new Float32Array(a.reduce((s, x) => s + x.length, 0)); let o = 0; for (const x of a) { out.set(x, o); o += x.length; } return out; };
@@ -572,7 +579,7 @@ function breakableProps(at: number[][], refs: { mesh: THREE.BatchedMesh; idx: nu
 type Parked = { x: number; y: number; z: number; a: number; hx: number; hz: number; ref: { mesh: THREE.BatchedMesh; idx: number }; shape: number };
 function parkedCars(world: any, list: Parked[]) {
   // mondo finto delle verifiche solo grafiche (rete, scatti): niente corpi
-  if (!world.bodyInterface) return { step() {}, reset() {}, moved: () => 0, active: () => 0 };
+  if (!world.bodyInterface) return { step() {}, reset() {}, moved: () => 0, active: () => 0, track: null };
   const J = world.Jolt, bi = world.bodyInterface, { MOVING, NON_MOVING } = world.layers, CAP = 6, G = 20, MASS = 1000;
   const p = new J.RVec3(0, 0, 0), q = new J.Quat(0, 0, 0, 1), zero = new J.Vec3(0, 0, 0);
   const grid = new Map<number, number[]>(), key = (cx: number, cz: number) => (cx + 4096) * 8192 + cz + 4096;
@@ -590,14 +597,18 @@ function parkedCars(world: any, list: Parked[]) {
     (grid.get(k) ?? grid.set(k, []).get(k)!).push(i);
     return body.GetID();
   });
-  const active: number[] = [], moved = new Set<number>();
-  const m = new THREE.Matrix4(), tq = new THREE.Quaternion(), tp = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), lift = new THREE.Vector3(), col = new THREE.Vector4();
+  const active: number[] = [], moved = new Set<number>(), recent: number[] = [], N = 12; // recent: le ultime spostate (replay)
+  const m = new THREE.Matrix4(), tq = new THREE.Quaternion(), rq = new THREE.Quaternion(), tp = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), lift = new THREE.Vector3(), col = new THREE.Vector4();
   const freeze = (i: number) => { bi.SetLinearVelocity(ids[i], zero); bi.SetAngularVelocity(ids[i], zero); bi.SetMotionType(ids[i], J.EMotionType_Static, J.EActivation_DontActivate); bi.SetObjectLayer(ids[i], NON_MOVING); };
   const draw = (i: number) => {
-    const c = list[i], r = bi.GetRotation(ids[i]);
-    tq.set(r.GetX(), r.GetY(), r.GetZ(), r.GetW());
+    const r = bi.GetRotation(ids[i]);
+    tq.set(r.GetX(), r.GetY(), r.GetZ(), r.GetW()); // letti subito: Jolt riusa gli oggetti restituiti
     const b = bi.GetPosition(ids[i]);
-    tp.set(b.GetX(), b.GetY(), b.GetZ()).sub(lift.set(0, 0.7, 0).applyQuaternion(tq)); // la sagoma poggia 0,7 m sotto il centro (scatola alta 1,4 m a terra)
+    drawAt(i, b.GetX(), b.GetY(), b.GetZ());
+  };
+  const drawAt = (i: number, x: number, y: number, z: number) => { // tq: rotazione del corpo
+    const c = list[i];
+    tp.set(x, y, z).sub(lift.set(0, 0.7, 0).applyQuaternion(tq)); // la sagoma poggia 0,7 m sotto il centro (scatola alta 1,4 m a terra)
     c.ref.mesh.setMatrixAt(c.ref.idx, m.compose(tp, tq, one));
     c.ref.mesh.getColorAt(c.ref.idx, col); // w = sagoma·8 + angolo
     const yaw = 2 * Math.atan2(tq.y, tq.w), a = ((yaw % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
@@ -622,6 +633,9 @@ function parkedCars(world: any, list: Parked[]) {
         bi.SetObjectLayer(ids[i], MOVING);
         bi.SetMotionType(ids[i], J.EMotionType_Dynamic, J.EActivation_Activate);
         active.push(i); moved.add(i);
+        const r = recent.indexOf(i);
+        if (r >= 0) recent.splice(r, 1);
+        recent.push(i); if (recent.length > N) recent.shift();
       }
     },
     /** Fine gara o ripartenza: tutte di nuovo al loro posto, statiche. */
@@ -633,7 +647,32 @@ function parkedCars(world: any, list: Parked[]) {
         bi.SetPositionAndRotation(ids[i], p, q, J.EActivation_DontActivate);
         draw(i);
       }
-      moved.clear(); active.length = 0;
+      moved.clear(); active.length = 0; recent.length = 0;
+    },
+    /** Replay dello schianto (ticket 39): posa delle ultime auto spostate, [indice, x, y, z, quaternione] ciascuna. */
+    track: {
+      size: N * 8,
+      read(o: Float32Array) {
+        o.fill(-1);
+        recent.forEach((i, s) => {
+          const b = bi.GetPosition(ids[i]);
+          o[s * 8] = i; o[s * 8 + 1] = b.GetX(); o[s * 8 + 2] = b.GetY(); o[s * 8 + 3] = b.GetZ();
+          const r = bi.GetRotation(ids[i]);
+          o[s * 8 + 4] = r.GetX(); o[s * 8 + 5] = r.GetY(); o[s * 8 + 6] = r.GetZ(); o[s * 8 + 7] = r.GetW();
+        });
+      },
+      write(a: Float32Array, b: Float32Array, k: number) {
+        for (let s = 0; s < N; s++) {
+          const i = a[s * 8];
+          if (i < 0) continue;
+          let t = s;
+          if (b[t * 8] !== i) { t = -1; for (let u = 0; u < N; u++) if (b[u * 8] === i) t = u; }
+          const B = t < 0 ? a : b, o = (t < 0 ? s : t) * 8, A = s * 8;
+          tq.set(a[A + 4], a[A + 5], a[A + 6], a[A + 7]).slerp(rq.set(B[o + 4], B[o + 5], B[o + 6], B[o + 7]), k);
+          drawAt(i, a[A + 1] + (B[o + 1] - a[A + 1]) * k, a[A + 2] + (B[o + 2] - a[A + 2]) * k, a[A + 3] + (B[o + 3] - a[A + 3]) * k);
+        }
+      },
+      end() { for (const i of recent) draw(i); }, // di nuovo dove sono davvero
     },
     moved: () => moved.size,
     active: () => active.length,

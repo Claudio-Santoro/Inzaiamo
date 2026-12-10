@@ -51,3 +51,22 @@ Fatto quando:
     | (3163, −2075) | 5,5 m |
 
   - La domanda per l'utente resta aperta: nel borgo, muro di sostegno (`C_WALL`) o niente scarpata sotto le case?
+
+- 2026-12-10 (Claude): l'utente sceglie i **muri di sostegno**. Ho fatto due tentativi in `embankments` e li ho
+  tolti tutti e due, perché peggioravano:
+
+  | Tentativo | Difetti | Oltre 2 m | Cosa si vedeva |
+  |---|---|---|---|
+  | prima | 1665 | 83 | |
+  | muro solo fra due strade a quote diverse (oltre 1 m, nell'abitato) | 1712 | 106 | denti di sega a Sant'Anna e a Erice: le sezioni vicine alternano muro e scarpata |
+  | ogni sezione dell'abitato a muro, fino al terreno o all'altra strada | 2410 | 135 | |
+
+  Perché peggiora:
+  - per `tests/rete.ts` ogni salto oltre 30 cm sotto un bordo libero è un difetto "sospeso", compresi i capi del muro
+    e i marciapiedi che finiscono lì;
+  - il terreno si può solo abbassare (`terrain.fit`), quindi i muri in scavo restano scoperti;
+  - serve una scelta coerente lungo tutta la catena di sezioni (niente alternanza), con i muri di risvolto ai capi;
+  - la verifica deve distinguere il bordo in cima a un muro da una lastra sospesa.
+
+  Da progettare in una sessione dedicata. Il codice è tornato com'era e `salita.bin` è invariato.
+

@@ -60,6 +60,7 @@ La spec della **v1 giocabile** di Inzaiamo (takedown stile Burnout in città ita
 - [Partenza con countdown](issues/40-partenza-countdown.md): dal menu o dal portale si va in griglia (2 per fila, 8 m, giocatore in terza fila), 3-2-1-VIA in passi fissi con cifre grandi, bip e vibrazione. Auto al freno a mano (il freno da fermo è la retromarcia); gas solo nell'ultimo mezzo secondo = +30 boost. Anche nelle prove a tempo. `REF` `8402ce6c4c45cca6`.
 - [Ciclo del giorno](issues/46-ciclo-del-giorno.md): mattina (nuova), pomeriggio, tramonto e sera si susseguono col tempo di gioco, 4 minuti per momento (16 per un giorno): luce, cielo, foschia e bagnato interpolati, cupola notturna in dissolvenza, PMREM riscritto nello stesso target ogni ~12 s solo durante le sfumature. Nel menu CIELO salta al momento dopo, CICLO DEL GIORNO sì/no. fps sul telefono da misurare.
 - [Elicottero della caserma](issues/48-elicottero-caserma.md): solo in guida libera, contro il varco sul muro di Corso Mattarella (intonaco chiaro, senza lesena) si entra nella Caserma Giannettino; fermi accanto all'elicottero si sale. Volo arcade con i comandi dell'auto (gas avanti, sterzo vira, boost sale, freno a mano scende), tetto 950 m, R o menu per atterrare sulla strada più vicina o in caserma. Modello in codice, suono del rotore col ticket 29; da provare sul telefono.
+- [Replay](issues/39-replay.md): nel rallentatore dello schianto tornano indietro anche traffico, rivali e auto in sosta spostate (prima restavano dove sono adesso e l'auto urtata spariva).
 
 ## Not yet specified
 

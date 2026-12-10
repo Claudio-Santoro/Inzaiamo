@@ -128,6 +128,7 @@ export function createRace(Jolt: any, world: any, scene: THREE.Scene, route: Rou
   const rnd = () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 
   return {
+    mesh: im, // replay dello schianto (ticket 39)
     /** Passo fisso. Ritorna il boost guadagnato in questo passo (takedown). */
     step(player: { x: number; z: number; yaw: number }, playerSpeed: number, boosting = false, traffic: number[][] = []): number {
       pose = player;

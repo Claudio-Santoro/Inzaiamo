@@ -47,6 +47,16 @@ test('i palazzi fermano l\'auto', async ({ page }) => {
   expect(r.speed).toBeLessThan(2);
 });
 
+test('nel replay dello schianto anche le altre auto tornano a quel momento', async ({ page }) => {
+  await page.goto('/fonts/OFL-Saira.txt'); // stessa origine senza il client di Vite (che ricarica dopo una modifica)
+  const r = (await page.evaluate("import('/tests/replay.page.ts').then((m) => m.replayOthers())")) as { live: number; replayCar: number; replayOther: number; after: number };
+  expect(r.live).toBe(160);
+  // il giocatore torna indietro di ~0,55 s (33 passi da 0,5 m) e l'altra auto con lui (33 passi da 1 m)
+  expect(r.replayCar, JSON.stringify(r)).toBeLessThan(30 - 15);
+  expect(r.replayOther - 100, JSON.stringify(r)).toBeCloseTo((r.replayCar) * 2, 0);
+  expect(r.after).toBe(162);
+});
+
 test('a 60 km/h un lampione cade e la salute non scende', async ({ page }) => {
   test.setTimeout(120_000); // costruisce la città intera: in WSL ~56 s dal ticket 43
   await page.goto('/fonts/OFL-Saira.txt'); // stessa origine senza avviare il gioco né prova.html

@@ -42,11 +42,15 @@ export function encodeBuildingMeta(shop?: string, kind?: string): number {
 /** Materiale degli edifici: vuole `color` (intonaco), `bh` (altezza), `seed` (zona + seme; <0 = monumento) e `bmeta` (negozio/tipo OSM). */
 export function facadeMaterial() {
   const base = attribute('color', 'vec3');
-  const bh = attribute('bh', 'float');
+  // `gnd`: di quanto il terreno più alto di questa parete sta sopra l'angolo più basso del lotto. Sul pendio la base è
+  // sotto l'angolo più basso, e i piani contati da lì finivano sotto terra a monte: ora si contano da `gnd` (a valle resta
+  // un basamento pieno).
+  const gnd = attribute('gnd', 'float');
+  const bh = attribute('bh', 'float').sub(gnd);
   const seed = attribute('seed', 'float');
   const bmeta = attribute('bmeta', 'float');
 
-  const h = float(1).sub(uv().y), u = uv().x; // metri: altezza dalla base e posizione lungo la parete
+  const h = float(1).sub(uv().y).sub(gnd), u = uv().x; // metri: altezza dal terreno della parete e posizione lungo la parete
   const wall = step(abs(normalLocal.y), 0.5);
   const pitched = step(0.5, normalLocal.y).mul(step(normalLocal.y, 0.9992));
 
@@ -75,7 +79,7 @@ export function facadeMaterial() {
   const r = rnd(vec2(bay.add(id.mul(31)), level.add(id)));
   const rBay = rnd(vec2(bay.add(id.mul(13)), id.mul(5).add(7)));
   const top = floor(bh.sub(FLOOR.mul(0.92)).div(FLOOR));
-  const ground = step(level, 0.5);
+  const ground = step(level, 0.5).mul(step(-0.5, level)); // sotto il suolo della parete (basamento a valle): niente piano terra
   const upper = step(1, level).mul(step(level, top));
   const isAttic = eqInt(level, top).mul(step(2.5, top));
 
@@ -453,8 +457,17 @@ export function facadeMaterial() {
 }
 
 /** Attributi per-edificio da aggiungere alla geometria estrusa prima di unirla alle altre. */
-export function tagBuilding(g: THREE.BufferGeometry, facade: THREE.Color, height: number, seed: number, bmeta = 0) {
-  const n = g.getAttribute('position').count;
+export function tagBuilding(g: THREE.BufferGeometry, facade: THREE.Color, height: number, seed: number, bmeta = 0, gndAt?: (x: number, z: number) => number) {
+  const pos = g.getAttribute('position'), n = pos.count, gnd = new Float32Array(n);
+  // costante per triangolo (le due metà di una parete vedono gli stessi due capi): piani orizzontali, contati dal
+  // terreno più alto della parete. Interpolato fra i capi, le file di finestre seguivano il pendio.
+  if (gndAt && !g.index) for (let t = 0; t + 2 < n; t += 3) {
+    let m = 0;
+    for (let i = t; i < t + 3; i++) m = Math.max(m, gndAt(pos.getX(i), pos.getZ(i)));
+    gnd.fill(m, t, t + 3);
+  }
+  if (gnd.every((v) => v < 0.3)) gnd.fill(0); // in piano come prima (il cordolo non sposta le finestre)
+  g.setAttribute('gnd', new THREE.BufferAttribute(gnd, 1));
   const col = new Float32Array(n * 3), bh = new Float32Array(n).fill(height), sd = new Float32Array(n).fill(seed), bm = new Float32Array(n).fill(bmeta);
   for (let i = 0; i < n; i++) col.set([facade.r, facade.g, facade.b], i * 3);
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));

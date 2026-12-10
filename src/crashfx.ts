@@ -36,7 +36,20 @@ const ZONE_PARTS: PartSpec[][] = [
   ],
 ];
 
+/** Ticket 39: altre pose da rivedere nel replay dello schianto (traffico, rivali, auto in sosta), registrate insieme
+ *  all'auto: senza, al rallentatore l'auto tornava indietro di mezzo secondo e le auto urtate erano già altrove. */
+export type ReplayTrack = { size: number; read(out: Float32Array): void; write(a: Float32Array, b: Float32Array, k: number): void; end?(): void };
+/** Le matrici di un'InstancedMesh (il suo sync le riscrive a ogni frame, quindi niente `end`). */
+export function instancedTrack(im: THREE.InstancedMesh): ReplayTrack {
+  const arr = im.instanceMatrix.array as Float32Array;
+  return {
+    size: arr.length,
+    read: (o) => o.set(arr),
+    write(a, b, k) { for (let i = 0; i < arr.length; i++) arr[i] = a[i] + (b[i] - a[i]) * k; im.instanceMatrix.needsUpdate = true; },
+  };
+}
 type PoseSnap = {
+  o: Float32Array[]; // una per ReplayTrack
   t: number;
   p: THREE.Vector3;
   q: THREE.Quaternion;
@@ -74,8 +87,9 @@ export function createCrashFx(scene: THREE.Scene) {
   const lastSkid = new THREE.Vector3(1e9, 0, 1e9), col = new THREE.Color();
 
   // Ring buffer pose per il replay rallentatore (Q5: la fisica continua, si rivedono le pose registrate).
+  const tracks: ReplayTrack[] = [];
   const ring: PoseSnap[] = Array.from({ length: POSE_CAP }, () => ({
-    t: 0, p: new THREE.Vector3(), q: new THREE.Quaternion(),
+    o: [], t: 0, p: new THREE.Vector3(), q: new THREE.Quaternion(),
     wp: [0, 1, 2, 3].map(() => new THREE.Vector3()),
     wq: [0, 1, 2, 3].map(() => new THREE.Quaternion()),
   }));
@@ -126,9 +140,12 @@ export function createCrashFx(scene: THREE.Scene) {
         slot.wp[i].copy(wheels[i].position);
         slot.wq[i].copy(wheels[i].quaternion);
       }
+      tracks.forEach((tr, j) => tr.read(slot.o[j]));
       ringHead = (ringHead + 1) % POSE_CAP;
       if (ringCount < POSE_CAP) ringCount++;
     },
+    /** Registra anche queste pose e le rimette durante il replay. */
+    addTrack(tr: ReplayTrack) { tracks.push(tr); for (const s of ring) s.o.push(new Float32Array(tr.size)); },
 
     /** Urto nella zona `zone` (0..4) di intensità 0-1, auto con questa posa. */
     hit(zone: number, k: number, car: THREE.Object3D, paintHex = '#4ab89a', carVel?: [number, number]) {
@@ -283,7 +300,7 @@ export function createCrashFx(scene: THREE.Scene) {
 
     /** Durante lo schianto sovrascrive visivamente la posa di auto e ruote col replay al rallentatore (0,35×). */
     applyReplay(dt: number, car: THREE.Object3D, wheels: THREE.Object3D[], wrecked: boolean) {
-      if (!wrecked) { replayOn = false; return; }
+      if (!wrecked) { if (replayOn) for (const tr of tracks) tr.end?.(); replayOn = false; return; }
       if (!replayOn || ringCount < 2) return;
       replayT = Math.min(replayEndT, replayT + dt * 0.35);
       const startIdx = (ringHead - ringCount + POSE_CAP) % POSE_CAP;
@@ -301,6 +318,7 @@ export function createCrashFx(scene: THREE.Scene) {
         wheels[i].position.lerpVectors(a.wp[i], b.wp[i], k);
         wheels[i].quaternion.slerpQuaternions(a.wq[i], b.wq[i], k);
       }
+      tracks.forEach((tr, j) => tr.write(a.o[j], b.o[j], k));
     },
 
     /** Ogni frame, dopo la camera d'inseguimento: particelle, pezzi staccati, scossa e orbita schianto. */

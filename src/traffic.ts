@@ -90,6 +90,7 @@ export function createTraffic(Jolt: any, world: any, scene: THREE.Scene, data: C
   const active = () => cars.slice(0, count);
 
   return {
+    mesh: im, // replay dello schianto (ticket 39)
     /** Passo fisso, prima della fisica. Ritorna i quasi-incidenti di questo passo (sfiorate senza toccare).
      *  off: niente traffico (prove a tempo); le auto stanno sotto terra e rinascono quando torna false. */
     step(player: { x: number; z: number; yaw: number }, playerSpeed: number, off = false, rivals: Pt[] = []) {

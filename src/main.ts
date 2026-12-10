@@ -14,7 +14,7 @@ import { buildRoute, ANELLO_FARDELLA, ANELLO_LUNGOMARE, ANELLO_CENTRO, SALITA_ER
 import { createTimeTrial } from './timetrial';
 import { createAudio } from './audio';
 import { createTraffic, TRAFFIC_COUNT } from './traffic';
-import { createCrashFx } from './crashfx';
+import { createCrashFx, instancedTrack } from './crashfx';
 import { createRace } from './race';
 import { createHeli } from './heli';
 import { CASERMA_VARCO } from './landmarks';
@@ -174,6 +174,9 @@ const saluteEl = document.getElementById('salute')!, hpEl = document.getElementB
 const dmgEls = [0, 1, 2, 3].map((i) => document.getElementById(`dmg-${i}`)!);
 let dentVersion = 0, shownSegs = -1, lastHealth = 100, wasWrecked = false, wasBoosting = false;
 const lastZones = [0, 0, 0, 0, 0], fx = createCrashFx(scene);
+// nel replay dello schianto si rivedono anche traffico, rivali e auto in sosta di quel momento (ticket 39)
+for (const im of [traffic.mesh, race.mesh, race2.mesh]) fx.addTrack(instancedTrack(im));
+if (city.replayTrack) fx.addTrack(city.replayTrack);
 let carPaint = CARS[0].paint;
 let poleHits = 0, wasRunning = false;
 // Countdown della partenza (ticket 40): evento da armare al prossimo passo fisso, passi di gas tenuto durante il countdown
