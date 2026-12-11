@@ -12,7 +12,7 @@ import { loadTerrain } from './terrain';
 import { dentCar, CARS, PAINT_HEX, loadCarModel, paintCar, type CarId, type PaintId } from './carModel';
 import { buildRoute, ANELLO_FARDELLA, ANELLO_LUNGOMARE, ANELLO_CENTRO, SALITA_ERICE, pointAt } from './route';
 import { createTimeTrial } from './timetrial';
-import { createAudio } from './audio';
+import { createAudio, type Bus, type RivalSound } from './audio';
 import { createTraffic, TRAFFIC_COUNT } from './traffic';
 import { createCrashFx, instancedTrack } from './crashfx';
 import { createRace } from './race';
@@ -131,6 +131,15 @@ function chase(dt: number) {
   terrain.update(camera.position);
   backdrop.update(camera.position);
   minimap.update(subj.position, fwd, car.speed(), shown.target(), 'rivals' in shown ? shown.rivals() : []);
+}
+// Rivali udibili (ticket 29): i più vicini alla camera, con distanza e lato rispetto a dove guarda.
+const camDir = new THREE.Vector3();
+function rivalSounds(): RivalSound[] {
+  camera.getWorldDirection(camDir);
+  const rx = -camDir.z, rz = camDir.x, rl = Math.hypot(rx, rz) || 1;
+  return EVENTS.flatMap(({ ev }) => ('rivalCars' in ev ? ev.rivalCars() : []))
+    .map((r) => { const dx = r.x - camera.position.x, dz = r.z - camera.position.z, d = Math.hypot(dx, dz) || 1; return { d, pan: (dx * rx + dz * rz) / (d * rl), v: r.v }; })
+    .sort((a, b) => a.d - b.d);
 }
 // Garage: la camera gira lenta attorno all'auto ferma (tre quarti anteriore all'apertura), più bassa e con FOV stretto;
 // l'inquadratura è spostata a destra (setViewOffset) per lasciare a sinistra il pannello.
@@ -362,7 +371,7 @@ renderer.setAnimationLoop((now) => {
   for (const th of traffic.popHits()) fx.burst(th.x, th.y, th.z, th.vx, th.vz, th.color, 1);
   for (const { ev: e } of EVENTS) if ('popTakedowns' in e) for (const td of e.popTakedowns()) fx.burst(td.x, td.y, td.z, td.vx, td.vz, td.color, 3);
   if (poleHits) { audio.pole(); haptic('pole'); fx.hit(0, 0.12, car.mesh, carPaint, car.vel()); poleHits = 0; }
-  if (car.wrecked() && !wasWrecked) { fx.wreck(car.mesh, carPaint, car.vel()); haptic('wreck'); }
+  if (car.wrecked() && !wasWrecked) { fx.wreck(car.mesh, carPaint, car.vel()); audio.wreck(); haptic('wreck'); }
   wasWrecked = car.wrecked();
   if (!paused) fx.applyReplay(dt, car.mesh, car.wheels, car.wrecked());
   if (car.boosting() && !wasBoosting) haptic('boost');
@@ -376,8 +385,9 @@ renderer.setAnimationLoop((now) => {
   const inp = readInput();
   const left = EVENTS.reduce((n, e) => Math.max(n, e.ev.counting()), 0), digit = left > 0 ? Math.ceil(left / 60) : 0;
   if (digit !== shownDigit) { if (digit) { audio.beep(false); haptic('ui'); } else if (shownDigit) { audio.beep(true); haptic('boost'); } shownDigit = digit; }
-  if (heli.on()) audio.update(14 + Math.abs(heli.speed()) * 0.3, 0.7, 0, false, sky.wet()); // ponytail: rotore = motore costante, suono vero col ticket 29
+  if (heli.on()) audio.heli(heli.speed());
   else audio.update(car.speed(), inp.gas, car.slip(), car.boosting(), sky.wet());
+  audio.rivals(rivalSounds());
   audio.lowHealth(!paused && !car.wrecked() && car.health() > 0 && car.health() <= 20, dt);
   car.updateLights(inp.brake, sky.night());
   if (!paused) fx.drive(dt, car.mesh, car.speed(), car.slip(), inp.handbrake, inp.brake, car.boosting(), car.grounded(), level, car.health());
@@ -641,6 +651,13 @@ const showAudio = () => (audioBtn.textContent = `${t.audio}: ${audio.muted() ? t
 const toggleAudio = () => { audio.setMuted(!audio.muted()); showAudio(); haptic('ui'); };
 showAudio();
 audioBtn.addEventListener('click', toggleAudio);
+// Volumi Motore ed Effetti: 100 → 75 → 50 → 25 → 0 → 100%.
+for (const [id, bus, label] of [['opt-vol-engine', 'motore', t.volEngine], ['opt-vol-fx', 'effetti', t.volFx]] as [string, Bus, string][]) {
+  const btn = document.getElementById(id) as HTMLButtonElement;
+  const show = () => (btn.textContent = `${label}: ${Math.round(audio.volume(bus) * 100)}%`);
+  show();
+  btn.addEventListener('click', () => { const v = audio.volume(bus); audio.setVolume(bus, v <= 0 ? 1 : Math.max(0, v - 0.25)); show(); haptic('ui'); });
+}
 const fpsBtn = document.getElementById('opt-fps') as HTMLButtonElement;
 const showFps = () => (fpsBtn.textContent = `FPS: ${fpsMax ? t.fpsMax : 60}`);
 showFps();

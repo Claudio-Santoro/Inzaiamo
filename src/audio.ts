@@ -3,15 +3,34 @@
 //   saturazione di scarico, formanti risonanti, burble in rilascio e turbina boost;
 // - derapata a 3 strati (due bande risonanti modulate da slip/velocità + attrito asfalto + spruzzo d'acqua sul bagnato);
 // - scontri stratificati (sub-bass punch + lamiera registrata + detriti/vetri) e pali tubolari distinti.
+// - bus Motore (anche rivali ed elicottero) ed Effetti, con volumi dal menu; il motore si abbassa di 6 dB negli urti;
+// - rivali in gara: i 3 più vicini, un motore semplice ciascuno, a destra/sinistra e più cupi da lontano;
+// - rotore dell'elicottero (ticket 48): soffio battuto dalle pale più fischio della turbina.
 // Parte al primo tasto o tocco (requisito browser); M = muto.
 import { assetUrl, onAppPause, storage } from './platform';
 import type { CarId } from './carModel';
 
 export const GEARS = [0, 11, 20, 29, 39, 50, 64]; // m/s a cui cambia marcia
-// Urti registrati (ticket 29): CC0 di Freesound (lamiera harrisonlace #798843, cofano LPA134 #329516), Opus mono, 39 KB
-// in tutto, scaricati dopo il primo tocco. Finché non ci sono, o se il browser non decodifica Opus, la lamiera è sintetica.
+// Urti registrati (ticket 29), tutti CC0 da Freesound e su oggetti veri (fonti in assets/master/audio/CREDITS.md),
+// Opus mono, ~200 KB scaricati dopo il primo tocco. Per tipo:
+// - leggero: mano sulla carrozzeria (lamiera 1–3); medio: cofano più rottami metallici che cadono;
+// - forte: Peugeot 406 contro Ford KA dall'abitacolo di chi urta (schianto-int) più rottami;
+// - auto distrutta: lo stesso schianto da fuori più un crollo di detriti;
+// - vetri: finestrino d'auto preso a calci (sfondato), faro che si rompe (incrinato);
+// - pali, semafori e cartelli: palo d'acciaio e cartello stradale colpiti.
+// Finché non ci sono, o se il browser non decodifica Opus, resta la sintesi.
 // ponytail: niente ripiego AAC per i Safari che non decodificano Opus in Web Audio: lì resta la sintesi.
-const CRASH_URLS = ['lamiera-1', 'lamiera-2', 'lamiera-3', 'cofano'].map((n) => assetUrl(`/audio-prova/${n}.webm`));
+const SFX = ['lamiera-1', 'lamiera-2', 'lamiera-3', 'cofano', 'schianto-int', 'schianto-ext', 'rottami-1', 'rottami-2', 'rottami-3',
+  'crollo', 'vetro-1', 'vetro-2', 'vetro-3', 'faro', 'palo', 'cartello-1', 'cartello-2'] as const;
+type Sfx = (typeof SFX)[number];
+const pick = <T,>(a: readonly T[]) => a[Math.floor(Math.random() * a.length)];
+
+// Volumi Motore ed Effetti (menu, ticket 29): passi da 25%, salvati in storage.
+export type Bus = 'motore' | 'effetti';
+const VOL_KEY = (b: Bus) => `inzaiamo.vol.${b}`;
+const RIVAL_VOICES = 3;
+/** Un rivale udibile: distanza (m), posizione destra-sinistra (-1..1) e velocità (m/s). */
+export type RivalSound = { d: number; pan: number; v: number };
 
 type CarSoundProfile = {
   basePitch: number;     // moltiplicatore frequenza base motore
@@ -64,7 +83,22 @@ function makeDistortionCurve(amount: number) {
 export function createAudio(makeCtx: () => BaseAudioContext = () => new AudioContext()) {
   let ctx: BaseAudioContext | null = null, muted = storage.get('inzaiamo.muto') === '1';
   let profile: CarSoundProfile = PROFILES.fuat;
-  let master: GainNode;
+  let master: GainNode, engBus: GainNode, fxBus: GainNode;
+  const vol = { motore: 1, effetti: 1 } as Record<Bus, number>;
+  for (const b of ['motore', 'effetti'] as Bus[]) { const v = Number(storage.get(VOL_KEY(b)) ?? 1); vol[b] = Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 1; }
+  let rivalVoices: { osc: OscillatorNode; filter: BiquadFilterNode; gain: GainNode; pan: StereoPannerNode }[] = [];
+  let rotorGain: GainNode, rotorLfo: OscillatorNode, rotorWhine: OscillatorNode;
+  let plugRotor = (_on: boolean) => {}, plugRivals = (_on: boolean) => {};
+  // Rotore e rivali si collegano solo quando servono e si scollegano dopo 1 s di silenzio: scollegati, la CPU audio
+  // non li calcola (rotore + 3 rivali sempre collegati: da ~7% a ~10% di un core su PC).
+  const plug = (node: AudioNode, dest: AudioNode) => {
+    let on = false, quietAt = -1;
+    return (want: boolean) => {
+      const now = ctx!.currentTime;
+      if (want) { quietAt = -1; if (!on) { node.connect(dest); on = true; } }
+      else if (on) { if (quietAt < 0) quietAt = now; else if (now - quietAt > 1) { node.disconnect(); on = false; } }
+    };
+  };
   let engA: OscillatorNode, engB: OscillatorNode, engC: OscillatorNode, engWhine: OscillatorNode;
   let engBGain: GainNode, engCGain: GainNode, engWhineGain: GainNode;
   let engShaper: WaveShaperNode, engForm1: BiquadFilterNode, engForm2: BiquadFilterNode, engFilter: BiquadFilterNode, engGain: GainNode;
@@ -74,7 +108,16 @@ export function createAudio(makeCtx: () => BaseAudioContext = () => new AudioCon
   let windFilter: BiquadFilterNode, windGain: GainNode;
   let noise: AudioBuffer;
   let lastGear = 1, lastGas = 0, shiftDip = 0, burbleCd = 0, lowTimer = 0;
-  let crashBufs: AudioBuffer[] = []; // lamiera 1–3, cofano
+  const sfx = new Map<Sfx, AudioBuffer>();
+  /** Suona un urto registrato (volume, velocità ± variazione casuale, ritardo); false se non è ancora arrivato. */
+  const shot = (name: Sfx, gain: number, rate = 1, delay = 0) => {
+    const b = sfx.get(name);
+    if (!ctx || !b) return false;
+    const s = ctx.createBufferSource(), g = ctx.createGain();
+    s.buffer = b; s.playbackRate.value = rate * (0.96 + Math.random() * 0.08); g.gain.value = gain;
+    s.connect(g).connect(fxBus); s.start(ctx.currentTime + delay);
+    return true;
+  };
 
   const applyProfile = () => {
     if (!ctx) return;
@@ -94,6 +137,8 @@ export function createAudio(makeCtx: () => BaseAudioContext = () => new AudioCon
     comp.threshold.value = -10; comp.knee.value = 12; comp.ratio.value = 4; comp.attack.value = 0.004; comp.release.value = 0.14;
     master = ctx.createGain(); master.gain.value = muted ? 0 : 0.65;
     master.connect(comp).connect(ctx.destination);
+    engBus = ctx.createGain(); engBus.gain.value = vol.motore; engBus.connect(master);
+    fxBus = ctx.createGain(); fxBus.gain.value = vol.effetti; fxBus.connect(master);
 
     // Motore multi-oscillatore → saturazione scarico → 2 formanti risonanti → passa-basso dinamico → master.
     engShaper = ctx.createWaveShaper(); engShaper.oversample = '2x';
@@ -111,8 +156,8 @@ export function createAudio(makeCtx: () => BaseAudioContext = () => new AudioCon
     engA.connect(engShaper);
     engB.connect(engBGain).connect(engShaper);
     engC.connect(engCGain).connect(engShaper);
-    engShaper.connect(engForm1).connect(engForm2).connect(engFilter).connect(engGain).connect(master);
-    engWhine.connect(engWhineGain).connect(master);
+    engShaper.connect(engForm1).connect(engForm2).connect(engFilter).connect(engGain).connect(engBus);
+    engWhine.connect(engWhineGain).connect(engBus);
     engA.start(); engB.start(); engC.start(); engWhine.start();
 
     // Rumore rosa/bianco leggermente ammorbidito per gomme, vento, spruzzi d'acqua e urti.
@@ -132,33 +177,54 @@ export function createAudio(makeCtx: () => BaseAudioContext = () => new AudioCon
     skidF2 = ctx.createBiquadFilter(); skidF2.type = 'bandpass'; skidF2.frequency.value = 2150; skidF2.Q.value = 9.0;
     skidGain = ctx.createGain(); skidGain.gain.value = 0;
     const skidMix2 = ctx.createGain(); skidMix2.gain.value = 0.6;
-    skidF1.connect(skidGain); skidF2.connect(skidMix2).connect(skidGain); skidGain.connect(master);
+    skidF1.connect(skidGain); skidF2.connect(skidMix2).connect(skidGain); skidGain.connect(fxBus);
     loop(skidF1); loop(skidF2);
 
     skidLow = ctx.createBiquadFilter(); skidLow.type = 'bandpass'; skidLow.frequency.value = 460; skidLow.Q.value = 1.6;
     skidLowGain = ctx.createGain(); skidLowGain.gain.value = 0;
-    skidLow.connect(skidLowGain).connect(master); loop(skidLow);
+    skidLow.connect(skidLowGain).connect(fxBus); loop(skidLow);
 
     wetSprayF = ctx.createBiquadFilter(); wetSprayF.type = 'bandpass'; wetSprayF.frequency.value = 2700; wetSprayF.Q.value = 0.9;
     wetSprayGain = ctx.createGain(); wetSprayGain.gain.value = 0;
-    wetSprayF.connect(wetSprayGain).connect(master); loop(wetSprayF);
+    wetSprayF.connect(wetSprayGain).connect(fxBus); loop(wetSprayF);
 
     // Boost: fischio turbina + soffio di scarico filtrato.
     boostOsc = ctx.createOscillator(); boostOsc.type = 'triangle';
     boostOscGain = ctx.createGain(); boostOscGain.gain.value = 0;
-    boostOsc.connect(boostOscGain).connect(master); boostOsc.start();
+    boostOsc.connect(boostOscGain).connect(engBus); boostOsc.start();
     boostFilter = ctx.createBiquadFilter(); boostFilter.type = 'bandpass'; boostFilter.frequency.value = 900; boostFilter.Q.value = 1.8;
     boostNoiseGain = ctx.createGain(); boostNoiseGain.gain.value = 0;
-    boostFilter.connect(boostNoiseGain).connect(master); loop(boostFilter);
+    boostFilter.connect(boostNoiseGain).connect(engBus); loop(boostFilter);
 
     // Vento aerodinamico.
     windFilter = ctx.createBiquadFilter(); windFilter.type = 'lowpass'; windFilter.frequency.value = 450;
     windGain = ctx.createGain(); windGain.gain.value = 0;
-    windFilter.connect(windGain).connect(master); loop(windFilter);
+    windFilter.connect(windGain).connect(fxBus); loop(windFilter);
+
+    // Rivali: dente di sega → passa-basso (più cupo da lontano) → volume → destra/sinistra. Spenti finché non servono.
+    const rivalBus = ctx.createGain(); plugRivals = plug(rivalBus, engBus);
+    rivalVoices = Array.from({ length: RIVAL_VOICES }, () => {
+      const osc = ctx!.createOscillator(), filter = ctx!.createBiquadFilter(), gain = ctx!.createGain(), pan = ctx!.createStereoPanner();
+      osc.type = 'sawtooth'; filter.type = 'lowpass'; filter.Q.value = 1.2; gain.gain.value = 0;
+      osc.connect(filter).connect(gain).connect(pan).connect(rivalBus); osc.start();
+      return { osc, filter, gain, pan };
+    });
+
+    // Rotore: rumore cupo battuto a ~19 Hz (4 pale) da un dente di sega sul guadagno, più la turbina.
+    const rotorF = ctx.createBiquadFilter(); rotorF.type = 'lowpass'; rotorF.frequency.value = 650;
+    const rotorAmp = ctx.createGain(); rotorAmp.gain.value = 0.5;
+    rotorLfo = ctx.createOscillator(); rotorLfo.type = 'sawtooth'; rotorLfo.frequency.value = 19;
+    const lfoDepth = ctx.createGain(); lfoDepth.gain.value = -0.5; // da 0 (subito dopo il colpo di pala) a 1
+    rotorLfo.connect(lfoDepth).connect(rotorAmp.gain); rotorLfo.start();
+    rotorGain = ctx.createGain(); rotorGain.gain.value = 0;
+    rotorF.connect(rotorAmp).connect(rotorGain); loop(rotorF); plugRotor = plug(rotorGain, engBus);
+    rotorWhine = ctx.createOscillator(); rotorWhine.type = 'sine'; rotorWhine.frequency.value = 1450;
+    const whineG = ctx.createGain(); whineG.gain.value = 0.05;
+    rotorWhine.connect(whineG).connect(rotorGain); rotorWhine.start();
 
     applyProfile();
     const c = ctx;
-    Promise.all(CRASH_URLS.map(async (u) => c.decodeAudioData(await (await fetch(u)).arrayBuffer()))).then((b) => { crashBufs = b; }, () => {});
+    for (const n of SFX) void fetch(assetUrl(`/audio-prova/${n}.webm`)).then((r) => r.arrayBuffer()).then((a) => c.decodeAudioData(a)).then((b) => sfx.set(n, b), () => {});
   };
 
   // Sblocco: col dito il gesto valido è pointerup, non pointerdown (HTML, "activation-triggering input event"; ticket 29).
@@ -184,7 +250,7 @@ export function createAudio(makeCtx: () => BaseAudioContext = () => new AudioCon
       g.gain.setValueAtTime(0.0001, t);
       g.gain.linearRampToValueAtTime(0.14 * intensity, t + 0.008);
       g.gain.exponentialRampToValueAtTime(0.0001, t + 0.065);
-      s.connect(f).connect(g).connect(master);
+      s.connect(f).connect(g).connect(engBus);
       s.start(t); s.stop(t + 0.08);
     }
   };
@@ -200,7 +266,7 @@ export function createAudio(makeCtx: () => BaseAudioContext = () => new AudioCon
       const amp = (delay === 0 ? 0.65 : 0.42) * kk;
       g.gain.setValueAtTime(amp, t);
       g.gain.exponentialRampToValueAtTime(0.001, t + 0.18 + kk * 0.35);
-      s.connect(f).connect(g).connect(master); s.start(t); s.stop(t + 0.65);
+      s.connect(f).connect(g).connect(fxBus); s.start(t); s.stop(t + 0.65);
     }
     // Risonanza metallica breve (telaio/paraurti)
     const m1 = ctx.createOscillator(), m2 = ctx.createOscillator(), mg = ctx.createGain();
@@ -208,7 +274,7 @@ export function createAudio(makeCtx: () => BaseAudioContext = () => new AudioCon
     m1.frequency.setValueAtTime(240 + Math.random() * 70, now); m1.frequency.exponentialRampToValueAtTime(95, now + 0.14);
     m2.frequency.setValueAtTime(530 + Math.random() * 140, now); m2.frequency.exponentialRampToValueAtTime(190, now + 0.12);
     mg.gain.setValueAtTime(0.24 * kk, now); mg.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
-    m1.connect(mg); m2.connect(mg); mg.connect(master);
+    m1.connect(mg); m2.connect(mg); mg.connect(fxBus);
     m1.start(now); m2.start(now); m1.stop(now + 0.18); m2.stop(now + 0.18);
   };
 
@@ -221,6 +287,39 @@ export function createAudio(makeCtx: () => BaseAudioContext = () => new AudioCon
       muted = on; storage.set('inzaiamo.muto', muted ? '1' : '0');
       if (ctx) master.gain.setTargetAtTime(muted ? 0 : 0.65, ctx.currentTime, 0.05);
     },
+    volume: (b: Bus) => vol[b],
+    /** Volume Motore o Effetti (0-1) dal menu, ricordato in storage. */
+    setVolume(b: Bus, v: number) {
+      vol[b] = v; storage.set(VOL_KEY(b), String(v));
+      if (ctx) (b === 'motore' ? engBus : fxBus).gain.setTargetAtTime(v, ctx.currentTime, 0.05);
+    },
+    /** Ogni frame in gara: i rivali più vicini (ne suonano al massimo 3); lista vuota = silenzio. */
+    rivals(list: RivalSound[]) {
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      plugRivals(list.length > 0 && list[0].d <= 140);
+      rivalVoices.forEach((rv, i) => {
+        const r = list[i];
+        if (!r || r.d > 140) { rv.gain.gain.setTargetAtTime(0, now, 0.1); return; }
+        let g = 1; while (g < GEARS.length - 1 && r.v > GEARS[g]) g++;
+        const frac = Math.max(0, Math.min(1, (r.v - GEARS[g - 1]) / (GEARS[g] - GEARS[g - 1])));
+        rv.osc.frequency.setTargetAtTime(((900 + frac * 5000) / 60) * 2, now, 0.05);
+        rv.filter.frequency.setTargetAtTime(300 + 2600 / (1 + r.d / 12), now, 0.08);
+        rv.gain.gain.setTargetAtTime(0.09 / (1 + r.d / 10), now, 0.08); // ~ -10 dB a 10 m dal motore del giocatore
+        rv.pan.pan.setTargetAtTime(Math.max(-1, Math.min(1, r.pan)) * 0.8, now, 0.08);
+      });
+    },
+    /** Ogni frame in volo, al posto di `update`: rotore e turbina; velocità in m/s. */
+    heli(speed: number) {
+      if (!ctx) return;
+      const now = ctx.currentTime, v = Math.abs(speed);
+      for (const gn of [engGain, engWhineGain, skidGain, skidLowGain, wetSprayGain, boostOscGain, boostNoiseGain]) gn.gain.setTargetAtTime(0, now, 0.1);
+      plugRotor(true); rotorGain.gain.setTargetAtTime(0.32, now, 0.25);
+      rotorLfo.frequency.setTargetAtTime(19 + v * 0.04, now, 0.3);
+      rotorWhine.frequency.setTargetAtTime(1450 + v * 3, now, 0.3);
+      windGain.gain.setTargetAtTime(Math.min(0.22, (v / 62) ** 2 * 0.26), now, 0.1);
+      windFilter.frequency.setTargetAtTime(260 + v * 22, now, 0.1);
+    },
     /** Cambia timbro motore in base all'auto scelta nel menu (Fuat / Porcedes / Masuki / Tanky). */
     setCar(id: CarId) {
       profile = PROFILES[id] ?? PROFILES.fuat;
@@ -230,6 +329,7 @@ export function createAudio(makeCtx: () => BaseAudioContext = () => new AudioCon
     update(speed: number, gas: number, slip: number, boosting = false, wet = 0) {
       if (!ctx) return;
       const v = Math.abs(speed), now = ctx.currentTime;
+      rotorGain.gain.setTargetAtTime(0, now, 0.15); plugRotor(false);
       let g = 1; while (g < GEARS.length - 1 && v > GEARS[g]) g++;
       // Breve calo di giri/volume al cambio marcia (sensazione meccanica realistica!)
       if (g > lastGear && v > 8) shiftDip = 1;
@@ -296,19 +396,22 @@ export function createAudio(makeCtx: () => BaseAudioContext = () => new AudioCon
       sub.frequency.exponentialRampToValueAtTime(32, now + 0.24 + kk * 0.14);
       sg.gain.setValueAtTime(0.75 * kk, now);
       sg.gain.exponentialRampToValueAtTime(0.001, now + 0.28 + kk * 0.18);
-      sub.connect(sg).connect(master); sub.start(now); sub.stop(now + 0.5);
+      sub.connect(sg).connect(fxBus); sub.start(now); sub.stop(now + 0.5);
+      // Ducking: il motore scende di 6 dB e torna in ~0,3 s, così l'urto si sente anche sull'altoparlante del telefono
+      engBus.gain.cancelScheduledValues(now);
+      engBus.gain.setValueAtTime(vol.motore * 0.5, now);
+      engBus.gain.setTargetAtTime(vol.motore, now + 0.08, 0.1);
 
-      // 2) Lamiera: registrata (il cofano negli urti forti), un po' più grave quanto più è forte; se no sintetica
-      if (crashBufs.length) {
-        const s = ctx.createBufferSource(), g = ctx.createGain();
-        s.buffer = crashBufs[kk > 0.7 ? 3 : Math.floor(Math.random() * 3)];
-        s.playbackRate.value = 1.08 - kk * 0.2 + Math.random() * 0.08;
-        g.gain.value = 0.35 + kk * 0.6;
-        s.connect(g).connect(master); s.start(now);
-      } else crunch(kk);
+      // 2) Registrati per intensità (vedi SFX), un po' più gravi quanto più l'urto è forte; se mancano, sintesi
+      const rate = 1.06 - kk * 0.14;
+      const rec = kk > 0.7 ? shot('schianto-int', 0.55 + kk * 0.4, rate)
+        : kk > 0.35 ? shot('cofano', 0.45 + kk * 0.5, rate)
+        : shot(pick(['lamiera-1', 'lamiera-2', 'lamiera-3'] as const), 0.35 + kk * 0.6, rate);
+      if (rec && kk > 0.35) shot(pick(['rottami-1', 'rottami-2', 'rottami-3'] as const), 0.12 + kk * 0.25, 1, 0.04);
+      if (!rec) crunch(kk);
 
-      // 3) Detriti / vetri su impatti medio-forti
-      if (kk > 0.32) {
+      // 3) Detriti / vetri sintetici su impatti medio-forti, solo senza i registrati
+      if (!rec && kk > 0.32) {
         const shards = 3 + Math.floor(kk * 4);
         for (let i = 0; i < shards; i++) {
           const t = now + 0.03 + i * (0.028 + Math.random() * 0.025);
@@ -316,20 +419,21 @@ export function createAudio(makeCtx: () => BaseAudioContext = () => new AudioCon
           s.buffer = noise; hp.type = 'highpass'; hp.frequency.value = 3200 + Math.random() * 2400;
           g.gain.setValueAtTime(0.18 * kk, t);
           g.gain.exponentialRampToValueAtTime(0.001, t + 0.045 + Math.random() * 0.04);
-          s.connect(hp).connect(g).connect(master); s.start(t); s.stop(t + 0.1);
+          s.connect(hp).connect(g).connect(fxBus); s.start(t); s.stop(t + 0.1);
         }
       }
     },
     /** Rottura vetro temperato (parabrezza, lunotto, finestrini): schiocco netto se incrinato, cascata cristallina se sfondato. */
     glass(shattered: boolean) {
       if (!ctx || muted) return;
+      if (shattered ? shot(pick(['vetro-1', 'vetro-2', 'vetro-3'] as const), 0.5) : shot('faro', 0.3, 1.1)) return;
       const now = ctx.currentTime;
       // 1) Schiocco iniziale ad alta frequenza del vetro temperato
       const snap = ctx.createBufferSource(), hp = ctx.createBiquadFilter(), sg = ctx.createGain();
       snap.buffer = noise; hp.type = 'highpass'; hp.frequency.value = shattered ? 3400 : 4400;
       sg.gain.setValueAtTime(shattered ? 0.46 : 0.24, now);
       sg.gain.exponentialRampToValueAtTime(0.001, now + (shattered ? 0.14 : 0.055));
-      snap.connect(hp).connect(sg).connect(master);
+      snap.connect(hp).connect(sg).connect(fxBus);
       snap.start(now); snap.stop(now + 0.16);
       // 2) Cascata di tintinnii cristallini (schegge che volano e cadono)
       const count = shattered ? 10 : 3;
@@ -343,7 +447,7 @@ export function createAudio(makeCtx: () => BaseAudioContext = () => new AudioCon
         g.gain.setValueAtTime(0.0001, t);
         g.gain.linearRampToValueAtTime((shattered ? 0.13 : 0.07) * (1 - i / (count + 3)), t + 0.004);
         g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05 + Math.random() * 0.05);
-        o.connect(g).connect(master);
+        o.connect(g).connect(fxBus);
         o.start(t); o.stop(t + 0.12);
       }
     },
@@ -374,15 +478,21 @@ export function createAudio(makeCtx: () => BaseAudioContext = () => new AudioCon
       o.connect(g).connect(master); o.start(now); o.stop(now + dur + 0.02);
     },
     /** Lampione abbattuto: schiocco metallico tubolare a due parziali, netto e distinto dallo schianto. */
+    /** Auto distrutta: lo schianto da fuori e il crollo dei detriti (sopra l'ultimo urto che l'ha finita). */
+    wreck() {
+      if (!ctx || muted) return;
+      shot('schianto-ext', 0.5, 0.92, 0.05); shot('crollo', 0.4, 1, 0.15);
+    },
     pole() {
       if (!ctx || muted) return;
+      if (shot(pick(['palo', 'cartello-1', 'cartello-2'] as const), 0.45, 0.85)) return;
       const now = ctx.currentTime;
       for (const [f0, f1, amp, dur] of [[410, 145, 0.28, 0.17], [920, 420, 0.14, 0.11]]) {
         const o = ctx.createOscillator(), g = ctx.createGain();
         o.type = 'triangle';
         o.frequency.setValueAtTime(f0, now); o.frequency.exponentialRampToValueAtTime(f1, now + dur);
         g.gain.setValueAtTime(amp, now); g.gain.exponentialRampToValueAtTime(0.001, now + dur + 0.02);
-        o.connect(g).connect(master); o.start(now); o.stop(now + dur + 0.03);
+        o.connect(g).connect(fxBus); o.start(now); o.stop(now + dur + 0.03);
       }
     },
   };

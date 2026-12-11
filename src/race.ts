@@ -297,6 +297,8 @@ export function createRace(Jolt: any, world: any, scene: THREE.Scene, route: Rou
     stop() { if (state === 'run') end(); state = 'free'; result = null; lost = false; },
     /** Per la minimappa: posizioni dei rivali in gara. */
     rivals: (): Pt[] => (state === 'run' || state === 'count' ? rivals.filter((r) => !r.down).map((r) => { const p = r.car.pose(); return [p.x, p.z]; }) : []),
+    /** Per l'audio: posizione e velocità (m/s) dei rivali in gara. */
+    rivalCars: () => (state === 'run' || state === 'count' ? rivals.filter((r) => !r.down).map((r) => { const p = r.car.pose(); return { x: p.x, z: p.z, v: r.car.speed() }; }) : []),
     /** Per le prove: rivali (distanza percorsa, velocità, salute) e contatti cercati, sorpassi. */
     debug: () => ({ me, rivals: rivals.map((r) => { const p = r.car.pose(); return { s: r.s, lat: r.lat, lane: r.lane, x: p.x, z: p.z, v: r.car.speed(), hp: r.car.health(), down: r.down > 0, touch: r.touch }; }), ...stats }),
     /** Takedown appena avvenuti (per pezzi staccati, scintille e fumo nero). */

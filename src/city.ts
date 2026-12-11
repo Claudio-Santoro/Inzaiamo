@@ -136,7 +136,7 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
   const sk = skirts(H.pos, H.cat, soft.pos, terrain.H, CAT.paint); // muri a piombo sotto i bordi sospesi (ticket 50)
   soft.pos = concat(soft.pos, sk.pos); soft.col = concat(soft.col, sk.col);
   const salita = saved ? pre : encodeSalita({ ...net, drops }); // per npm run salita e per il test che lo confronta
-  const hillSolid = concat(H.road, soft.pos), surface = triIndex(concat(hillSolid, details.solid));
+  const hillSolid = concat(H.road, soft.pos, soft.rail), surface = triIndex(concat(hillSolid, details.solid));
   terrain.build(scene);
   terrain.colliders(world);
   /** Quota della superficie: la più alta tra strade in salita e marciapiedi, altrimenti il terreno (o il suolo a 0). */
@@ -151,8 +151,8 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
   const guard = buildGuardrails(details.guardSpans, terrain.H, (x, z) => drive.all(x, z).length > 0);
   if (H.pos.length + soft.pos.length + guard.pos.length) {
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(concat(H.pos, soft.pos, guard.pos), 3));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(concat(H.col, soft.col, guard.col), 3));
+    g.setAttribute('position', new THREE.Float32BufferAttribute(concat(H.pos, soft.pos, soft.rail, guard.pos), 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(concat(H.col, soft.col, soft.railCol, guard.col), 3));
     g.computeVertexNormals();
     const m = hazeMaterial();
     m.side = THREE.DoubleSide; // pareti dei cordoli, testate e guardrail

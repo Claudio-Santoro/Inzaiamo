@@ -63,3 +63,47 @@ campioni di motore (granulare o crossfade per giri), sgommate e crash registrati
 - **Motore: ancora in sintesi.** I loop CC0 arrivano a 2 450 giri, il gioco va fino a ~6 800, quindi il campione suona
   fino a 2,8 volte più veloce. Decide l'ascolto su `/audio.html` (online), prova A contro B.
 - Restano: scelta del motore, derapata registrata (nessuna CC0 verificata), CPU sul telefono, volumi separati nel menu.
+
+### 2026-12-11: chiusura
+
+- **Bus e volumi**: motore (anche rivali ed elicottero) ed effetti su due bus; nel menu MOTORE ed EFFETTI a passi di 25%
+  (100 → 75 → 50 → 25 → 0), IT + EN, in `storage`. AUDIO SÌ/NO e il tasto M restano il muto generale. Bip del countdown
+  e avviso di salute bassa vanno dritti al master: nessun volume li spegne (l'avviso non è affidato solo al colore).
+- **Ducking**: a ogni urto il bus motore scende di 6 dB e torna in ~0,3 s.
+- **Rivali in 3D**: i 3 più vicini alla camera (entro 140 m), un dente di sega ciascuno coi giri dalla velocità, più cupi
+  e bassi con la distanza, `StereoPannerNode` (non HRTF: sull'altoparlante non si sente e costa di più).
+- **Elicottero** (ticket 48): rotore vero al posto del motore a giri fissi, rumore cupo battuto a ~19 Hz più turbina.
+- **CPU** (Chromium headless su PC, `/audio.html` → Misura, 3 prove): guida libera 6,1–6,4% di un core (prima
+  6,2–7,3%), in gara con 3 rivali 9,0–11,5%. Rotore e rivali si scollegano dal grafo dopo 1 s di silenzio: collegati
+  sempre, la guida libera saliva a ~10%.
+
+### 2026-12-11 (pomeriggio): l'utente preferisce i campioni, cerca suoni migliori
+
+- All'ascolto su `/audio.html` la prova B (campioni) piace di più della sintesi; chiede suoni migliori e più fedeli.
+- Ricerca CC0 su Freesound: niente Panda, Jimny, A35 o A4 V6. Scartati (rumore di strada senza armoniche o registrati
+  col telefono): Daihatsu Taft #632734, Citroën C3 #633139, WRX #273334, Impreza #369797, Escort #141269. La Mini
+  Cooper S #669622 ha solo ~4 s di tirate (840–1 300 giri nel resto).
+- Trovata: Toyota Supra turbo al banco prova (editboy23 #496171, CC0): minimo a ~950 giri e rampa continua fino a
+  8 360. `scripts/build-motore.mjs` segue i giri (somma delle armoniche con continuità), stira ogni finestra perché i
+  giri restino fermi e chiude il loop su un numero intero di cicli: 10 loop da 918 a 8 196 giri, stabili entro
+  l'1–2%, 49 KB in tutto. Su `/audio.html` è la prova **C · Supra**; CPU 2,4% di un core su PC (sintesi 3,7%).
+- A pagamento e fedele: libreria Fiat Panda 1980 (Krampfstadt Studio, 65 $, A Sound Effect / Sonniss); licenze che
+  ammettono i giochi senza crediti ma non nominano la consegna web. Per Jimny, A35 e A4 V6 nessuna libreria trovata.
+- Prossimo passo: decide l'ascolto di C. Se piace, entra nel gioco al posto della sintesi (tutte le auto, timbro per
+  auto con filtri e pitch, oppure la sola Tanky che ha un 6 cilindri) e si aggiorna la risposta sotto.
+
+## Answer
+
+La v1 esce **ibrida**: urti con la lamiera registrata (CC0, 39 KB, dopo il primo tocco), tutto il resto in sintesi.
+
+- **Motore: sintesi.** I loop CC0 che abbiamo arrivano a 2 450 giri contro i ~6 800 del gioco (fino a 2,8 volte
+  accelerati), e Sonniss non ha set completi di un motore e chiede un permesso scritto per la consegna web. La sintesi
+  copre tutti i giri, ha un timbro per auto e pesa 0 KB. Si rivede se arriva una rampa di giri CC0 completa o il sì
+  scritto di Sonniss (metodo a grani, `docs/research/29-audio.md` §5); la prova A/B resta su `/audio.html`.
+- **Derapata: sintesi** (nessuna CC0 verificata).
+- **Formato**: Opus/WebM; dove Web Audio non lo decodifica resta la sintesi. **Peso**: 39 KB fuori dall'avvio.
+- **Mix**: bus motore / effetti, ducking negli urti, rivali −10 dB a 10 m e in stereo, compressore finale.
+- **Ciclo di vita**: sospensione con `onAppPause`, ripresa alla pagina visibile e al tocco, sblocco su `pointerup`.
+- **Musica**: nessuna nella v1.
+- **Resta da fare sul telefono medio**: aprire `/audio.html` e premere Misura (CPU audio reale); in gara, se il
+  telefono scatta, scendere a 2 rivali udibili (`RIVAL_VOICES`).

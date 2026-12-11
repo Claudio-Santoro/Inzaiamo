@@ -57,9 +57,10 @@ La spec della **v1 giocabile** di Inzaiamo (takedown stile Burnout in città ita
 - [Auto in sosta dinamiche](issues/45-auto-in-sosta-fisica.md): un corpo statico per auto che diventa dinamico (1000 kg) a mezzo metro dal giocatore e torna statico quando dorme, al più 6 insieme. A 60 km/h il salto di velocità è 8,7 m/s contro i ~16,7 di un muro (meno salute persa). `resetProps` le rimette a posto. fps sul telefono da misurare.
 - [Negozi](issues/47-negozi-nomi-e-distribuzione.md): 24 attività inventate (8 tipi × 3) in un atlante 2048×1024. Le file di farmacie venivano dagli edifici OSM taggati, con insegna e croce su ogni campata: ora un'insegna per POI o edificio. Mai lo stesso tipo entro 16 m, farmacie ad almeno 150 m l'una dall'altra, un'insegna ogni 20 m sui viali. Farmacie da 114 a 14, coppie vicine dello stesso tipo da 702 a 1.
 - [Caratteristiche delle auto](issues/41-caratteristiche-auto.md): `setSpec` con resistenza, punta (giri del motore) e scatto (guadagno di velocità scalato: lo 0-100 è limitato dalle gomme). Fuat 222 km/h e 3,65 s; Porcedes 239 e 3,17 (fragile); Masuki 201 e 3,82; Tanky 212 e 4,10. Nel garage con barre e numeri. Valori decisi senza l'utente.
+- [Audio](issues/29-audio.md): v1 ibrida, lamiera registrata CC0 (39 KB) e il resto in sintesi; motore: trovata una rampa CC0 completa (Supra al banco, 10 loop, 49 KB), prova C su `/audio.html` in attesa dell'ascolto. Bus motore/effetti con volumi nel menu, ducking negli urti, 3 rivali in stereo, rotore dell'elicottero; CPU su PC 6% in guida libera, ~10% in gara; resta la misura sul telefono (`/audio.html`).
 - [Partenza con countdown](issues/40-partenza-countdown.md): dal menu o dal portale si va in griglia (2 per fila, 8 m, giocatore in terza fila), 3-2-1-VIA in passi fissi con cifre grandi, bip e vibrazione. Auto al freno a mano (il freno da fermo è la retromarcia); gas solo nell'ultimo mezzo secondo = +30 boost. Anche nelle prove a tempo. `REF` `8402ce6c4c45cca6`.
 - [Ciclo del giorno](issues/46-ciclo-del-giorno.md): mattina (nuova), pomeriggio, tramonto e sera si susseguono col tempo di gioco, 4 minuti per momento (16 per un giorno): luce, cielo, foschia e bagnato interpolati, cupola notturna in dissolvenza, PMREM riscritto nello stesso target ogni ~12 s solo durante le sfumature. Nel menu CIELO salta al momento dopo, CICLO DEL GIORNO sì/no. fps sul telefono da misurare.
-- [Elicottero della caserma](issues/48-elicottero-caserma.md): solo in guida libera, contro il varco sul muro di Corso Mattarella (intonaco chiaro, senza lesena) si entra nella Caserma Giannettino; fermi accanto all'elicottero si sale. Volo arcade con i comandi dell'auto (gas avanti, sterzo vira, boost sale, freno a mano scende), tetto 950 m, R o menu per atterrare sulla strada più vicina o in caserma. Modello in codice, suono del rotore col ticket 29; da provare sul telefono.
+- [Elicottero della caserma](issues/48-elicottero-caserma.md): solo in guida libera, contro il varco sul muro di Corso Mattarella (intonaco chiaro, senza lesena) si entra nella Caserma Giannettino; fermi accanto all'elicottero si sale. Volo arcade con i comandi dell'auto (gas avanti, sterzo vira, boost sale, freno a mano scende), tetto 950 m, R o menu per atterrare sulla strada più vicina o in caserma. Modello in codice, rotore sintetizzato (ticket 29); da provare sul telefono.
 - [Replay](issues/39-replay.md): nel rallentatore dello schianto tornano indietro anche traffico, rivali e auto in sosta spostate (prima restavano dove sono adesso e l'auto urtata spariva).
 
 ## Not yet specified
@@ -84,7 +85,6 @@ La spec della **v1 giocabile** di Inzaiamo (takedown stile Burnout in città ita
 
 - Traffico civile agli incroci (precedenze) e densità per preset: aperto nel [ticket 34](issues/34-traffico-incroci-densita.md).
 - Fardella e Mattarella fedeli al video dell'utente (palme sugli spartitraffico, tramonto, edifici e muro della caserma su Mattarella): aperto nel [ticket 35](issues/35-video-fardella-mattarella.md).
-- Audio: motori, sgommate, crash (bundle GDC di Sonniss), Web Audio e mix su mobile: aperto nel [ticket 29](issues/29-audio.md).
 - Garage e modelli delle auto: stile, provenienza, licenze, personalizzazione.
 - Ordine e taglio delle altre città (Palermo con la v1.1, poi Catania, Napoli, Roma) e quali circuiti per ognuna.
 - Terreno con dislivello: heightfield e strade sul profilo già fatti (`salita.bin`); guida rimisurata in salita e discesa aperta nel [ticket 30](issues/30-salita-guida-rimisurata.md).
@@ -105,7 +105,7 @@ La spec della **v1 giocabile** di Inzaiamo (takedown stile Burnout in città ita
   - [47 negozi con nomi inventati e distribuzione](issues/47-negozi-nomi-e-distribuzione.md);
   - [48 elicottero della caserma](issues/48-elicottero-caserma.md);
   - [49 città fedele alla mappa: zone vuote, funivia e strade](issues/49-citta-fedele-mappa.md);
-  - audio più realistico: nel ticket 29.
+  - audio più realistico: [ticket 29](issues/29-audio.md), risolto.
 - Incroci ripidi e vie a quote diverse a Erice e Casa Santa (resto del ticket 37): aperto nel [ticket 50](issues/50-incroci-ripidi-abitato.md).
 - [Fuat in scala](issues/42-scala-fuat.md): i GLB erano modellati sul veicolo fisico (4,4 m); Fuat ×0,77 (3,40 m) in grafica e scatola di collisione, ruote fisiche e massa invariate: guida identica. Masuki ×0,79 (3,66 m); ruote visive dentro i parafanghi (`wheelX`).
 - [Freno a mano](issues/38-freno-a-mano.md): girava meno dello sterzo (`drift` 0,85) e da piano non frenava; `drift` 1,5, `driftGrip` 0,075, `hbStop` sotto 36 km/h: inversione a 60 km/h 111° → 165° in 1 s, da 20 km/h si ferma in 4 m. Guida senza freno a mano identica.

@@ -575,9 +575,9 @@ export function embankments(chains: Chain[], hard: (x: number, z: number, skip: 
     return lo <= hi ? Math.min(hi, Math.max(lo, h)) : (lo + hi) / 2;
   };
 
-  const pos: number[] = [], col: number[] = [], outer: number[] = [];
+  const pos: number[] = [], col: number[] = [], outer: number[] = [], rail: number[] = [], railCol: number[] = [];
   type V = [number, number, number, number, number, number, number, number]; // x, z, quota, colore, in piano, bordo esterno
-  type Sec = { t: number[]; p: V[] };
+  type Sec = { t: number[]; p: V[]; rail: boolean };
   // Una sezione: fino a dove arriva (ostacolo o fine raccordo) e i suoi punti.
   const section = (E: Edge, own: number[], lim: number): Sec | null => {
     const [ox, oz, oy] = E.o, [nx, nz] = E.n;
@@ -613,7 +613,9 @@ export function embankments(chains: Chain[], hard: (x: number, z: number, skip: 
       if (i > 0 && Math.abs(y - oy) > 0.3 && Math.abs(y - oy) > 2 * tt && !(cut && w > 0.5 && tt > WCAP / WALL + 0.01)) c.copy(C_WALL);
       return [x, z, y, c.r, c.g, c.b, y <= 0.02 && h <= 0 ? 1 : 0, i === t.length - 1 && !stop ? 1 : 0];
     });
-    return { t, p };
+    // parapetto: muro di riporto nell'abitato più alto di 1,5 m, con almeno mezzo metro prima di un'altra strada
+    const rail = !cut && w > 0.5 && end > 0.5 && oy - Math.min(...p.map((v) => v[2])) > 1.5;
+    return { t, p, rail };
   };
   const c = new THREE.Color();
   const tri = (a: V, b: V, d: V) => {
@@ -650,8 +652,18 @@ export function embankments(chains: Chain[], hard: (x: number, z: number, skip: 
       if (!secOf.has(e)) secOf.set(e, section(e, ch.own, limOf.get(e)!));
       const S = secOf.get(e)!;
       if (S && prev && prevE) refine(prevE, prev, limOf.get(prevE)!, e, S, limOf.get(e)!, ch.own, 0);
+      if (S?.rail && prev?.rail && prevE) parapet(prevE, e);
       prev = S; prevE = S ? e : null;
     }
+  }
+  /** Parapetto in pietra in cima al muro di riporto (ticket 50): alto 1 m, largo 30 cm, fondato 3,2 m sotto il bordo
+   *  (dentro il muro 8:1 e la strada). Fuori da pos: la verifica della rete non lo conta come scarpata. */
+  function parapet(A: Edge, B: Edge) {
+    const c = (E: Edge, off: number, dy: number) => [E.o[0] + E.n[0] * off, E.o[2] + dy, E.o[1] + E.n[1] * off];
+    const [ai0, ai1, ao1, ao0] = [c(A, 0, -3.2), c(A, 0, 1), c(A, 0.3, 1), c(A, 0.3, -3.2)];
+    const [bi0, bi1, bo1, bo0] = [c(B, 0, -3.2), c(B, 0, 1), c(B, 0.3, 1), c(B, 0.3, -3.2)];
+    for (const [a, b, d, e] of [[ai0, bi0, bi1, ai1], [ai1, bi1, bo1, ao1], [ao1, bo1, bo0, ao0], [ai0, ai1, ao1, ao0], [bi0, bi1, bo1, bo0]])
+      for (const v of [a, b, d, a, d, e]) { rail.push(v[0], v[1], v[2]); railCol.push(C_WALL.r, C_WALL.g, C_WALL.b); }
   }
   // Dove due sezioni accanto finiscono a distanze molto diverse (un'altra strada di traverso), se ne aggiungono in mezzo.
   function refine(EA: Edge, A: Sec, la: number, EB: Edge, B: Sec, lb: number, own: number[], depth: number) {
@@ -667,7 +679,7 @@ export function embankments(chains: Chain[], hard: (x: number, z: number, skip: 
     }
     for (const t of strip(A, B)) tri(t[0], t[1], t[2]);
   }
-  return { outer, pos: Float32Array.from(pos), col: Float32Array.from(col), ground };
+  return { outer, pos: Float32Array.from(pos), col: Float32Array.from(col), ground, rail: Float32Array.from(rail), railCol: Float32Array.from(railCol) };
 }
 
 const arc = (p: Pt[]) => p.reduce<number[]>((s, q, i) => (s.push(i ? s[i - 1] + Math.hypot(q[0] - p[i - 1][0], q[1] - p[i - 1][1]) : 0), s), []);
