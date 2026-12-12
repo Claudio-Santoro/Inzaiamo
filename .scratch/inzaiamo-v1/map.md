@@ -112,6 +112,18 @@ La spec della **v1 giocabile** di Inzaiamo (takedown stile Burnout in città ita
 - [Freno a mano](issues/38-freno-a-mano.md): girava meno dello sterzo (`drift` 0,85) e da piano non frenava; `drift` 1,5, `driftGrip` 0,075, `hbStop` sotto 36 km/h: inversione a 60 km/h 111° → 165° in 1 s, da 20 km/h si ferma in 4 m. Guida senza freno a mano identica.
 - [Grafica delle auto](issues/43-grafica-auto.md): flotta procedurale di 4 sagome (berlina, utilitaria, SUV, furgone) con la stessa topologia, scelte per istanza (morph su InstancedMesh, attributi nello shader su BatchedMesh): +0 draw call, 728 → 564 triangoli, fari accesi di sera, scatole fisiche per sagoma; clearcoat sulle giocabili. Interni e pipeline Blender non fatti.
 
+- Richieste dell'utente del 2026-12-12, con i prompt in `prompt-ticket-53-62.md`:
+  - [53 logo e graffiti](issues/53-logo-e-graffiti.md) (sorgenti in `assets/master/logo/`);
+  - [54 menu in stile arcade](issues/54-menu-stile-arcade.md);
+  - [55 colonna sonora jazz fusion](issues/55-colonna-sonora-jazz-fusion.md);
+  - [56 città più realistica, più case](issues/56-citta-piu-realistica.md) (Google escluso, si cercano altre fonti);
+  - [57 panorama più nitido](issues/57-panorama-citta.md);
+  - [58 costa, spiaggia, acqua](issues/58-costa-spiaggia-acqua.md);
+  - [59 NOS](issues/59-nos-suono-ed-effetto.md);
+  - [60 suoni ed effetti di gara](issues/60-suoni-ed-effetti-gara.md);
+  - [61 fumo realistico](issues/61-fumo-realistico.md);
+  - [62 schermo grande e gamepad sul PC](issues/62-schermo-grande-e-gamepad.md).
+
 ## Out of scope
 
 - Marchi, loghi e modelli di auto reali senza licenza.
