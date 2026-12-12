@@ -1,7 +1,7 @@
 # Traffico civile: incroci, precedenze e densità
 
 Type: prototype
-Status: open
+Status: claimed
 Blocked by: 28
 
 ## Question
@@ -62,3 +62,47 @@ fisica su PC: 0,5 ms prima, 0,6–0,9 ms dopo con 14 auto.
 Determinismo: Chromium, Firefox e WebKit identici al bit, REF `bd3f1ed38bc3340c`.
 
 Restano: fps per preset sul telefono e traffico sulla SP31 (oggi va sui viali `v`, provinciali comprese: da guardare).
+
+### 2026-12-12: traffico in salita (SP31, SP3)
+
+Prova `tmp-vista/t34.html?dove=salita` (giocatore fermo a metà della SP3, `&g=3` all'imbocco da Via Argenteria). Contati
+anche gli scarti fra velocità comandata e vera e gli stacchi dalla quota della strada.
+
+Trovato:
+- **auto che saltellano e si fermano in salita**: si imponeva solo la velocità orizzontale e la scatola restava in piano;
+  sulla rampa lo spigolo picchiava, Jolt la sbalzava (fino a 2,3 m sopra la strada) e le toglieva fino a 15 m/s in un
+  passo. Entro 20 m dal giocatore lo scarto passava per un suo urto: l'auto veniva lasciata alla fisica e restava ferma
+  in corsia, con la coda dietro (30% di auto ferme all'imbocco della SP3).
+- **corsia larga come OSM**: il traffico usava `r.w` (11 m sulla SP3) e non `roadWidth` (6,5 m), quindi la corsia stava
+  a 2,75 m dal centro. Non era la causa dei salti, ma la fiancata sporgeva dal bordo.
+
+Fatto in `src/traffic.ts`:
+- larghezza da `roadWidth`, la stessa della strada disegnata (SP3 6,5 m, provinciali 9, Mattarella 7);
+- muso inclinato con la pendenza della corsia (`level` 2 m avanti e 2 m indietro);
+- velocità verticale comandata: pendenza × velocità più una molla verso `level + 0,6 + LIFT`;
+- `LIFT` = 15 cm di luce sotto la scatola sul binario, e il disegno scende di altrettanto (ruote sull'asfalto). Le auto
+  lasciate alla fisica poggiano sul fondo della scatola come prima;
+- la quota si legge all'inizio del passo: `GetPosition()` di Jolt è un temporaneo che le letture sulle altre auto
+  riscrivono. Usarla dopo faceva esplodere la molla.
+
+5 minuti simulati, 14 auto:
+
+| | urti falsi | stacchi > 1,5 m | auto ferme | rinate incastrate | velocità media | passo |
+|---|---|---|---|---|---|---|
+| salita, prima (3 min) | 2 | 90 campioni (max 2,3 m) | 11% | 3 | 40 km/h | 0,43 ms |
+| salita, dopo | 0 | 0 (max 1,0 m) | 0% | 1 | 45 km/h | 0,53 ms |
+| imbocco SP3, prima (3 min) | 5 | 30 | 30% | 11 | 31 km/h | 0,38 ms |
+| imbocco SP3, dopo | 0 | 1 (1,5 m) | 0% | 3 | 45 km/h | 0,55 ms |
+| salita, Ultra (22 auto) | 0 | 0 | 1% | 10 | 45 km/h | 0,86 ms |
+
+Nel centro, all'imbocco della minirotonda, i valori restano quelli del 9/12: Basso 1 rinata, 8% ferme; Medio 12 e 20%;
+Ultra 24 (prima 32) e 15%.
+Il passo cresce di circa 0,1 ms con 14 auto, per tre letture di `level` in più per auto.
+Determinismo: Chromium, Firefox e WebKit identici al bit, `REF` `730bee908eeeafb7` (`prova.html`).
+
+`npm test`: 6 su 7. "Carica, disegna, l'auto accelera" va in timeout anche sul codice di prima (`git stash`): con il
+rendering software oggi la pagina gira a ~7 fps e il clic sul menu non arriva.
+
+Restano:
+- fps per preset sul telefono (`?misura`, guida libera in città e sulla SP31);
+- uno scatto da vicino delle auto in salita: le ruote dovrebbero toccare la strada, ma non l'ho visto.
