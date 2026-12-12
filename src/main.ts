@@ -723,6 +723,16 @@ addEventListener('keydown', (e) => {
   else if (isKey('audio', e.code) && !e.repeat) toggleAudio();
 });
 onAppPause(() => { clearTouch(); if (started && !paused) openMenu(true); });
+const splashEl = document.getElementById('splash');
+if (splashEl) {
+  if (MISURA || reduceMotion.matches) splashEl.hidden = true;
+  else {
+    splashEl.classList.add('out');
+    const hideSplash = () => { splashEl.hidden = true; };
+    splashEl.addEventListener('transitionend', hideSplash, { once: true });
+    setTimeout(hideSplash, 240);
+  }
+}
 if (MISURA) play(-1); else openMenu(true); // ?misura parte da solo in guida libera, auto ferma
 
 
@@ -741,6 +751,7 @@ Object.assign(window, {
     addBoost: (n: number) => car.addBoost(n),
     place: (x: number, z: number, yaw: number) => car.place(x, z, yaw),
     heli: () => ({ on: heli.on(), ...heli.pose(), v: heli.speed(), calls: renderer.info.render.drawCalls }),
+    graffiti: () => city.graffiti,
     quality: () => quality.level,
     backend: () => (isWebGPU(renderer) ? 'webgpu' : 'webgl2'),
     tier: () => ASSET_TIER,

@@ -13,9 +13,25 @@ type Pt = [number, number];
 type P3 = [number, number, number];
 type Road3 = { name: string; w: number; pts: P3[]; oneway?: 1; alley?: 1; surf?: 'p' | 'c' };
 
+export type BuiltWallSeg = {
+  wi: number;
+  x0: number;
+  z0: number;
+  x1: number;
+  z1: number;
+  y0: number;
+  y1: number;
+  nx: number;
+  nz: number;
+  hw: number;
+  hWall: number;
+};
+
 export type UrbanProps = {
   /** Celle di culling: le spegne/accende cullCity (city.ts) insieme alle altre. */
   cull: CullCell[];
+  /** Segmenti di muro di cinta realmente costruiti (usati da graffiti.ts per garantire appoggio reale). */
+  builtWalls: BuiltWallSeg[];
   stats: {
     awnings: number;
     signs: number;
@@ -499,6 +515,7 @@ function buildWallsMesh(
   const byCell = new Map<string, { pos: number[]; col: number[] }>();
   const cDry1 = new THREE.Color('#b6aa94'), cDry2 = new THREE.Color('#9f9480'), cTop = new THREE.Color('#cfc4ae');
   let segCount = 0;
+  const builtWalls: BuiltWallSeg[] = [];
 
   const pushQuad = (buf: { pos: number[]; col: number[] }, a: number[], b: number[], c: number[], d: number[], col: THREE.Color) => {
     buf.pos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2], a[0], a[1], a[2], c[0], c[1], c[2], d[0], d[1], d[2]);
@@ -518,7 +535,8 @@ function buildWallsMesh(
       const steps = Math.max(1, Math.ceil(len / 12));
       const nx = -(bz - az) / len, nz = (bx - ax) / len;
       const hw = mx > 1200 ? 0.24 : 0.18; // muretti a secco più spessi a Casa Santa / SP31 / Erice
-      const hWall = mx > 4500 ? 1.35 : mx > 1200 ? 1.15 : 1.05;
+      // Muri di cinta industriali/portuali (Via Isola Zavorra wi=2/6, Via Libica wi=7): recinzione alta 2,25 m (ticket 53)
+      const hWall = wi === 2 || wi === 6 || wi === 7 ? 2.25 : mx > 4500 ? 1.35 : mx > 1200 ? 1.15 : 1.05;
       const col = (wi + i) % 2 === 0 ? cDry1 : cDry2;
 
       for (let s = 0; s < steps; s++) {
@@ -539,12 +557,13 @@ function buildWallsMesh(
         pushQuad(buf, a0, b0, B0, A0, col);
         pushQuad(buf, b1, a1, A1, B1, col);
         pushQuad(buf, A0, B0, B1, A1, cTop);
+        builtWalls.push({ wi, x0, z0, x1, z1, y0, y1, nx, nz, hw, hWall });
         segCount++;
       }
     }
   }
 
-  if (!byCell.size) return { obj: null, count: 0 };
+  if (!byCell.size) return { obj: null, count: 0, builtWalls };
   let totalVerts = 0;
   for (const b of byCell.values()) totalVerts += b.pos.length / 3;
 
@@ -570,7 +589,7 @@ function buildWallsMesh(
     cullBatches.push({ bm, ids: [iid], c, r: 420 + CELL * 0.71, vis: true, fc: c, br: g.boundingSphere!.radius });
     g.dispose();
   }
-  return { obj: bm, count: segCount };
+  return { obj: bm, count: segCount, builtWalls };
 }
 
 /** Costruisce tutti gli elementi 3D urbani, arredo, muretti, porto vivo e auto parcheggiate grafiche della Milestone 3. */
@@ -1046,7 +1065,7 @@ export function buildUrbanProps(
   addInstancedBatch(harborGeos, createHarborMaterial(), harborItems, 1100, false, 'porto');
   for (const g of harborGeos.values()) g.dispose();
 
-  return { stats, cull: cullBatches };
+  return { stats, cull: cullBatches, builtWalls: wallsBuilt.builtWalls ?? [] };
 }
 
 /** Auto in sosta in più sul bordo destro dei viali larghi di Fardella e del Lungomare (Milestone 3): [x, z, yaw, y] e colore.

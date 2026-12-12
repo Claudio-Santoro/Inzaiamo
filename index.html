@@ -9,6 +9,7 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="preload" href="/data/fardella.json" as="fetch" crossorigin />
     <link rel="preload" href="/fonts/saira-hud.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/icons/logo.webp" as="image" type="image/webp" />
     <link rel="icon" href="/icons/icon-192.png" />
     <link rel="apple-touch-icon" href="/icons/icon-192.png" />
     <title>Inzaiamo</title>
@@ -161,6 +162,19 @@
       @media (prefers-reduced-motion: reduce) { .btn, .lever, .btn.hand .ratchet { transition-duration: 1ms; } }
       .btn:focus-visible, #osm a:focus-visible { outline: 3px solid var(--citta); outline-offset: 3px; }
 
+      /* Schermata di avvio (ticket 53): visibile subito al primo paint mentre caricano Jolt, Three e la città. */
+      #splash { position: fixed; inset: 0; z-index: 20; display: grid; place-content: center; justify-items: center; gap: 18px;
+        padding: max(20px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+        background: radial-gradient(circle at 50% 44%, #181c24 0%, var(--night) 68%); transition: opacity 180ms var(--ease); }
+      #splash.out { opacity: 0; pointer-events: none; }
+      #splash.out .bar { animation: none; }
+      #splash[hidden] { display: none; }
+      #splash .brand-logo { width: min(76vw, 440px); max-height: 46vh; height: auto; object-fit: contain; filter: drop-shadow(0 6px 24px rgb(0 0 0 / 0.65)); }
+      #splash .bar { width: min(220px, 56vw); height: 6px; transform: skewX(-15deg); background: linear-gradient(90deg, var(--citta) 0 38%, var(--track) 0) 0 0 / 200% 100%; animation: gload 0.9s linear infinite; }
+      #splash p { font-size: 13px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; opacity: 0.85; }
+      body:has(#splash:not([hidden])) .hud { visibility: hidden; }
+      @media (prefers-reduced-motion: reduce) { #splash { transition-duration: 1ms; } #splash .bar { animation: none; } }
+
       /* Menu (ticket 25): sopra la città ferma, velo che scurisce a sinistra dove sta il testo. Eventi come schede da
          toccare (stesso velo e bordo dei comandi); il colore città solo sulla tacca accanto a TRAPANI. */
       #menu { position: fixed; inset: 0; display: grid; place-items: safe center; overflow-y: auto; /* safe: se è più alto dello schermo parte dall'alto e scorre */
@@ -173,7 +187,8 @@
       #menu .panel { width: min(100%, 1040px); display: grid; gap: 16px; justify-items: start; }
       #menu .head { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px 22px; }
       #menu .head > div { display: grid; gap: 6px; padding-bottom: 0.3em; }
-      #menu h1 { font-size: clamp(36px, min(7vw, 11vh), 72px); font-weight: 800; line-height: 0.9; letter-spacing: 0.01em; }
+      #menu h1.brand { margin: 0; line-height: 0; }
+      #menu .brand-logo { display: block; height: clamp(56px, min(11vw, 17vh), 104px); width: auto; max-width: 100%; filter: drop-shadow(0 2px 8px rgb(0 0 0 / 0.65)); }
       #menu .label { font-size: 12px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; margin-bottom: -10px; }
       #menu .city { display: inline-flex; align-items: center; gap: 10px; font-size: 14px; letter-spacing: 0.2em; }
       #menu .city::before { content: ''; width: 28px; height: 6px; background: var(--citta); transform: skewX(-15deg); }
@@ -283,6 +298,11 @@
     </style>
   </head>
   <body>
+    <div id="splash" class="shadow" role="status" aria-live="polite">
+      <img class="brand-logo" src="/icons/logo.webp" alt="Inzaiamo" width="680" height="327" fetchpriority="high" />
+      <div class="bar" aria-hidden="true"></div>
+      <p data-i18n="loading">Caricamento Trapani…</p>
+    </div>
     <div id="game"></div>
     <div id="speed-lines" aria-hidden="true"></div>
     <div class="hud shadow">
@@ -312,7 +332,7 @@
     </div>
     <div id="menu" class="shadow" hidden>
       <div class="panel" id="menu-main">
-        <header class="head"><h1>INZAIAMO</h1><div><p class="city">TRAPANI</p><p id="progress"></p></div></header>
+        <header class="head"><h1 class="brand"><img class="brand-logo" src="/icons/logo.webp" alt="Inzaiamo" width="680" height="327" /></h1><div><p class="city">TRAPANI</p><p id="progress"></p></div></header>
         <div id="ingame"><button type="button" class="opt" id="opt-resume" data-i18n="resume"></button><button type="button" class="opt" id="opt-land-road" data-i18n="landRoad"></button><button type="button" class="opt" id="opt-land-base" data-i18n="landBase"></button><button type="button" class="opt" id="opt-restart" data-i18n="restart"></button><button type="button" class="opt" id="opt-exit" data-i18n="exit"></button></div>
         <h2 class="label" id="play-label" data-i18n="play"></h2>
         <div id="events" role="group" aria-labelledby="play-label"></div>

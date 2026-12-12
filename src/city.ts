@@ -12,6 +12,7 @@ import { detailMaterial } from './ground';
 import { addLandmarks, isReplacedByLandmark } from './landmarks';
 import { buildVegetation, type Vegetation, type Species } from './vegetation';
 import { buildUrbanProps, extraParkedSpots } from './urbanProps';
+import { buildGraffiti } from './graffiti';
 import { cullCells, mergeContiguousCells, type CullCell } from './graphics';
 import { buildGuardrails, buildSignGeometries, createStreetHardwareMaterial, mapToSteelUV, placeItalianSigns, SIGN, type SignKind } from './signage';
 import { hazeColor, reflectSky, reflectSkyOnSea } from './sky';
@@ -335,7 +336,8 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
   // celle da 600 m spente oltre ~1,8 km: lì la nebbia (fogFar 1800) li ha già cancellati e da Erice c'è lo skyline HLOD
   scene.add(split(shown, facadeMaterial(), 1400, true, 600, 'edifici'));
   // la sagoma della città resta visibile fino alla foschia; le Mura di Tramontana stanno fuori da strade e marciapiedi
-  const lmk = addLandmarks(scene, level, (x, z) => drive.all(x, z).length > 0 || hard.top(x, z) !== null, SEA_Y);
+  const paved = (x: number, z: number) => drive.all(x, z).length > 0 || hard.top(x, z) !== null;
+  const lmk = addLandmarks(scene, level, paved, SEA_Y);
 
   world.pumpMeshQueue(Infinity); // tutte subito (suolo, marciapiedi, edifici): con un tetto, l'ultima restava in coda
 
@@ -369,7 +371,11 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
   // Mura di Tramontana (Milestone 5): solide, aggiunte in coda come le piante
   world.createStaticCompound(lmk.solid.map(([x, y, z, hx, hy, hz, a]) => ({ x, y, z, hx, hy, hz, rotation: yq(a) })));
   // Volumetria 3D urbana, micro-arredo italiano, muretti a secco, auto in sosta grafiche e Porto vivo (Milestone 3, solo grafica).
-  cullBatches.push(...buildUrbanProps(data, roads3, scene, level, (x, z) => drive.all(x, z).length > 0, SEA_Y).cull);
+  const urban = buildUrbanProps(data, roads3, scene, level, (x, z) => drive.all(x, z).length > 0, SEA_Y);
+  cullBatches.push(...urban.cull);
+  // Graffiti Inzaiamo solo su muri naturalmente vuoti (muri di sostegno, muri di cinta: ticket 53, +1 draw call max).
+  const graf = buildGraffiti(data, scene, level, paved, urban.builtWalls, soft);
+  cullBatches.push(...graf.cull);
 
   // Partenza: a metà del tratto più lungo di Via Fardella, rivolti lungo la strada.
   const fardella = data.roads.filter((r) => r.name.includes('Fardella') && r.pts.length > 1)
@@ -378,7 +384,7 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
   const [x0, z0] = fardella.pts[m], [x1, z1] = fardella.pts[m + 1];
   const treeY = trees.map(([x, z]): [number, number, number] => [x, z, level(x, z)]);
   // debug: tutto quello che serve alla verifica della rete (tests/rete.ts)
-  return { x: x0, z: z0, heading: Math.atan2(-(z1 - z0), x1 - x0), level, salita, stepProps: (h: number, x: number, y: number, z: number, yaw: number, vx: number, vz: number) => { cars.step(x, y, z, Math.hypot(vx, vz)); return props.step(h, x, y, z, yaw, vx, vz); }, resetProps: () => { props.reset(); cars.reset(); }, brokenProps: props.broken, movedCars: cars.moved, replayTrack: cars.track, updateLandmarks: lmk.update, setLampGlow: (n: number) => { lampGlow.visible = n > 0.15; glowMat.opacity = Math.min(0.85, n * 0.8); }, debug: { net, parts: details.parts, soft, chains: details.chains, lamps: lamps as [number, number, number, number][], trees: treeY, vegSolid: veg.solid, vegStats: veg.stats, parked: parked as [number, number, number, number][], hillSolid, H: terrain.H, land: polys, data } };
+  return { x: x0, z: z0, heading: Math.atan2(-(z1 - z0), x1 - x0), level, salita, graffiti: graf.spots, stepProps: (h: number, x: number, y: number, z: number, yaw: number, vx: number, vz: number) => { cars.step(x, y, z, Math.hypot(vx, vz)); return props.step(h, x, y, z, yaw, vx, vz); }, resetProps: () => { props.reset(); cars.reset(); }, brokenProps: props.broken, movedCars: cars.moved, replayTrack: cars.track, updateLandmarks: lmk.update, setLampGlow: (n: number) => { lampGlow.visible = n > 0.15; glowMat.opacity = Math.min(0.85, n * 0.8); }, debug: { net, parts: details.parts, soft, chains: details.chains, lamps: lamps as [number, number, number, number][], trees: treeY, vegSolid: veg.solid, vegStats: veg.stats, parked: parked as [number, number, number, number][], hillSolid, H: terrain.H, land: polys, data } };
 }
 
 const concat = (...a: ArrayLike<number>[]) => { const out = new Float32Array(a.reduce((s, x) => s + x.length, 0)); let o = 0; for (const x of a) { out.set(x, o); o += x.length; } return out; };
