@@ -1,7 +1,7 @@
 # Incroci ripidi e vie a quote diverse a Erice e Casa Santa
 
 Type: task
-Status: open
+Status: resolved
 
 ## Question
 
@@ -33,6 +33,20 @@ Fatto quando:
 - `npm run salita` rigenerato;
 - determinismo identico (nuovo `REF` in `prova.html`);
 - `npm test` è verde.
+
+## Answer
+
+- **Muri di sostegno nell'abitato** (`embankments`, predicato `walled`): la ripidità cresce con continuità col
+  dislivello (1 m → 3 m). Riporto a muro 8:1; scavo a muro fino a 3 m, poi pendio 1:2. Il colore pietra va solo sul
+  muro.
+- **Muri a piombo** (`skirts`) sotto i bordi che restavano sospesi: "sospeso" da 757 a 0.
+- **Parapetti in pietra** (alti 1 m, larghi 30 cm, con collisione) in cima ai muri di riporto dell'abitato oltre
+  1,5 m: senza, a Casa Santa si cadeva da 3 m.
+- `oneFace` scarta i triangoli degeneri in float32 (Jolt rifiutava un intero blocco di collisioni).
+- Verifica della rete: da 1665 a **884 difetti**, oltre 2 m da 83 a **10**. Nell'abitato ne restano 3, tutti
+  "scarpata" agli angoli convessi dei marciapiedi: passano al [ticket 52](52-scarpate-angoli-convessi.md).
+- Piloti al 100% (Casa Santa salute 97 con una retromarcia nell'incrocio acuto, SP31 salute 100); `REF`
+  `80c1e54b2ce97f44`; `npm test` 7/7.
 
 ## Comments
 

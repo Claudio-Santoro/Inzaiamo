@@ -62,6 +62,7 @@ La spec della **v1 giocabile** di Inzaiamo (takedown stile Burnout in città ita
 - [Ciclo del giorno](issues/46-ciclo-del-giorno.md): mattina (nuova), pomeriggio, tramonto e sera si susseguono col tempo di gioco, 4 minuti per momento (16 per un giorno): luce, cielo, foschia e bagnato interpolati, cupola notturna in dissolvenza, PMREM riscritto nello stesso target ogni ~12 s solo durante le sfumature. Nel menu CIELO salta al momento dopo, CICLO DEL GIORNO sì/no. fps sul telefono da misurare.
 - [Elicottero della caserma](issues/48-elicottero-caserma.md): solo in guida libera, contro il varco sul muro di Corso Mattarella (intonaco chiaro, senza lesena) si entra nella Caserma Giannettino; fermi accanto all'elicottero si sale. Volo arcade con i comandi dell'auto (gas avanti, sterzo vira, boost sale, freno a mano scende), tetto 950 m, R o menu per atterrare sulla strada più vicina o in caserma. Modello in codice, rotore sintetizzato (ticket 29); da provare sul telefono.
 - [Replay](issues/39-replay.md): nel rallentatore dello schianto tornano indietro anche traffico, rivali e auto in sosta spostate (prima restavano dove sono adesso e l'auto urtata spariva).
+- [Incroci ripidi nell'abitato](issues/50-incroci-ripidi-abitato.md): muri di sostegno (riporto 8:1, scavo a muro fino a 3 m poi 1:2), muri a piombo sotto i bordi sospesi, parapetti in pietra sui riporti oltre 1,5 m. Rete da 1665 a 884 difetti, oltre 2 m da 83 a 10 (3 nell'abitato, ticket 52); piloti al 100%; `REF` `80c1e54b2ce97f44`.
 
 ## Not yet specified
 
@@ -106,7 +107,7 @@ La spec della **v1 giocabile** di Inzaiamo (takedown stile Burnout in città ita
   - [48 elicottero della caserma](issues/48-elicottero-caserma.md);
   - [49 città fedele alla mappa: zone vuote, funivia e strade](issues/49-citta-fedele-mappa.md);
   - audio più realistico: [ticket 29](issues/29-audio.md), risolto.
-- Incroci ripidi e vie a quote diverse a Erice e Casa Santa (resto del ticket 37): aperto nel [ticket 50](issues/50-incroci-ripidi-abitato.md).
+- Scarpate agli angoli convessi dei marciapiedi in salita (resto del ticket 50, 3 difetti oltre 2 m nell'abitato): aperto nel [ticket 52](issues/52-scarpate-angoli-convessi.md).
 - [Fuat in scala](issues/42-scala-fuat.md): i GLB erano modellati sul veicolo fisico (4,4 m); Fuat ×0,77 (3,40 m) in grafica e scatola di collisione, ruote fisiche e massa invariate: guida identica. Masuki ×0,79 (3,66 m); ruote visive dentro i parafanghi (`wheelX`).
 - [Freno a mano](issues/38-freno-a-mano.md): girava meno dello sterzo (`drift` 0,85) e da piano non frenava; `drift` 1,5, `driftGrip` 0,075, `hbStop` sotto 36 km/h: inversione a 60 km/h 111° → 165° in 1 s, da 20 km/h si ferma in 4 m. Guida senza freno a mano identica.
 - [Grafica delle auto](issues/43-grafica-auto.md): flotta procedurale di 4 sagome (berlina, utilitaria, SUV, furgone) con la stessa topologia, scelte per istanza (morph su InstancedMesh, attributi nello shader su BatchedMesh): +0 draw call, 728 → 564 triangoli, fari accesi di sera, scatole fisiche per sagoma; clearcoat sulle giocabili. Interni e pipeline Blender non fatti.
