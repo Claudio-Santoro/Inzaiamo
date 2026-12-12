@@ -57,6 +57,7 @@ if (q.has('profilo')) {
   throw new Error('profilo fatto');
 }
 let air = 0, airMax = 0, airRun = 0, rollMax = 0, rollAt = '', vTop = 0;
+let back = 0, slow = 0, manovre = 0; // fermo contro un ostacolo mentre accelera: 2 s di retromarcia (da fermo il freno è la retro)
 let small = 0, seg = 0, n = 0, prev = null, pv = null, h0 = car.health(), minGap = Infinity, stuck = 0, lastSeg = 0, lastMove = 0;
 const VMAX = +(q.get('v') ?? 17), TR = q.get('tr')?.split(',').map(Number);
 while (n < 60 * 900 && seg < dense.length - 3) {
@@ -71,7 +72,11 @@ while (n < 60 * 900 && seg < dense.length - 3) {
     let k = seg + 1; while (k < dense.length - 1 && Math.hypot(dense[k][0] - p.x, dense[k][1] - p.z) < look) k++;
     const e = Math.atan2(dense[k][0] - p.x, dense[k][1] - p.z) - p.yaw, err = Math.atan2(Math.sin(e), Math.cos(e));
     const v = car.speed(), lim = Math.abs(err) > 0.5 || turn > 0.5 ? 6 : turn > 0.25 ? 10 : VMAX;
-    car.step({ gas: v < lim - 2 ? 1 : 0, brake: v > lim + 1 ? 0.6 : 0, steer: Math.max(-1, Math.min(1, -err * 2.2)), handbrake: false, reset: false }, h); n++;
+    const gas = v < lim - 2 ? 1 : 0;
+    slow = gas && v < 0.5 ? slow + 1 : 0;
+    if (slow > 60 && !back) { back = 120; manovre++; }
+    if (back) { back--; slow = 0; car.step({ gas: 0, brake: back < 118 && v > -2 ? 1 : 0, steer: Math.max(-1, Math.min(1, err * 2.2)), handbrake: false, reset: false }, h); n++; }
+    else car.step({ gas, brake: v > lim + 1 ? 0.6 : 0, steer: Math.max(-1, Math.min(1, -err * 2.2)), handbrake: false, reset: false }, h), n++;
     const s = car.pose(), vel = prev ? [(s.x - prev.x) / h, (s.y - prev.y) / h, (s.z - prev.z) / h] : null;
     if (vel && pv && n > 90) {
       const acc = Math.hypot(vel[0] - pv[0], vel[1] - pv[1], vel[2] - pv[2]) / h;
@@ -92,7 +97,7 @@ while (n < 60 * 900 && seg < dense.length - 3) {
   if (seg > lastSeg) { lastSeg = seg; lastMove = n; } else if (n - lastMove > 60 * 20) { log.push(`fermo a seg ${seg}`); break; }
   if (n % 1800 === 0) { const p = car.pose(); log.push(`${n / 60}s ${(100 * seg / dense.length).toFixed(0)}% pos ${p.x.toFixed(0)},${p.z.toFixed(0)} y ${p.y.toFixed(1)} v ${(car.speed() * 3.6).toFixed(0)}`); }
 }
-log.push(`fine a ${(n / 60).toFixed(0)} s, ${(100 * seg / dense.length).toFixed(0)}% del percorso, scarto minimo auto-superficie ${minGap.toFixed(2)} m, salute ${car.health().toFixed(0)}`);
+log.push(`fine a ${(n / 60).toFixed(0)} s, ${(100 * seg / dense.length).toFixed(0)}% del percorso, scarto minimo auto-superficie ${minGap.toFixed(2)} m, salute ${car.health().toFixed(0)}, manovre in retromarcia ${manovre}`);
 log.push(`in aria ${(air / 60).toFixed(1)} s in tutto, al massimo ${(airMax / 60).toFixed(2)} s di fila; rollio massimo ${rollMax.toFixed(0)}° (${rollAt}); velocità massima ${(vTop * 3.6).toFixed(0)} km/h`);
 log.push(`scossoni sopra 3 g: ${small}; urti sopra 8 g e danni: ${hits.length}`, ...hits.slice(0, 400));
 window.__log = log; window.__done = true;

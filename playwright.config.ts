@@ -1,7 +1,7 @@
 import { defineConfig } from '@playwright/test';
 
-// ponytail: usa il Chromium già in cache (rev. 1228). Per quello "giusto": npx playwright install chromium, poi togli executablePath.
-const CHROME = process.env.CHROME ?? `${process.env.HOME}/.cache/ms-playwright/chromium-1228/chrome-linux64/chrome`;
+// Il Chromium di Playwright (npx playwright install chromium firefox webkit); CHROME=<percorso> per usarne un altro.
+const CHROME = process.env.CHROME;
 
 export default defineConfig({
   testDir: 'tests',

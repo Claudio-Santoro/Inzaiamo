@@ -257,7 +257,7 @@ for (let i = 0; i < s2RGB.length; i += 3) {
 
 // Codifica terreno-s2.jpg via Chromium (già presente in devDependencies): ~70 KB contro ~400 KB in PNG.
 const s2Png = encodePNG(s2RGB, W, H);
-const browser = await chromium.launch({ executablePath: `${os.homedir()}/.cache/ms-playwright/chromium-1228/chrome-linux64/chrome` });
+const browser = await chromium.launch({ executablePath: process.env.CHROME });
 const page = await browser.newPage();
 const b64 = await page.evaluate(async (pngB64) => {
   const img = new Image();

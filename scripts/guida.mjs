@@ -5,7 +5,7 @@ import { chromium } from '@playwright/test';
 import os from 'node:os';
 
 const URL = process.env.URL ?? 'http://localhost:5173';
-const CHROME = `${os.homedir()}/.cache/ms-playwright/chromium-1228/chrome-linux64/chrome`; // vedi playwright.config.ts
+const CHROME = process.env.CHROME; // vedi playwright.config.ts
 const over = JSON.parse(process.argv[2] ?? '{}');
 const b = await chromium.launch({ executablePath: CHROME });
 const p = await b.newPage();

@@ -7,7 +7,7 @@ import os from 'node:os';
 import { readFileSync } from 'node:fs';
 
 const URL = process.env.URL ?? 'http://localhost:5173';
-const CHROME = `${os.homedir()}/.cache/ms-playwright/chromium-1228/chrome-linux64/chrome`; // vedi playwright.config.ts
+const CHROME = process.env.CHROME; // vedi playwright.config.ts
 const ENGINES = { chromium: [chromium, { executablePath: CHROME }], firefox: [firefox, {}], webkit: [webkit, {}] };
 
 const want = process.argv.slice(2).length ? process.argv.slice(2) : Object.keys(ENGINES);

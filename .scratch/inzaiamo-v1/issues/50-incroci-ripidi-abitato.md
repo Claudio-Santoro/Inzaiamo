@@ -113,3 +113,19 @@ Fatto quando:
   I 10 oltre 2 m sono tutti "scarpata", da 2,00 a 3,84 m; i peggiori a x 3925.9 z −961.5 (3,84 m), x 3931.3 z −962.0
   (3,58 m), x 2557.2 z −415.2 (3,30 m), x 2326.3 z −582.0 (2,74 m).
   Resta aperto: le 10 scarpate oltre 2 m; i piloti della salita e la guida a Erice non sono rimisurati.
+
+- 2026-12-12 (Claude, sessione 4): **parapetti sui muri di riporto** (`parapet` in `embankments`, nel commit cacd899).
+  Con i muri di sostegno il pilota di Casa Santa si fermava al 31%: nell'incrocio ad angolo acuto a (2352, −263) la
+  svolta di ~145° lo portava oltre il marciapiede, giù da un muro di riporto di 3 m (prima c'era un pendio percorribile).
+  Scelta dell'utente: parapetto in pietra alto 1 m e largo 30 cm, con collisione, sul bordo esterno dove il riporto
+  nell'abitato supera 1,5 m (e c'è almeno mezzo metro prima di un'altra strada). Fuori da `soft`: la verifica della rete
+  resta a 884 difetti.
+  Il pilota (`tmp-vista/auto2.html`) ora fa manovra: fermo da 1 s con il gas, fino a 2 s di retromarcia a ≤ 7 km/h con
+  lo sterzo invertito (il kit ingrana la retro solo dopo un rilascio dei pedali).
+  | Pilota | Arrivo | Salute | Retromarce |
+  |---|---|---|---|
+  | Casa Santa | 100% | 97 | 1 (nell'incrocio acuto) |
+  | SP31 | 100% | 100 | 0 |
+  Nuovo `REF` 80c1e54b2ce97f44, identico in Chromium, Firefox e WebKit; `npm test` 7/7 (il primo da solo: in parallelo
+  con un'altra sessione andava in timeout). Browser: quelli di Playwright (Chromium 1248), non più il 1228.
+  Resta aperto: le 3 scarpate oltre 2 m nell'abitato, (2557, −415), (2326, −582), (3277, 53).
