@@ -92,6 +92,35 @@ campioni di motore (granulare o crossfade per giri), sgommate e crash registrati
 - Prossimo passo: decide l'ascolto di C. Se piace, entra nel gioco al posto della sintesi (tutte le auto, timbro per
   auto con filtri e pitch, oppure la sola Tanky che ha un 6 cilindri) e si aggiorna la risposta sotto.
 
+### 2026-12-12: scelto il motore C, urti registrati per ogni tipo
+
+- L'utente approva il motore C (Supra). Non è ancora nel gioco: manca la scelta fra tutte le auto (timbro per auto) e
+  la sola Tanky.
+- Urti: 13 nuovi file CC0, tutti registrazioni di oggetti veri con provenienza dichiarata (fonti e tagli in
+  `assets/master/audio/CREDITS.md`), 201 KB in tutto con i 4 vecchi, scaricati dopo il primo tocco. In `src/audio.ts`:
+  urto leggero = lamiera; medio = cofano + rottami; forte = Peugeot 406 contro Ford KA dall'abitacolo + rottami;
+  auto distrutta (`audio.wreck()`, nuovo) = lo stesso schianto da fuori + crollo di detriti; vetro sfondato = finestrino
+  d'auto rotto (3 varianti), incrinato = faro; palo, semaforo, cartello = palo d'acciaio o cartello (3 varianti).
+  Finché non arrivano, o se il browser non decodifica Opus, resta la sintesi.
+- `/audio.html`: un pulsante per tipo di urto, che chiama le stesse funzioni del gioco.
+- All'ascolto la serie non piace: troppi oggetti qualsiasi (ferraglia, altalena, cartello). Sostituita con gli effetti
+  da film della Sunset Editorial Library (CC0, craigsmith): auto contro albero, scontro fra due auto, auto contro
+  cabine telefoniche, lamiera da foley, vetri, cassetta delle lettere per i pali. 15 file, 180 KB; resta il faro.
+  Scartati in CC-BY: suoni fatti con l'IA, montaggi con materiale non commerciale, macchinine.
+- Seconda bocciatura: nel palo si sente una voce (era una scena di film di 36 s), e lamiera e vetri non sono fedeli.
+  Terza serie: lamiera e vetri da uno scuolabus vero distrutto con un muletto (kyles #451665), schianto forte da film
+  con vetri, palo = lamiera più corrimano d'acciaio che risuona. 12 file, ~120 KB. Ogni taglio passa da un rilevatore di
+  voce in Node, tarato sul vecchio palo.
+- Motore C nel gioco su tutte le auto (scelta dell'utente), timbro per auto dai `PROFILES` relativo alla Tanky:
+  altezza (basePitch, attenuata con esponente 0,6), passa-basso (cutoffBase + cutoffGas), risonanza del vano motore
+  (formant1, +5 dB); restano per auto fischio di trasmissione e scoppiettio in rilascio. Misura a 4 000 giri: Fuat la
+  più brillante, Masuki la più cupa. Finché i 10 loop non arrivano suona la sintesi, poi gli oscillatori si fermano.
+  CPU dell'audio di gioco su PC: 4,25% di un core con C, 3,65% con la sintesi. Rivali ancora in sintesi.
+- All'ascolto "sembrano tutti uguali": i ritocchi derivati dai profili della sintesi erano troppo piccoli. Ora ogni auto
+  ha un carattere esplicito (`PROFILES[id].rec`): saturazione → passa-alto → risonanza → passa-basso, altezza piena e
+  volume d'uscita misurato. Fuat sottile e nasale (bassi ~11%, acuti 15%), Porcedes ruvida (bassi 21–32%, acuti 10–12%),
+  Masuki cupa (bassi 41–62%, acuti 1–3%), Tanky il 6 cilindri com'è (bassi 30–39%, acuti 4–8%); livelli entro ±3 dB.
+
 ## Answer
 
 La v1 esce **ibrida**: urti con la lamiera registrata (CC0, 39 KB, dopo il primo tocco), tutto il resto in sintesi.

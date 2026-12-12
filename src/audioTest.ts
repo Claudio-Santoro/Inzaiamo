@@ -1,24 +1,25 @@
 // Pagina audio.html (ticket 29): confronto ascoltabile sintesi (src/audio.ts) contro campioni registrati, peso dei
 // campioni e CPU audio misurata con un OfflineAudioContext (20 s resi il più in fretta possibile: tempo / 20 s = quota
 // di un core occupata dall'audio). Pagina di prova: nel gioco non entra.
-import { createAudio, GEARS } from './audio';
+import { createAudio, engineUrl, ENGINE_RPM, GEARS, sampleEngine } from './audio';
+import type { CarId } from './carModel';
 
 // Campioni in public/audio-prova/ (licenze in CREDITS). Motore: loop a giri costanti, ripitchati e incrociati.
 // Giri stimati dall'altezza dello scoppio (4 cilindri: 2 scoppi per giro), loop di 2 s con giunzione incrociata.
 // C: Toyota Supra 6 cilindri turbo al banco prova (editboy23 #496171), 10 loop da 918 a 8 196 giri ricavati con
 // scripts/build-motore.mjs dalla rampa di giri (stirata perché i giri restino fermi in ogni loop).
-type Kind = 'synth' | 'samples' | 'supra';
+type Kind = 'synth' | 'samples' | 'supra' | CarId; // un'auto = il gioco com'è, col timbro di quell'auto
+const isCar = (k: Kind): k is CarId => ['fuat', 'porcedes', 'masuki', 'tanky'].includes(k);
 const ENGINES: Record<'samples' | 'supra', { url: string; rpm: number }[]> = {
   samples: [
     { url: '/audio-prova/motore-0760.webm', rpm: 760 },
     { url: '/audio-prova/motore-2040.webm', rpm: 2040 },
     { url: '/audio-prova/motore-2450.webm', rpm: 2450 },
   ],
-  supra: [918, 1451, 2424, 3249, 4292, 5033, 5961, 6689, 7569, 8196].map((rpm) => ({ url: `/audio-prova/supra-${String(rpm).padStart(4, '0')}.webm`, rpm })),
+  supra: ENGINE_RPM.map((rpm) => ({ url: engineUrl(rpm), rpm })),
 };
-const CRASHES = ['lamiera-1', 'lamiera-2', 'lamiera-3', 'cofano', 'schianto-int', 'schianto-ext', 'rottami-1', 'rottami-2', 'rottami-3', 'crollo', 'vetro-1', 'vetro-2', 'vetro-3', 'faro', 'palo', 'cartello-1', 'cartello-2'].map((n) => `/audio-prova/${n}.webm`); // solo per il peso
-const SKID = ''; // nessuna derapata CC0 verificata: nella prova B la derapata non si sente
-const CREDITS = 'CC0 da Freesound: motore B microman502 #865228, motore C editboy23 #496171, urti: lamiera harrisonlace #798843, cofano LPA134 #329516, schianto PauliusI #346300 e #346299, vetri vestibule-door #669718, thecommondanger #587928, faro tonu.muzic #877216, rottami SamsterBirdies #587443, crollo xkeril #703247, palo colorsCrimsonTears #531378, cartelli robin.kaf #711881 e FolkaHarrie #209756. Opus 64 kbit/s mono.';
+const CRASHES = ['colpo-1', 'colpo-2', 'lamiera-1', 'lamiera-2', 'lamiera-3', 'schianto', 'detriti', 'vetro-1', 'vetro-2', 'vetro-3', 'faro', 'palo-1'].map((n) => `/audio-prova/${n}.webm`); // solo per il peso
+const CREDITS = 'CC0 da Freesound: motore B microman502 #865228, motore C editboy23 #496171, urti: scuolabus kyles #451665, schianto craigsmith #675901, detriti craigsmith #675844, palo yfjesse #734237, faro tonu.muzic #877216. Opus 64 kbit/s mono.';
 
 const $ = (id: string) => document.getElementById(id)!;
 $('crediti').textContent = CREDITS || '—';
@@ -28,34 +29,6 @@ function rpmOf(v: number, gas: number) {
   let g = 1; while (g < GEARS.length - 1 && v > GEARS[g]) g++;
   const k = Math.max(0, Math.min(1, (v - GEARS[g - 1]) / (GEARS[g] - GEARS[g - 1])));
   return 850 + k * 5500 * (g === 1 ? 0.92 : 1) + gas * 480;
-}
-
-/** Motore a campioni: ogni loop suona a velocità rpm/giri registrati; i due loop più vicini si incrociano a potenza costante. */
-function sampleEngine(ctx: BaseAudioContext, ENGINE: { rpm: number }[], bufs: AudioBuffer[], out: AudioNode) {
-  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.connect(out);
-  const vol = ctx.createGain(); vol.connect(lp);
-  const voices = bufs.map((b) => {
-    const s = ctx.createBufferSource(), g = ctx.createGain();
-    s.buffer = b; s.loop = true; g.gain.value = 0; s.connect(g).connect(vol); s.start();
-    return { s, g };
-  });
-  let skid: GainNode | null = null;
-  return {
-    addSkid(b: AudioBuffer) { const s = ctx.createBufferSource(); s.buffer = b; s.loop = true; skid = ctx.createGain(); skid.gain.value = 0; s.connect(skid).connect(out); s.start(); },
-    set(rpm: number, gas: number, slip: number, t = ctx.currentTime) {
-      let i = 0; while (i < ENGINE.length - 2 && rpm > ENGINE[i + 1].rpm) i++;
-      const a = ENGINE[i], b = ENGINE[Math.min(i + 1, ENGINE.length - 1)];
-      const x = b === a ? 0 : Math.max(0, Math.min(1, (rpm - a.rpm) / (b.rpm - a.rpm)));
-      voices.forEach((v, j) => {
-        const w = j === i ? Math.cos(x * Math.PI / 2) : j === i + 1 ? Math.sin(x * Math.PI / 2) : 0;
-        v.g.gain.setTargetAtTime(w, t, 0.03);
-        v.s.playbackRate.setTargetAtTime(rpm / ENGINE[j].rpm, t, 0.03);
-      });
-      vol.gain.setTargetAtTime(0.25 + gas * 0.35, t, 0.04);
-      lp.frequency.setTargetAtTime(1800 + gas * 6000, t, 0.04);
-      skid?.gain.setTargetAtTime(Math.min(1, Math.max(0, slip - 2.2) / 7.5) * 0.6, t, 0.04);
-    },
-  };
 }
 
 const cache = new Map<string, ArrayBuffer>();
@@ -75,22 +48,25 @@ let live: AudioContext | null = null, stopFn: (() => void) | null = null;
 const comp = (ctx: BaseAudioContext) => {
   const c = ctx.createDynamicsCompressor(); c.threshold.value = -10; c.ratio.value = 4; c.connect(ctx.destination); return c;
 };
-const synth = createAudio(); // stesso motore del gioco: il suo AudioContext nasce al primo tocco
+const synth = createAudio(undefined, false); // A: la sintesi del gioco; il suo AudioContext nasce al primo tocco
+const game = createAudio(); // il gioco com'è: motore C col timbro dell'auto, urti registrati
 
 async function play(kind: Kind) {
   stopFn?.();
   const s = { v: 0 };
   let step: (t: number, dt: number) => void, cleanup = () => {};
-  if (kind === 'synth') {
-    synth.start(); await (synth.context() as AudioContext).resume();
-    step = (t, dt) => { const { gas, slip } = drive(t, s, dt); synth.update(s.v, gas, slip); };
+  const a = kind === 'synth' ? synth : isCar(kind) ? game : null;
+  if (a) {
+    a.start(); await (a.context() as AudioContext).resume();
+    if (isCar(kind)) { game.setCar(kind); for (let i = 0; i < 50 && !game.engineReady(); i++) await new Promise((r) => setTimeout(r, 100)); }
+    step = (t, dt) => { const { gas, slip } = drive(t, s, dt); a.update(s.v, gas, slip); };
   } else {
+    if (kind === 'synth' || isCar(kind)) return; // per TypeScript: qui restano B e C
     const list = ENGINES[kind];
     live ??= new AudioContext(); await live.resume();
     const out = live.createGain(); out.connect(comp(live));
-    const eng = sampleEngine(live, list, await Promise.all(list.map((e) => load(live!, e.url))), out);
-    if (SKID) eng.addSkid(await load(live, SKID));
-    step = (t, dt) => { const { gas, slip } = drive(t, s, dt); eng.set(rpmOf(s.v, gas), gas, slip); };
+    const eng = sampleEngine(live, list.map((e) => e.rpm), await Promise.all(list.map((e) => load(live!, e.url))), out);
+    step = (t, dt) => { const { gas } = drive(t, s, dt); eng.set(rpmOf(s.v, gas), gas); };
     cleanup = () => out.disconnect();
   }
   const t0 = performance.now(); // dopo il caricamento dei campioni
@@ -100,7 +76,7 @@ async function play(kind: Kind) {
     if (t < 10) raf = requestAnimationFrame(tick); else stopFn?.();
   };
   raf = requestAnimationFrame(tick);
-  stopFn = () => { cancelAnimationFrame(raf); cleanup(); if (kind === 'synth') void (synth.context() as AudioContext).suspend(); stopFn = null; }; // sospeso: a riposo il motore resterebbe al minimo
+  stopFn = () => { cancelAnimationFrame(raf); cleanup(); if (a) void (a.context() as AudioContext).suspend(); stopFn = null; }; // sospeso: a riposo il motore resterebbe al minimo
 }
 
 // Urti: gli stessi suoni del gioco (src/audio.ts), uno per tipo. Al primo tocco i file arrivano in ~1 s: prima suona la sintesi.
@@ -114,7 +90,7 @@ for (const b of document.querySelectorAll<HTMLButtonElement>('[data-play]')) b.o
   if (k === 'stop') stopFn?.(); else void play(k as Kind);
 };
 for (const b of document.querySelectorAll<HTMLButtonElement>('[data-urto]')) b.onclick = async () => {
-  synth.start(); await (synth.context() as AudioContext).resume(); URTI[b.dataset.urto!](synth);
+  game.start(); await (game.context() as AudioContext).resume(); URTI[b.dataset.urto!](game);
 };
 
 // Peso: sintesi 0 KB; motori B e C e urti = somma dei file.
@@ -127,14 +103,16 @@ void (async () => {
 const SEC = 20, RATE = 48000;
 async function measure(kind: Kind) {
   const off = new OfflineAudioContext(2, SEC * RATE, RATE);
-  if (kind === 'synth') {
-    const a = createAudio(() => off); a.start(); a.update(30, 1, 6, true, 0.5);
-    a.rivals([{ d: 8, pan: -0.5, v: 40 }, { d: 20, pan: 0.3, v: 35 }, { d: 40, pan: 0, v: 30 }]); // gara: 3 rivali udibili
+  if (kind === 'synth' || isCar(kind)) { // il gioco intero: motore, gomme, vento, boost e 3 rivali udibili in gara
+    const a = createAudio(() => off, kind !== 'synth'); a.start();
+    for (let i = 0; i < 50 && kind !== 'synth' && !a.engineReady(); i++) await new Promise((r) => setTimeout(r, 100));
+    if (isCar(kind)) a.setCar(kind);
+    a.update(30, 1, 6, true, 0.5);
+    a.rivals([{ d: 8, pan: -0.5, v: 40 }, { d: 20, pan: 0.3, v: 35 }, { d: 40, pan: 0, v: 30 }]);
   } else {
     const list = ENGINES[kind];
-    const eng = sampleEngine(off, list, await Promise.all(list.map((e) => load(off, e.url))), comp(off));
-    if (SKID) eng.addSkid(await load(off, SKID));
-    eng.set(5200, 1, 6, 0);
+    const eng = sampleEngine(off, list.map((e) => e.rpm), await Promise.all(list.map((e) => load(off, e.url))), comp(off));
+    eng.set(5200, 1, 1, 0);
   }
   const t = performance.now(); await off.startRendering();
   return performance.now() - t;
@@ -142,9 +120,9 @@ async function measure(kind: Kind) {
 $('misura').onclick = async () => {
   $('cpu').textContent = '…';
   const rows: string[] = [];
-  for (const k of ['synth', 'samples', 'supra'] as const) {
+  for (const k of ['synth', 'samples', 'supra', 'tanky'] as const) {
     const ms = await measure(k);
-    rows.push(`${{ synth: 'A · Sintesi / Synth', samples: 'B · Campioni / Samples', supra: 'C · Supra' }[k]}: ${Math.round(ms)} ms per ${SEC} s → ${(ms / SEC / 10).toFixed(2)}% di un core / of a core`);
+    rows.push(`${{ synth: 'Gioco con la sintesi / Game with synth', samples: 'B · solo motore / engine only', supra: 'C · solo motore / engine only', tanky: 'Gioco con C / Game with C' }[k]}: ${Math.round(ms)} ms per ${SEC} s → ${(ms / SEC / 10).toFixed(2)}% di un core / of a core`);
   }
   $('cpu').textContent = `${rows.join('\n')}\n${navigator.hardwareConcurrency ?? '?'} core · ${navigator.userAgent}`;
 };

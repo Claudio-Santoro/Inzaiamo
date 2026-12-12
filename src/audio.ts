@@ -11,18 +11,61 @@ import { assetUrl, onAppPause, storage } from './platform';
 import type { CarId } from './carModel';
 
 export const GEARS = [0, 11, 20, 29, 39, 50, 64]; // m/s a cui cambia marcia
-// Urti registrati (ticket 29), tutti CC0 da Freesound e su oggetti veri (fonti in assets/master/audio/CREDITS.md),
-// Opus mono, ~200 KB scaricati dopo il primo tocco. Per tipo:
-// - leggero: mano sulla carrozzeria (lamiera 1–3); medio: cofano più rottami metallici che cadono;
-// - forte: Peugeot 406 contro Ford KA dall'abitacolo di chi urta (schianto-int) più rottami;
-// - auto distrutta: lo stesso schianto da fuori più un crollo di detriti;
-// - vetri: finestrino d'auto preso a calci (sfondato), faro che si rompe (incrinato);
-// - pali, semafori e cartelli: palo d'acciaio e cartello stradale colpiti.
+// Urti registrati (ticket 29), tutti CC0 da Freesound (fonti e tagli in assets/master/audio/CREDITS.md), Opus mono,
+// ~110 KB scaricati dopo il primo tocco. Lamiera e vetri: uno scuolabus vero distrutto con un muletto (kyles #451665);
+// schianto forte: auto contro auto con vetri, effetto da film (Sunset Editorial Library, craigsmith #675901);
+// palo e cartello: lamiera dello scuolabus più un corrimano d'acciaio che risuona (yfjesse #734237); faro, detriti.
+// Per tipo: leggero = colpo; medio = lamiera schiacciata; forte = lamiera grossa o schianto, più vetri; distrutta = detriti.
 // Finché non ci sono, o se il browser non decodifica Opus, resta la sintesi.
 // ponytail: niente ripiego AAC per i Safari che non decodificano Opus in Web Audio: lì resta la sintesi.
-const SFX = ['lamiera-1', 'lamiera-2', 'lamiera-3', 'cofano', 'schianto-int', 'schianto-ext', 'rottami-1', 'rottami-2', 'rottami-3',
-  'crollo', 'vetro-1', 'vetro-2', 'vetro-3', 'faro', 'palo', 'cartello-1', 'cartello-2'] as const;
+const LIGHT = ['colpo-1', 'colpo-2'] as const, MEDIUM = ['lamiera-2', 'lamiera-3'] as const, HEAVY = ['lamiera-1', 'schianto'] as const;
+const GLASS = ['vetro-1', 'vetro-2', 'vetro-3'] as const;
+const SFX = [...LIGHT, ...MEDIUM, ...HEAVY, ...GLASS, 'palo-1', 'detriti', 'faro'] as const;
 type Sfx = (typeof SFX)[number];
+// Motore (ticket 29): Toyota Supra 6 cilindri turbo al banco prova (editboy23 #496171, CC0), 10 loop a giri fermi
+// ricavati con scripts/build-motore.mjs, 49 KB. Stessi loop per tutte le auto, timbro per auto da PROFILES (vedi update).
+export const ENGINE_RPM = [918, 1451, 2424, 3249, 4292, 5033, 5961, 6689, 7569, 8196];
+export const engineUrl = (rpm: number) => `/audio-prova/supra-${String(rpm).padStart(4, '0')}.webm`;
+
+/** Carattere del motore registrato per auto: altezza, passa-alto (Hz), passa-basso (fattore), risonanza (Hz, dB),
+ *  saturazione (0 = niente), volume (misurato perché le quattro auto escano allo stesso livello, ~-15 dB a gas 0,8).
+ *  Valori forti di proposito: con ritocchi piccoli le quattro auto suonavano uguali. */
+export type EngineTone = { pitch: number; hp: number; lp: number; formant: number; formantDb: number; drive: number; gain: number };
+
+/** Motore a campioni: ogni loop suona a velocità giri/giri registrati; i due loop più vicini si incrociano a potenza
+ *  costante, poi saturazione → passa-alto → risonanza → passa-basso col carattere dell'auto. */
+export function sampleEngine(ctx: BaseAudioContext, rpms: number[], bufs: AudioBuffer[], out: AudioNode) {
+  const level = ctx.createGain(); level.connect(out);
+  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.connect(level);
+  const form = ctx.createBiquadFilter(); form.type = 'peaking'; form.Q.value = 1.3; form.gain.value = 0; form.connect(lp);
+  const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 30; hp.connect(form);
+  const sat = ctx.createWaveShaper(); sat.oversample = '2x'; sat.connect(hp);
+  const vol = ctx.createGain(); vol.connect(sat);
+  const voices = bufs.map((b) => {
+    const s = ctx.createBufferSource(), g = ctx.createGain();
+    s.buffer = b; s.loop = true; g.gain.value = 0; s.connect(g).connect(vol); s.start();
+    return { s, g };
+  });
+  let tone: EngineTone = { pitch: 1, hp: 30, lp: 1, formant: 1000, formantDb: 0, drive: 0, gain: 1 }, drive = 1;
+  return {
+    tone(t: EngineTone) {
+      tone = t; hp.frequency.value = t.hp; form.frequency.value = t.formant; form.gain.value = t.formantDb;
+      sat.curve = t.drive ? makeDistortionCurve(t.drive) : null;
+      drive = 1 / (1 + t.drive * 0.12); level.gain.value = t.gain; // ingresso della saturazione, livello d'uscita
+    },
+    set(rpm: number, gas: number, gain = 1, t = ctx.currentTime) {
+      const r = rpm * tone.pitch;
+      let i = 0; while (i < rpms.length - 2 && r > rpms[i + 1]) i++;
+      const x = Math.max(0, Math.min(1, (r - rpms[i]) / (rpms[i + 1] - rpms[i])));
+      voices.forEach((v, j) => {
+        v.g.gain.setTargetAtTime(j === i ? Math.cos(x * Math.PI / 2) : j === i + 1 ? Math.sin(x * Math.PI / 2) : 0, t, 0.03);
+        v.s.playbackRate.setTargetAtTime(r / rpms[j], t, 0.03);
+      });
+      vol.gain.setTargetAtTime((0.25 + gas * 0.35) * gain * drive, t, 0.04);
+      lp.frequency.setTargetAtTime((1800 + gas * 6000) * tone.lp, t, 0.04);
+    },
+  };
+}
 const pick = <T,>(a: readonly T[]) => a[Math.floor(Math.random() * a.length)];
 
 // Volumi Motore ed Effetti (menu, ticket 29): passi da 25%, salvati in storage.
@@ -45,6 +88,7 @@ type CarSoundProfile = {
   cutoffGas: number;     // apertura passa-basso col gas (Hz)
   whineGain: number;     // ronzio meccanico trasmissione / 4x4
   burble: number;        // scoppiettio in rilascio del gas
+  rec: EngineTone;       // carattere del motore registrato (sampleEngine)
 };
 
 const PROFILES: Record<CarId, CarSoundProfile> = {
@@ -52,21 +96,25 @@ const PROFILES: Record<CarId, CarSoundProfile> = {
   fuat: {
     basePitch: 1.08, subRatio: 0.5, subGain: 0.34, harmRatio: 2.0, harmGain: 0.28,
     drive: 2.8, formant1: 390, formant2: 1180, cutoffBase: 360, cutoffGas: 2600, whineGain: 0.03, burble: 0.9,
+    rec: { pitch: 1.3, hp: 260, lp: 0.8, formant: 1300, formantDb: 9, drive: 2.5, gain: 1.08 }, // sottile, nasale, ronzante
   },
   // Porcedes (hatchback sportiva 2.0 turbo): scarico pieno e aggressivo, spinta in alto, fischio turbo e scoppiettio deciso in rilascio.
   porcedes: {
     basePitch: 0.96, subRatio: 0.5, subGain: 0.50, harmRatio: 2.0, harmGain: 0.36,
     drive: 3.8, formant1: 270, formant2: 920, cutoffBase: 320, cutoffGas: 2900, whineGain: 0.055, burble: 1.3,
+    rec: { pitch: 1.12, hp: 80, lp: 1.3, formant: 2600, formantDb: 7, drive: 4, gain: 0.79 }, // ruvida, raschiante
   },
   // Masuki (fuoristrada 4x4): timbro più basso, pieno e ruvido, scarico caldo e nota meccanica 4x4.
   masuki: {
     basePitch: 0.76, subRatio: 0.5, subGain: 0.68, harmRatio: 1.5, harmGain: 0.22,
     drive: 4.4, formant1: 185, formant2: 560, cutoffBase: 240, cutoffGas: 1750, whineGain: 0.065, burble: 0.45,
+    rec: { pitch: 0.78, hp: 30, lp: 0.45, formant: 130, formantDb: 9, drive: 1.5, gain: 0.77 }, // cupa, rimbombante
   },
   // Tanky (berlina sportiva V6): rombo basso e rotondo, meno ruvido della Masuki, poco fischio e poco scoppiettio.
   tanky: {
     basePitch: 0.84, subRatio: 0.5, subGain: 0.58, harmRatio: 1.5, harmGain: 0.30,
     drive: 3.2, formant1: 220, formant2: 760, cutoffBase: 280, cutoffGas: 2300, whineGain: 0.035, burble: 0.7,
+    rec: { pitch: 1, hp: 35, lp: 1, formant: 1000, formantDb: 0, drive: 0, gain: 2.16 }, // il 6 cilindri registrato com'è
   },
 };
 
@@ -80,7 +128,8 @@ function makeDistortionCurve(amount: number) {
 }
 
 /** `makeCtx`: per la pagina di prova audio (ticket 29), che misura la CPU con un OfflineAudioContext. */
-export function createAudio(makeCtx: () => BaseAudioContext = () => new AudioContext()) {
+/** `samples` false: solo sintesi (la prova A della pagina audio). */
+export function createAudio(makeCtx: () => BaseAudioContext = () => new AudioContext(), samples = true) {
   let ctx: BaseAudioContext | null = null, muted = storage.get('inzaiamo.muto') === '1';
   let profile: CarSoundProfile = PROFILES.fuat;
   let master: GainNode, engBus: GainNode, fxBus: GainNode;
@@ -100,6 +149,7 @@ export function createAudio(makeCtx: () => BaseAudioContext = () => new AudioCon
     };
   };
   let engA: OscillatorNode, engB: OscillatorNode, engC: OscillatorNode, engWhine: OscillatorNode;
+  let eng: ReturnType<typeof sampleEngine> | null = null; // motore registrato, quando i loop sono arrivati
   let engBGain: GainNode, engCGain: GainNode, engWhineGain: GainNode;
   let engShaper: WaveShaperNode, engForm1: BiquadFilterNode, engForm2: BiquadFilterNode, engFilter: BiquadFilterNode, engGain: GainNode;
   let boostOsc: OscillatorNode, boostOscGain: GainNode, boostNoiseGain: GainNode, boostFilter: BiquadFilterNode;
@@ -224,6 +274,9 @@ export function createAudio(makeCtx: () => BaseAudioContext = () => new AudioCon
 
     applyProfile();
     const c = ctx;
+    // Motore registrato: finché i loop non arrivano suona la sintesi, poi gli oscillatori si fermano (niente CPU doppia).
+    if (samples) void Promise.all(ENGINE_RPM.map(async (r) => c.decodeAudioData(await (await fetch(assetUrl(engineUrl(r)))).arrayBuffer())))
+      .then((bufs) => { eng = sampleEngine(c, ENGINE_RPM, bufs, engBus); eng.tone(profile.rec); engGain.gain.value = 0; for (const o of [engA, engB, engC]) o.stop(); }, () => {});
     for (const n of SFX) void fetch(assetUrl(`/audio-prova/${n}.webm`)).then((r) => r.arrayBuffer()).then((a) => c.decodeAudioData(a)).then((b) => sfx.set(n, b), () => {});
   };
 
@@ -320,10 +373,12 @@ export function createAudio(makeCtx: () => BaseAudioContext = () => new AudioCon
       windGain.gain.setTargetAtTime(Math.min(0.22, (v / 62) ** 2 * 0.26), now, 0.1);
       windFilter.frequency.setTargetAtTime(260 + v * 22, now, 0.1);
     },
+    /** Il motore registrato è arrivato (prima suona la sintesi). */
+    engineReady: () => !!eng,
     /** Cambia timbro motore in base all'auto scelta nel menu (Fuat / Porcedes / Masuki / Tanky). */
     setCar(id: CarId) {
       profile = PROFILES[id] ?? PROFILES.fuat;
-      applyProfile();
+      applyProfile(); eng?.tone(profile.rec);
     },
     /** Ogni frame: velocità (m/s), gas 0-1, scivolata laterale (m/s), boost attivo, bagnato asfalto 0-1. */
     update(speed: number, gas: number, slip: number, boosting = false, wet = 0) {
@@ -358,7 +413,8 @@ export function createAudio(makeCtx: () => BaseAudioContext = () => new AudioCon
       const cut = profile.cutoffBase + gas * profile.cutoffGas + rpm * 0.16 + (boosting ? 900 : 0);
       engFilter.frequency.setTargetAtTime(cut, now, 0.045);
       const loadGain = (0.11 + gas * 0.17 + (boosting ? 0.05 : 0)) * (1 - shiftDip * 0.32);
-      engGain.gain.setTargetAtTime(loadGain, now, 0.035);
+      if (!eng) engGain.gain.setTargetAtTime(loadGain, now, 0.035);
+      else eng.set(rpm, gas, (1 - shiftDip * 0.32) * (boosting ? 1.15 : 1)); // carattere dell'auto: profile.rec
 
       // Derapata realistica: frequenza modulata da slip + velocità, attenuata sul bagnato con spruzzo d'acqua.
       const slipAmt = v > 3.5 ? Math.min(1, Math.max(0, slip - 2.2) / 7.5) : 0;
@@ -403,11 +459,8 @@ export function createAudio(makeCtx: () => BaseAudioContext = () => new AudioCon
       engBus.gain.setTargetAtTime(vol.motore, now + 0.08, 0.1);
 
       // 2) Registrati per intensità (vedi SFX), un po' più gravi quanto più l'urto è forte; se mancano, sintesi
-      const rate = 1.06 - kk * 0.14;
-      const rec = kk > 0.7 ? shot('schianto-int', 0.55 + kk * 0.4, rate)
-        : kk > 0.35 ? shot('cofano', 0.45 + kk * 0.5, rate)
-        : shot(pick(['lamiera-1', 'lamiera-2', 'lamiera-3'] as const), 0.35 + kk * 0.6, rate);
-      if (rec && kk > 0.35) shot(pick(['rottami-1', 'rottami-2', 'rottami-3'] as const), 0.12 + kk * 0.25, 1, 0.04);
+      const rec = shot(pick(kk > 0.7 ? HEAVY : kk > 0.35 ? MEDIUM : LIGHT), 0.35 + kk * 0.6, 1.06 - kk * 0.14);
+      if (rec && kk > 0.7) shot(pick(GLASS), 0.2 + kk * 0.15, 1, 0.03); // nei forti si rompe anche qualche vetro
       if (!rec) crunch(kk);
 
       // 3) Detriti / vetri sintetici su impatti medio-forti, solo senza i registrati
@@ -426,7 +479,7 @@ export function createAudio(makeCtx: () => BaseAudioContext = () => new AudioCon
     /** Rottura vetro temperato (parabrezza, lunotto, finestrini): schiocco netto se incrinato, cascata cristallina se sfondato. */
     glass(shattered: boolean) {
       if (!ctx || muted) return;
-      if (shattered ? shot(pick(['vetro-1', 'vetro-2', 'vetro-3'] as const), 0.5) : shot('faro', 0.3, 1.1)) return;
+      if (shattered ? shot(pick(GLASS), 0.5) : shot('faro', 0.3, 1.1)) return;
       const now = ctx.currentTime;
       // 1) Schiocco iniziale ad alta frequenza del vetro temperato
       const snap = ctx.createBufferSource(), hp = ctx.createBiquadFilter(), sg = ctx.createGain();
@@ -478,14 +531,14 @@ export function createAudio(makeCtx: () => BaseAudioContext = () => new AudioCon
       o.connect(g).connect(master); o.start(now); o.stop(now + dur + 0.02);
     },
     /** Lampione abbattuto: schiocco metallico tubolare a due parziali, netto e distinto dallo schianto. */
-    /** Auto distrutta: lo schianto da fuori e il crollo dei detriti (sopra l'ultimo urto che l'ha finita). */
+    /** Auto distrutta: detriti che cadono dopo l'ultimo urto, che ha già suonato lo schianto. */
     wreck() {
       if (!ctx || muted) return;
-      shot('schianto-ext', 0.5, 0.92, 0.05); shot('crollo', 0.4, 1, 0.15);
+      shot('detriti', 0.5, 1, 0.12);
     },
     pole() {
       if (!ctx || muted) return;
-      if (shot(pick(['palo', 'cartello-1', 'cartello-2'] as const), 0.45, 0.85)) return;
+      if (shot('palo-1', 0.45, 0.85 + Math.random() * 0.3)) { shot(pick(MEDIUM), 0.4); return; } // il palo vibra, l'auto si ammacca
       const now = ctx.currentTime;
       for (const [f0, f1, amp, dur] of [[410, 145, 0.28, 0.17], [920, 420, 0.14, 0.11]]) {
         const o = ctx.createOscillator(), g = ctx.createGain();
