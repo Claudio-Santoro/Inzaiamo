@@ -60,7 +60,7 @@ Alla fine scrivi in "## Answer" del ticket cosa hai fatto, con le misure, impost
 riga in Decisions so far della mappa.
 ```
 
-## 56: Città più realistica: più case e più fedeli
+## 56: Città più realistica: luoghi veri, altimetria, palazzi e colori fedeli
 
 ```
 Rispondi in italiano. Leggi CLAUDE.md, PRODUCT.md, DESIGN.md e la mappa .scratch/inzaiamo-v1/map.md.

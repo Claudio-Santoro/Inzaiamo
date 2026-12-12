@@ -116,7 +116,7 @@ La spec della **v1 giocabile** di Inzaiamo (takedown stile Burnout in città ita
   - [53 logo e graffiti](issues/53-logo-e-graffiti.md) (sorgenti in `assets/master/logo/`);
   - [54 menu in stile arcade](issues/54-menu-stile-arcade.md);
   - [55 colonna sonora jazz fusion](issues/55-colonna-sonora-jazz-fusion.md);
-  - [56 città più realistica, più case](issues/56-citta-piu-realistica.md) (Google escluso, si cercano altre fonti);
+  - [56 città più realistica](issues/56-citta-piu-realistica.md): benzinai, stadio, campetti, ville, chiese, Cittadella, carcere, spiagge, centro, altimetria, palazzi e colori; Google solo come riferimento a occhio;
   - [57 panorama più nitido](issues/57-panorama-citta.md);
   - [58 costa, spiaggia, acqua](issues/58-costa-spiaggia-acqua.md);
   - [59 NOS](issues/59-nos-suono-ed-effetto.md);
