@@ -50,19 +50,29 @@ Fatto quando:
 - **Ospedale Sant'Antonio Abate**: come deciso nel piano niente modello Blender (pendio di 20 m sotto l'area): gli 11 edifici dell'area OSM `amenity=hospital` diventano edifici pubblici bianchi, più un'insegna con la croce rossa su Via Cosenza.
 - **Campi sportivi in pendenza** (`src/places.ts`, effetto del ticket 68: 28 campi su 72 su un dislivello oltre 0,3 m, fino a 14 m a Erice): due triangoli sugli angoli lasciavano passare il terreno; dove il terreno non è un piano il quadrilatero si divide in celle da ~4 m che lo seguono. Il campo da calcio OSM dentro la pista dello stadio non si disegna più (due prati sovrapposti sfarfallavano), e la macchia spontanea non nasce più sui campi (`src/vegetation.ts`).
 
-### Cittadella della Salute: non fatta
-Su OSM non esiste (né area né edificio con quel nome, cercato anche per `healthcare`/`amenity`/nomi ASP), e il riquadro `x∈[1650,1950], z∈[-1550,-1180]` del ticket 56 è un quartiere di vie residenziali (Via Sardegna, Via Lombardia, Via Frascati…): ricolorare quei 101 edifici avrebbe trasformato case in ospedale. Serve la posizione reale dall'utente.
+### Cittadella della Salute (dopo la revisione dell'utente)
+Su OSM non c'è un'area con quel nome, ma i padiglioni ci sono, senza nome: il recinto sta **a est** di Viale della Provincia, non nel riquadro del ticket 56 (che era a ovest, nel quartiere di Via Sardegna). Lo conferma la piantina ufficiale ASP Trapani ([PiantinaCittadella](https://www.asptrapani.it/upload/asp_trapani/gestionedocumentale/PiantinaCittadella_784_10573.jpg)) ruotata di 90°: Viale della Provincia a ovest con l'ingresso, Via Cesarò a sud con l'uscita, Via Vecchia Martogna a nord; Tulipano è l'edificio a L su Via Cesarò e Giglio il blocco lungo a nord-ovest.
+- Poligono `CITTADELLA` in `src/landmarks.ts` (12 vertici, 8 m dentro le strade) dentro `ISTITUTI`: i 47 edifici OSM interni (23 palazzi più annessi) diventano edifici pubblici color ocra come Palazzo Ulivo nella [foto Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Cittadella_della_salute.jpg). Altezze lasciate al LiDAR (quasi tutte 5–14 m).
+- Il Palazzo Verde (Distretto, ingresso da Via Cesarò 125) non ha fonti sul colore né sulla posizione: non l'ho colorato di verde a caso.
+
+### Stadio Provinciale (dopo la revisione dell'utente: "colori, e il campo è mezzo arancione")
+Colori presi dalle foto Wikimedia Commons 2014–2016 (`Stadio polisportivo Trapani.JPG`, `Curva locali stadio Trapani.jpg`, `Curva nord Trapani.JPG`, `Finale B Trapani Pescara 2016.jpg`):
+- gradinata est: seggiolini azzurri a 6 settori su alzate granata, con le scalette granata in mezzo, e muretto granata verso il campo;
+- curva nord: alzate e seggiolini granata con blocchi bianchi nelle file centrali (la scritta TRAPANI) e muretto granata;
+- tribuna: seggiolini granata; muri esterni più chiari, perché in ombra erano quasi neri;
+- campo: dal 2015 è in sintetico e la pista non c'è più. `places.ts` ora disegna la pista dello stadio (`SINTETICO`) come erba fino alle tribune, con un campo regolamentare 65 × 105 m al centro.
+- Le altre 3 piste d'atletica disegnano l'anello rosso attorno al prato (`ring`), non più come un quadrilatero intero sotto il prato: con 2 cm fra i due strati, da lontano il rosso poteva affiorare nel verde.
 
 ### Misure
 - `?misura` (swiftshader, WebGL2; fps reali da misurare sul telefono):
 
-  | punto | ticket 68 | ticket 67 |
-  |---|---|---|
-  | Fardella · Medio | 632k tri · 98 draw | 641k · 99 |
-  | Villa Margherita · Medio | 677k · 83 | 685k · 86 |
-  | Erice borgo · Medio | — | 605k · 77 |
-  | Balio di sera · Medio | — | 677k · 86 |
-  | Villa Margherita · Basso | — | 613k · 86 |
+  | punto | ticket 68 | ticket 67 | con revisione stadio e Cittadella |
+  |---|---|---|---|
+  | Fardella · Medio | 632k tri · 98 draw | 641k · 99 | 643k · 99 |
+  | Villa Margherita · Medio | 677k · 83 | 685k · 86 | 685k · 86 |
+  | Erice borgo · Medio | — | 605k · 77 | 605k · 77 |
+  | Balio di sera · Medio | — | 677k · 86 | 677k · 86 |
+  | Villa Margherita · Basso | — | 613k · 86 | (non arrivata: lo script si ferma a 900 s) |
 
   Strada facendo: con celle da 800 m Fardella vedeva 3 mesh di monumenti (102 draw); il centro intero e il muro del carcere nella mesh delle Mura portavano Villa Margherita a 704k e 692k triangoli; il muro del carcere visibile da 2,5 km a Fardella dava 100 draw.
 - Scatti giorno e sera in `tmp-vista/t67/dopo`, `dopo2`, `dopo3` (stadio dall'alto con i fari accesi, PalaIlio, carcere, ospedale, 5 chiese dal lato della facciata).

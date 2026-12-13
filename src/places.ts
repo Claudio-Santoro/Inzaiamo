@@ -220,6 +220,18 @@ function addFuelStation(
   solid.push([twx, y + 2.4, twz, 0.35, 2.4, 0.65, yaw]);
 }
 
+/** Piste da trattare come campo in erba sintetica senza pista (Stadio Provinciale, ticket 67). */
+const SINTETICO: Pt[] = [[1816.6, -1045.5]];
+
+/** Anello piatto fra il rettangolo w × l e quello interno iw × il (stesso centro e yaw): 4 strisce senza sovrapposizioni. */
+function ring(buckets: CellBuckets, level: LevelFn, cx: number, cz: number, yaw: number, w: number, l: number, iw: number, il: number, yOff: number, hex: string) {
+  const sx = (w - iw) / 2, sz = (l - il) / 2;
+  for (const s of [-1, 1]) {
+    flatQuad(buckets, level, cx, cz, yaw, s * (iw + sx) / 2, 0, sx, l, yOff, hex);
+    flatQuad(buckets, level, cx, cz, yaw, 0, s * (il + sz) / 2, iw, sz, yOff, hex);
+  }
+}
+
 /** Costruisce 1 campetto sportivo orientato all'OBB OSM (calcio, atletica/Campo CONI, tennis, padel, basket, multisport). */
 function addPitch(buckets: CellBuckets, level: LevelFn, kind: string, pts: Pt[]) {
   const { cx, cz, yaw, L, W } = polyOBB(pts);
@@ -229,23 +241,34 @@ function addPitch(buckets: CellBuckets, level: LevelFn, kind: string, pts: Pt[])
   // Escludi solo se chiaramente un'area troppo irregolare/stretta
   if (w < 6 || l < 10) return;
 
+  if (kind === 'a' && SINTETICO.some(([x, z]) => Math.hypot(cx - x, cz - z) < 20)) {
+    // Stadio Provinciale (ticket 67): erba sintetica fino alle tribune (dal 2015, foto Wikimedia Commons), niente pista.
+    // Campo regolamentare 65 × 105 m al centro e anello verde scuro attorno, senza strati sovrapposti.
+    const fw = Math.min(65, w - 4), fl = Math.min(105, l - 4);
+    ring(buckets, level, cx, cz, yaw, w, l, fw, fl, 0.04, '#386f30');
+    const ca = Math.cos(yaw), sa = Math.sin(yaw);
+    addPitch(buckets, level, 's', [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v]): Pt => [cx + (u * fw / 2) * ca + (v * fl / 2) * sa, cz - (u * fw / 2) * sa + (v * fl / 2) * ca]));
+    return;
+  }
+
   if (kind === 'a') {
-    // Pista d'atletica (es. Campo CONI sul Lungomare!): anello rosso mattone + corsie + prato centrale
-    flatQuad(buckets, level, cx, cz, yaw, 0, 0, w, l, 0.04, '#b34b36');
+    // Pista d'atletica (es. Campo CONI sul Lungomare!): anello rosso mattone attorno al prato (prima un quadrilatero intero
+    // sotto il prato: da lontano i due strati sfarfallavano, ticket 67) + corsie + prato centrale
+    const iw = Math.max(6, w - 13), il = Math.max(14, l - 18);
+    ring(buckets, level, cx, cz, yaw, w, l, iw, il, 0.04, '#b34b36');
     // 2 corsie bianche esterne
     for (const inset of [0.9, 2.6, 4.3]) {
       if (w - inset * 2 < 12 || l - inset * 2 < 20) break;
       const cw = w - inset * 2, cl = l - inset * 2;
-      flatQuad(buckets, level, cx, cz, yaw, -cw / 2, 0, 0.16, cl, 0.055, '#ecebe6');
-      flatQuad(buckets, level, cx, cz, yaw, cw / 2, 0, 0.16, cl, 0.055, '#ecebe6');
-      flatQuad(buckets, level, cx, cz, yaw, 0, -cl / 2, cw, 0.16, 0.055, '#ecebe6');
-      flatQuad(buckets, level, cx, cz, yaw, 0, cl / 2, cw, 0.16, 0.055, '#ecebe6');
+      flatQuad(buckets, level, cx, cz, yaw, -cw / 2, 0, 0.16, cl, 0.08, '#ecebe6');
+      flatQuad(buckets, level, cx, cz, yaw, cw / 2, 0, 0.16, cl, 0.08, '#ecebe6');
+      flatQuad(buckets, level, cx, cz, yaw, 0, -cl / 2, cw, 0.16, 0.08, '#ecebe6');
+      flatQuad(buckets, level, cx, cz, yaw, 0, cl / 2, cw, 0.16, 0.08, '#ecebe6');
     }
     // Prato verde interno
-    const iw = Math.max(6, w - 13), il = Math.max(14, l - 18);
     if (iw >= 10 && il >= 20) {
-      flatQuad(buckets, level, cx, cz, yaw, 0, 0, iw, il, 0.06, '#3e7b35');
-      flatQuad(buckets, level, cx, cz, yaw, 0, 0, iw - 2, 0.22, 0.075, '#f2f2ee');
+      flatQuad(buckets, level, cx, cz, yaw, 0, 0, iw, il, 0.04, '#3e7b35');
+      flatQuad(buckets, level, cx, cz, yaw, 0, 0, iw - 2, 0.22, 0.1, '#f2f2ee');
       // 2 porte bianche nel campo interno
       const gw = Math.min(7.2, iw * 0.24), gh = 2.4;
       for (const s of [-1, 1]) {

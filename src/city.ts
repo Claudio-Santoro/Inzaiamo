@@ -292,7 +292,7 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
     const zone = cx < -1000 ? 1 : cx > ERICE_X ? 2 : cx > CASA_X ? 3 : 0;
     const pal = zone === 1 ? FACADES_OLD : zone === 2 ? FACADES_ERICE : zone === 3 ? FACADES_CASA : FACADES_NEW;
     const r = ((i * 2654435761) >>> 0) / 4294967296;
-    const ist = ISTITUTI.find((s) => inPoly([cx, cz], s.poly)); // carcere e ospedale (ticket 67): edifici pubblici
+    const ist = ISTITUTI.find((s) => inPoly([cx, cz], s.poly)); // carcere, ospedale e Cittadella della Salute (ticket 67): edifici pubblici
     const colHex = ligny ? '#cdb084' : (ist?.tinte ?? pal)[Math.floor(r * 7919) % (ist?.tinte ?? pal).length];
     c.set(colHex);
     // Colore reale OSM se presente (armonizzato con la palette siciliana così non stona sotto il sole)

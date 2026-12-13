@@ -215,9 +215,15 @@ const OSPEDALE: [number, number][] = [[2091.2, -1012.5], [2248.2, -1036.8], [227
   [2105, -943], [2099.4, -951.1], [2101.5, -966.6], [2097.5, -969.6]];
 /** Ticket 67: edifici OSM dentro carcere e ospedale. city.ts li disegna come edifici pubblici (niente negozi né
  *  serrande) con le tinte del complesso al posto della palette del quartiere. */
+// Cittadella della Salute (ex Ospedale Psichiatrico Provinciale, 1934): non è mappata come area in OSM. Il recinto è
+// ricavato dalla piantina ASP Trapani (ruotata di 90°: Viale della Provincia a ovest con l'ingresso, Via Cesarò a sud con
+// l'uscita, Via Vecchia Martogna a nord), stretto di 8 m dentro le strade. Padiglioni ocra come Palazzo Ulivo (foto Commons).
+const CITTADELLA: [number, number][] = [[1899, -1194], [1892, -1236], [1872, -1366], [1848, -1516], [1832, -1618], [1833, -1660],
+  [1865, -1693], [2065, -1712], [2170, -1234], [2055, -1215], [1989, -1203], [1938, -1195]];
 export const ISTITUTI: { poly: [number, number][]; tinte: string[] }[] = [
   { poly: CARCERE, tinte: ['#b9ab8e', '#b1a387', '#c0b397', '#a99c82'] },
   { poly: OSPEDALE, tinte: ['#e8e5dc', '#e1ddd2', '#dde2dc', '#ece9e1'] },
+  { poly: CITTADELLA, tinte: ['#d9bd92', '#dec59e', '#d3b689', '#e2cba6'] },
 ];
 /** Ticket 48: il varco segreto sul muro lungo Corso Mattarella (a metà del terzo tratto). Il pezzo di muro più vicino
  *  è di un intonaco più fresco e senza lesena: in guida libera, chi ci va contro passa dentro (main.ts). */

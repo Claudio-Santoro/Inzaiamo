@@ -649,12 +649,14 @@ def rose(b, cx, fy, cz, r, frame, dark, rays=6):
 
 def build_stadio_trapani():
     # Stadio Polisportivo Provinciale (Casa Santa): tribuna coperta a ovest, gradinata scoperta a est e curva nord sulle
-    # impronte OSM, 4 torri faro. Coordinate locali del campo: x verso la gradinata, z lungo il campo (verso sud);
+    # impronte OSM, 4 torri faro. Colori dalle foto Wikimedia Commons (2014-2016): gradinata a seggiolini azzurri su
+    # alzate granata, curva nord granata con la scritta TRAPANI bianca e muretto granata, campo in sintetico senza pista. Coordinate locali del campo: x verso la gradinata, z lungo il campo (verso sud);
     # in Blender y = -z. La pista e il prato li disegna places.ts (ticket 66). I gradoni scendono a B0 sotto il piano
     # del campo: sotto lo stadio il terreno varia di 6 m.
     b = Builder("StadioProvinciale")
-    CLS, CLS_D, CLS_L = "#d2ccc0", "#b3ac9f", "#e0dbd1"
-    GRANATA, BIANCO, ROOF, DARK, METAL = "#7b2230", "#e9e5dc", "#d9dde0", "#26292c", "#8d949a"
+    CLS, CLS_D, CLS_L = "#ddd7cc", "#e6e0d5", "#e8e3da"  # muri esterni chiari: in ombra virano al grigio
+    GRANATA, BIANCO, ROOF, DARK, METAL = "#9a3a46", "#ecebe6", "#d9dde0", "#26292c", "#8d949a"
+    GRANATA_L, AZZURRO = "#b04f5a", "#7fb2e0"  # l'export glTF scurisce i colori: valori più chiari del vero
     B0 = -7.0
 
     def step(x0, x1, z0, z1, top, col):
@@ -665,7 +667,7 @@ def build_stadio_trapani():
         x0 = -47 - k * 1.75
         x1, top = x0 - 1.75, 1.0 + k * 1.3
         step(x0, x1, -41, 45, top, CLS if k % 2 else CLS_L)
-        b.box(x0 - 0.6, -2, top + 0.25, 0.55, 84, 0.5, GRANATA if k % 2 == 0 else BIANCO, jitter=0.02)
+        b.box(x0 - 0.6, -2, top + 0.25, 0.55, 84, 0.5, GRANATA if k % 2 == 0 else GRANATA_L, jitter=0.02)
     b.box(-61.6, -2, (B0 + 14) / 2, 1.2, 86, 14 - B0, CLS_D)          # muro posteriore
     b.box(-53.5, -2, 16.6, 21, 90, 0.6, ROOF)                          # copertura a sbalzo
     b.box(-43.2, -2, 16.2, 0.5, 90, 1.2, GRANATA)                      # fascia frontale
@@ -679,8 +681,11 @@ def build_stadio_trapani():
     for k in range(10):
         x0 = 56 + k * 2.8
         top = 0.8 + k * 1.15
-        step(x0, x0 + 2.8, -51, 25, top, CLS if k % 2 else CLS_L)
-        b.box(x0 + 0.5, 13, top + 0.2, 0.7, 74, 0.4, GRANATA if k % 2 == 0 else BIANCO, jitter=0.02)
+        step(x0, x0 + 2.8, -51, 25, top, GRANATA)
+        for j in range(6):  # 6 settori di seggiolini, fra uno e l'altro la scaletta granata
+            z0 = -50 + j * 12.33 + 0.7
+            b.box(x0 + 1.2, -(z0 + 5.47), top + 0.2, 2.0, 10.9, 0.4, AZZURRO, jitter=0.02)
+    b.box(55.6, 13, (B0 + 1.8) / 2, 0.6, 76, 1.8 - B0, GRANATA)  # muretto verso il campo
     b.box(84.4, 13, (B0 + 12.8) / 2, 0.8, 76, 12.8 - B0, CLS_D)
 
     # curva nord: anello attorno a (0, -41) da -124 a 0 gradi, più profonda a est come l'impronta OSM
@@ -696,11 +701,13 @@ def build_stadio_trapani():
 
         for k in range(4):
             r0 = 50 + k * 2.2
-            ring(r0, r0 + 2.2, 1.0 + k * 1.9, CLS if k % 2 else CLS_L)
-            rm = r0 + 1.5
-            b.box(rm * math.cos(a), -(CZ + rm * math.sin(a)), 1.0 + k * 1.9 + 0.2, rm * da * 1.0, 0.6, 0.4,
-                  GRANATA if (k + i) % 2 == 0 else BIANCO, rz=rz, jitter=0.02)
+            ring(r0, r0 + 2.2, 1.0 + k * 1.9, GRANATA)
+            rm = r0 + 1.3
+            lettera = k in (1, 2) and 2 <= i <= 9 and i % 2 == 0  # TRAPANI in bianco sui seggiolini, a blocchi
+            b.box(rm * math.cos(a), -(CZ + rm * math.sin(a)), 1.0 + k * 1.9 + 0.2, rm * da * 0.96, 1.6, 0.4,
+                  BIANCO if lettera else GRANATA_L, rz=rz, jitter=0.02)
         ring(58.8, 59.6, 9.5, CLS_D)
+        ring(49.4, 50.0, 1.6, GRANATA)  # muretto granata verso il campo
         extra = max(0.0, (deg + 80) / 80) * 6.5
         if extra > 0.5:
             ring(59.6, 59.6 + extra, 7.5, CLS_D)  # servizi dietro la curva, fino al bordo OSM
