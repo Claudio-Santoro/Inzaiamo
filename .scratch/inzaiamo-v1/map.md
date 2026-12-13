@@ -142,6 +142,9 @@ La spec della **v1 giocabile** di Inzaiamo (takedown stile Burnout in città ita
   - [64 zero traffico nelle strade strette](issues/64-traffico-no-strade-strette.md);
   - [65 macchine avversarie più veloci](issues/65-rivali-piu-veloci.md).
 
+- Richiesta dell'utente del 2026-12-14:
+  - [71 città e strade fedeli zona per zona su riferimenti fotografici (metodo Cittadella/stadio)](issues/71-citta-fedele-da-riferimenti.md).
+
 ## Out of scope
 
 - Marchi, loghi e modelli di auto reali senza licenza.
