@@ -4,11 +4,13 @@
 //   npm run osm                — scarico completo da Overpass (poi riapplicare scripts/build-edifici-lidar.mjs e npm run salita)
 //   node scripts/fetch-osm.mjs --enrich — arricchisce public/data/fardella.json in place preservando geometria strade/edifici,
 //                                         altezze LiDAR MASE e compatibilità bit-a-bit con public/data/salita.bin.
+//   node scripts/fetch-osm.mjs --places — arricchisce in place con benzinai (fuels), campetti (pitches) e Villa Margherita/Pepoli (ticket 66).
 // Dati © OpenStreetMap contributors, licenza ODbL (attribuzione sempre visibile nel gioco e nel README).
 import { readFileSync, writeFileSync } from 'node:fs';
 
 const ENRICH = process.argv.includes('--enrich');
 const GREENS_ONLY = process.argv.includes('--greens');
+const PLACES_ONLY = process.argv.includes('--places');
 const DATA_URL = new URL('../public/data/fardella.json', import.meta.url);
 
 const [S, W, N, E] = [38.0060, 12.4920, 38.0480, 12.6060]; // penisola di Trapani, Casa Santa, salita e borgo di Erice
@@ -196,6 +198,161 @@ const greensQuery = `[out:json][timeout:90];
  way["landuse"~"^(grass|meadow|forest|orchard|vineyard|village_green|recreation_ground)$"](${S},${W},${N},${E});
  way["natural"="wood"](${S},${W},${N},${E}););
 out geom tags;`;
+
+if (PLACES_ONLY) {
+  console.log('Scarico luoghi procedurali OSM (benzinai, campetti, Villa Margherita e Villa Pepoli)...');
+  const placesQuery = `[out:json][timeout:90];
+(node["amenity"="fuel"](${S},${W},${N},${E});
+ way["amenity"="fuel"](${S},${W},${N},${E});
+ way["leisure"~"^(pitch|sports_centre|track)$"](${S},${W},${N},${E});
+ way["leisure"~"^(park|garden)$"]["name"~"Margherita|Pepoli",i](${S},${W},${N},${E});
+ way["highway"~"^(footway|path|pedestrian)$"](38.0155,12.5140,38.0210,12.5440););
+out geom tags;`;
+  const els = await overpass(placesQuery);
+  const existing = JSON.parse(readFileSync(DATA_URL, 'utf8'));
+
+  // Helper: distanza e tangente dalla strada più vicina
+  const nearestRoadSeg = (x, z) => {
+    let best = null, bd = Infinity;
+    for (const r of existing.roads) {
+      if (r.w < 4) continue;
+      for (let i = 1; i < r.pts.length; i++) {
+        const [ax, az] = r.pts[i - 1], [bx, bz] = r.pts[i];
+        const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1;
+        const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2));
+        const qx = ax + dx * t, qz = az + dz * t;
+        const d = Math.hypot(x - qx, z - qz);
+        if (d < bd) { bd = d; best = { d, qx, qz, dx, dz, len: Math.sqrt(l2), hw: r.w / 2 }; }
+      }
+    }
+    return best;
+  };
+  const findCanopyBuilding = (x, z) => existing.buildings.find((b) => b.h <= 6.8 && inPoly([x, z], b.pts));
+  const insideTallBuilding = (x, z) => existing.buildings.some((b) => b.h > 6.8 && inPoly([x, z], b.pts));
+  const obbOf = (pts) => {
+    let bestA = 0, bestLen = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i], b = pts[(i + 1) % pts.length], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz);
+      if (l > bestLen) { bestLen = l; bestA = Math.atan2(dx, dz); }
+    }
+    const ca = Math.cos(bestA), sa = Math.sin(bestA);
+    let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
+    for (const [px, pz] of pts) {
+      const u = px * sa + pz * ca, v = px * ca - pz * sa;
+      if (u < u0) u0 = u; if (u > u1) u1 = u; if (v < v0) v0 = v; if (v > v1) v1 = v;
+    }
+    const cx = ((u0 + u1) / 2) * sa + ((v0 + v1) / 2) * ca;
+    const cz = ((u0 + u1) / 2) * ca - ((v0 + v1) / 2) * sa;
+    return { x: +cx.toFixed(1), z: +cz.toFixed(1), yaw: +bestA.toFixed(3), L: Math.min(18, Math.max(7.5, +(u1 - u0).toFixed(1))), W: Math.min(11, Math.max(4.5, +(v1 - v0).toFixed(1))) };
+  };
+
+  // 1. Benzinai (amenity=fuel): se il punto cade in un building=roof basso (<= 6.8 m), usa la sua impronta e orientamento reali!
+  const rawFuels = [];
+  for (const el of els) {
+    const t = el.tags ?? {};
+    if (t.amenity !== 'fuel') continue;
+    let p;
+    if (el.type === 'node') p = toXZ(el);
+    else if (el.geometry?.length) p = centroid(el.geometry.map(toXZ));
+    if (p) rawFuels.push([+p[0].toFixed(1), +p[1].toFixed(1)]);
+  }
+  const dedupFuels = dedupPoints(rawFuels, 18);
+  const fuels = [];
+  for (let i = 0; i < dedupFuels.length; i++) {
+    let [x, z] = dedupFuels[i];
+    const canopy = findCanopyBuilding(x, z);
+    if (canopy) {
+      const o = obbOf(canopy.pts);
+      fuels.push([o.x, o.z, o.yaw, i % 4, o.L, o.W]);
+      continue;
+    }
+    const seg = nearestRoadSeg(x, z);
+    let yaw = 0;
+    if (seg) {
+      yaw = Math.atan2(seg.dx, seg.dz);
+      const clear = seg.hw + 5.4;
+      if (seg.d < clear) {
+        const nx = -seg.dz / seg.len, nz = seg.dx / seg.len;
+        const s0 = (x - seg.qx) * nx + (z - seg.qz) * nz >= 0 ? 1 : -1;
+        const c1 = [seg.qx + nx * s0 * clear, seg.qz + nz * s0 * clear];
+        const c2 = [seg.qx - nx * s0 * clear, seg.qz - nz * s0 * clear];
+        const pick = !insideTallBuilding(c1[0], c1[1]) ? c1 : !insideTallBuilding(c2[0], c2[1]) ? c2 : c1;
+        x = +pick[0].toFixed(1); z = +pick[1].toFixed(1);
+      }
+    }
+    if (insideTallBuilding(x, z)) continue;
+    fuels.push([x, z, +yaw.toFixed(3), i % 4, 11, 6.2]);
+  }
+
+  // 2. Campetti sportivi (leisure=pitch/track/sports_centre)
+  const pitchKind = (t) => {
+    const sp = (t.sport || '').toLowerCase();
+    const nm = (t.name || '').toLowerCase();
+    if (t.leisure === 'track' || /athletics|running/.test(sp) || /campo coni/.test(nm)) return 'a';
+    if (/soccer|football|futsal|5a_side|calcio/.test(sp)) return 's';
+    if (/tennis/.test(sp)) return 't';
+    if (/padel/.test(sp)) return 'p';
+    if (/basketball/.test(sp)) return 'b';
+    if (/swimming|skateboard|roller/.test(sp) || t.building) return null;
+    return 'm';
+  };
+  const candPitches = [];
+  for (const el of els) {
+    const t = el.tags ?? {};
+    if (el.type !== 'way' || !/^(pitch|sports_centre|track)$/.test(t.leisure || '')) continue;
+    if (!el.geometry || el.geometry.length < 4) continue;
+    const pts = el.geometry.map(toXZ);
+    const closed = Math.hypot(pts[0][0] - pts.at(-1)[0], pts[0][1] - pts.at(-1)[1]) < 0.3;
+    if (!closed) continue;
+    const poly = simplifyPts(pts.slice(0, -1), 1.5, true);
+    const area = polyArea(poly);
+    const kind = pitchKind(t);
+    if (!kind || poly.length < 3 || area < 90 || area > 22000) continue;
+    // escludi lo Stadio Provinciale (ticket 67)
+    if (/provinciale/i.test(t.name || '')) continue;
+    const c = centroid(poly);
+    // Campo CONI sul Lungomare: pista d'atletica rossa + campo centrale
+    const finalKind = Math.hypot(c[0] + 161, c[1] + 490) < 55 ? 'a' : kind;
+    candPitches.push({ s: finalKind, pts: poly, area, isCentre: t.leisure === 'sports_centre', c });
+  }
+  // Rimuovi i sports_centre contenitori che hanno già pitch specifici al loro interno
+  const specific = candPitches.filter((p) => !p.isCentre);
+  const pitches = candPitches
+    .filter((p) => !p.isCentre || !specific.some((q) => inPoly(q.c, p.pts)))
+    .map(({ s, pts }) => ({ s, pts }));
+
+  // 3. Villa Regina Margherita e Villa Pepoli + sentieri interni OSM
+  const villas = [];
+  for (const el of els) {
+    const t = el.tags ?? {};
+    if (el.type !== 'way' || !/^(park|garden)$/.test(t.leisure || '') || !/Margherita|Pepoli/i.test(t.name || '')) continue;
+    if (!el.geometry || el.geometry.length < 4) continue;
+    const pts = el.geometry.map(toXZ);
+    const closed = Math.hypot(pts[0][0] - pts.at(-1)[0], pts[0][1] - pts.at(-1)[1]) < 0.3;
+    if (!closed) continue;
+    const poly = simplifyPts(pts.slice(0, -1), 2.0, true);
+    const n = /Margherita/i.test(t.name) ? 'm' : 'p';
+    if (!villas.some((v) => v.n === n)) villas.push({ n, pts: poly, paths: [] });
+  }
+  for (const el of els) {
+    const t = el.tags ?? {};
+    if (el.type !== 'way' || !/^(footway|path|pedestrian)$/.test(t.highway || '') || !el.geometry || el.geometry.length < 2) continue;
+    const pts = simplifyPts(el.geometry.map(toXZ), 2.0, false);
+    for (const v of villas) {
+      const insidePts = pts.filter((p) => inPoly(p, v.pts));
+      if (insidePts.length >= 2) v.paths.push(insidePts);
+    }
+  }
+
+  existing.fuels = fuels;
+  existing.pitches = pitches;
+  existing.villas = villas;
+  writeFileSync(DATA_URL, JSON.stringify(existing));
+  const pCounts = {};
+  for (const p of pitches) pCounts[p.s] = (pCounts[p.s] ?? 0) + 1;
+  console.log(`Luoghi salvati: fuels=${fuels.length}, pitches=${pitches.length}`, pCounts, 'villas=', villas.map((v) => `${v.n}:${v.paths.length} sentieri`));
+  process.exit(0);
+}
 
 if (GREENS_ONLY) {
   console.log('Scarico solo aree verdi urbane (parchi, giardini, prato, boschi, uliveti)...');

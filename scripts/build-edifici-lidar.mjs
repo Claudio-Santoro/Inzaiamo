@@ -141,6 +141,7 @@ function microsoft(file) {
   const segD = (x, z, a, c) => { const dx = c[0] - a[0], dz = c[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz || 1))); return Math.hypot(x - a[0] - dx * t, z - a[1] - dz * t); };
   const hits = (x, z) => (idx.get(key(x, z)) ?? []).some((v) => (v.b ? inPoly(x, z, v.b.pts) : segD(x, z, v.a, v.c) < v.w));
   const land = data.land ?? [];
+  const noBuildPolys = [...(data.greens ?? []).filter((g) => g.k === 'p').map((g) => g.pts), ...(data.villas ?? []).map((v) => v.pts), ...(data.pitches ?? []).map((p) => p.pts)];
   const out = [];
   for (const line of gunzipSync(readFileSync(file)).toString('utf8').split('\n')) {
     if (!line) continue;
@@ -148,6 +149,7 @@ function microsoft(file) {
     const pts = ring.slice(0, -1).map(([lon, lat]) => [+((lon - ORIGIN.lon) * mLon).toFixed(1), +(-(lat - ORIGIN.lat) * mLat).toFixed(1)]);
     const cx = pts.reduce((a, p) => a + p[0], 0) / pts.length, cz = pts.reduce((a, p) => a + p[1], 0) / pts.length;
     if (ndsm2At(ORIGIN.lat - cz / mLat, ORIGIN.lon + cx / mLon) || !land.some((l) => inPoly(cx, cz, l))) continue; // c'è il LiDAR, o è in mare
+    if (noBuildPolys.some((poly) => inPoly(cx, cz, poly))) continue; // parchi, ville e campetti: niente falsi edifici (ticket 66)
     // centro e vertici portati al 70% verso il centro: nessuno deve cadere in un edificio o su una strada
     if ([[cx, cz], ...pts.map(([x, z]) => [cx + (x - cx) * 0.7, cz + (z - cz) * 0.7])].some(([x, z]) => hits(x, z))) continue;
     const ht = f.properties.height;
@@ -207,6 +209,10 @@ function impronte() {
     for (let i = 0; i < b.pts.length; i++) stamp(osm, b.pts[i], b.pts[(i + 1) % b.pts.length], 1.5);
     fillPoly(osm, g, b.pts);
   }
+  // Parchi urbani, ville storiche e campetti: le chiome fitte dei ficus hanno primo ≈ ultimo ritorno e venivano scambiate per palazzi!
+  for (const p of (data.greens ?? []).filter((x) => x.k === 'p')) fillPoly(osm, g, p.pts);
+  for (const v of data.villas ?? []) fillPoly(osm, g, v.pts);
+  for (const p of data.pitches ?? []) fillPoly(osm, g, p.pts);
   console.log(`Griglia ${W}×${H} m, terraferma ${(land.reduce((a, v) => a + v, 0) / 1e6).toFixed(1)} km²`);
   const h = new Float32Array(N), free = (i) => land[i] && !road[i] && !osm[i];
   let m = new Uint8Array(N);

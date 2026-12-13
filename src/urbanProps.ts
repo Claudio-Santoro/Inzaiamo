@@ -717,8 +717,9 @@ export function buildUrbanProps(
     let cx = 0, cz = 0;
     for (const [px, pz] of pts) { cx += px; cz += pz; }
     cx /= pts.length; cz /= pts.length;
-    // niente balconi, tende, insegne o antenne su chiese e sui landmark modellati (San Lorenzo, Senatorio, ...)
-    if (b.k === 'h' || isReplacedByLandmark(cx, cz)) return;
+    // niente balconi, tende, insegne o antenne su chiese, landmark modellati, pensiline benzinai e padiglioni dentro le ville (ticket 66)
+    const inVilla = (data.villas ?? []).some((v) => inPoly([cx, cz], v.pts));
+    if (b.k === 'h' || inVilla || isReplacedByLandmark(cx, cz) || (b.h <= 6.8 && (data.fuels ?? []).some(([fx, fz]) => Math.hypot(cx - fx, cz - fz) < 9.5))) return;
     const isErice = cx > 4200;
     const isCentro = cx < -1000;
     const isFardellaZone = cx >= -1000 && cx <= 1200;

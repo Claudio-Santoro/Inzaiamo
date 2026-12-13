@@ -13,6 +13,7 @@ import { addLandmarks, isReplacedByLandmark } from './landmarks';
 import { buildVegetation, type Vegetation, type Species } from './vegetation';
 import { buildUrbanProps, extraParkedSpots } from './urbanProps';
 import { buildGraffiti } from './graffiti';
+import { buildPlaces } from './places';
 import { cullCells, mergeContiguousCells, type CullCell } from './graphics';
 import { buildGuardrails, buildSignGeometries, createStreetHardwareMaterial, mapToSteelUV, placeItalianSigns, SIGN, type SignKind } from './signage';
 import { hazeColor, reflectSky, reflectSkyOnSea } from './sky';
@@ -32,6 +33,9 @@ export type CityData = {
   greens?: { k: 'p' | 'g' | 'f' | 'o'; pts: Pt[] }[];
   land?: Pt[][]; // terraferma e isolotti dalla costa OSM (scripts/fetch-osm.mjs)
   beach?: Pt[][]; // spiagge di sabbia, sulla terraferma a filo della costa
+  fuels?: [number, number, number, number, number, number][]; // [x, z, yaw, brand, L, W] (ticket 66)
+  pitches?: { s: 'a' | 's' | 't' | 'p' | 'b' | 'm'; pts: Pt[] }[];
+  villas?: { n: 'm' | 'p'; pts: Pt[]; paths: Pt[][] }[];
 };
 
 export const SEA_Y = -0.8; // pelo dell'acqua: sotto la banchina (0) e sopra il fondo della sabbia in discesa
@@ -266,6 +270,7 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
   data.buildings.forEach((b, i) => {
     if (b.pts.length < 3) return;
     const cx = b.pts.reduce((s, p) => s + p[0], 0) / b.pts.length, cz = b.pts.reduce((s, p) => s + p[1], 0) / b.pts.length;
+    if (b.h <= 6.8 && (data.fuels ?? []).some(([fx, fz]) => Math.hypot(cx - fx, cz - fz) < 9.5)) return; // pensilina benzinaio sostituita da places.ts (ticket 66)
     const ligny = Math.hypot(cx - LIGNY[0], cz - LIGNY[1]) < 30;
     const replaced = ligny || isReplacedByLandmark(cx, cz);
     if (ligny) b = { ...b, h: 15 }; // si disegna il modello di landmarks.ts; resta la collisione
@@ -364,6 +369,8 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
     medians: details.medians,
     planes: details.planes,
     hedges: details.hedges,
+    villas: data.villas ?? [],
+    pitches: data.pitches ?? [],
     onLand: (x, z) => polys.some((pts) => inPoly([x, z], pts)),
   });
   // alberi e oleandri nuovi: solidi come gli alberi OSM (aggiunti dopo, l'ordine dei corpi esistenti non cambia)
@@ -376,6 +383,10 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
   // Graffiti Inzaiamo solo su muri naturalmente vuoti (muri di sostegno, muri di cinta: ticket 53, +1 draw call max).
   const graf = buildGraffiti(data, scene, level, paved, urban.builtWalls, soft);
   cullBatches.push(...graf.cull);
+  // Luoghi procedurali OSM (ticket 66): 21 benzinai con pensiline/totem, 72 campetti sportivi, Villa Margherita e Villa Pepoli (+1 draw call max).
+  const places = buildPlaces(data, scene, level);
+  cullBatches.push(...places.cull);
+  if (places.solid.length) world.createStaticCompound(places.solid.map(([x, y, z, hx, hy, hz, a]) => ({ x, y, z, hx, hy, hz, rotation: yq(a) })));
 
   // Partenza: a metà del tratto più lungo di Via Fardella, rivolti lungo la strada.
   const fardella = data.roads.filter((r) => r.name.includes('Fardella') && r.pts.length > 1)

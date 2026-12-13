@@ -38,6 +38,10 @@ export type UrbanGreen = {
   planes: [number, number][];
   /** Siepi potate lungo il cordolo: [x, z, yaw, lunghezza] (streets.ts). */
   hedges: [number, number, number, number][];
+  /** Villa Regina Margherita e Villa Pepoli (ticket 66): alberatura fitta di ficus e palme fuori dai viali e dalla fontana. */
+  villas?: { n: string; pts: [number, number][]; paths: [number, number][][] }[];
+  /** Campetti sportivi OSM (ticket 66): nessun albero generato dentro i campi. */
+  pitches?: { pts: [number, number][] }[];
   onLand: (x: number, z: number) => boolean;
 };
 
@@ -622,18 +626,37 @@ export function buildVegetation(
     };
     const box = (P: [number, number][]) => P.reduce(([a, b, c, d], [x, z]) => [Math.min(a, x), Math.max(b, x), Math.min(c, z), Math.max(d, z)], [Infinity, -Infinity, Infinity, -Infinity]);
 
-    // Parchi e giardini (Villa Margherita, Giardino del Balio): alberi radi dove OSM non ne ha; aiuole: oleandri.
+    const pitchPolys = (u.pitches ?? []).map((p) => ({ pts: p.pts, b: box(p.pts) }));
+    const inPitch = (x: number, z: number) => pitchPolys.some((p) => x >= p.b[0] - 1 && x <= p.b[1] + 1 && z >= p.b[2] - 1 && z <= p.b[3] + 1 && inside([x, z], p.pts));
+    const nearPath = (x: number, z: number, paths: [number, number][][], r: number) => {
+      for (const path of paths) for (let i = 1; i < path.length; i++) {
+        const [ax, az] = path[i - 1], [bx, bz] = path[i], dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1;
+        const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2));
+        if (Math.hypot(x - ax - dx * t, z - az - dz * t) < r) return true;
+      }
+      return false;
+    };
+
+    // Parchi e giardini (Villa Margherita, Villa Pepoli, Giardino del Balio): alberi dove OSM non ne ha; aiuole: oleandri.
+    const villaData = (u.villas ?? []).map((v) => {
+      const b = box(v.pts);
+      return { ...v, b, cx: (b[0] + b[1]) / 2, cz: (b[2] + b[3]) / 2, plazaR: v.n === 'm' ? 13 : 10 };
+    });
     const parks = u.greens.filter((g) => (g.k === 'p' || g.k === 'g') && polyArea(g.pts) < 60000);
     for (const [gi, g] of parks.entries()) {
       const A = polyArea(g.pts), [x0, x1, z0, z1] = box(g.pts), bed = g.k === 'g' && A < 800;
-      const STEP = bed ? 4.5 : 13;
+      const gcx = (x0 + x1) / 2, gcz = (z0 + z1) / 2;
+      const villa = villaData.find((v) => inside([gcx, gcz], v.pts));
+      const STEP = bed ? 4.5 : villa ? 7.5 : 13;
       for (let gx = Math.floor(x0 / STEP); gx <= Math.floor(x1 / STEP); gx++) for (let gz = Math.floor(z0 / STEP); gz <= Math.floor(z1 / STEP); gz++) {
         const r0 = hash(gx, gz, 120 + gi), r1 = hash(gx, gz, 121), r2 = hash(gx, gz, 122);
-        if (r2 > (bed ? 0.6 : g.k === 'p' ? 0.5 : 0.22)) continue;
+        if (r2 > (bed ? 0.6 : villa ? 0.72 : g.k === 'p' ? 0.5 : 0.22)) continue;
         const x = (gx + 0.2 + r0 * 0.6) * STEP, z = (gz + 0.2 + r1 * 0.6) * STEP;
-        if (!inside([x, z], g.pts) || !okAt(x, z, bed ? 1 : 2.5, bed ? 1 : 3.5) || !free(x, z, bed ? 3 : 7)) continue;
+        if (!inside([x, z], g.pts) || inPitch(x, z) || !okAt(x, z, bed ? 1 : 2.5, bed ? 1 : 3.5) || !free(x, z, bed ? 3 : villa ? 5.2 : 7)) continue;
+        if (villa && (Math.hypot(x - villa.cx, z - villa.cz) < villa.plazaR || nearPath(x, z, villa.paths, 3.0))) continue;
         const high = terrain.H(x, z) > 200, p = hash(gx, gz, 123);
-        const kind: Species = bed ? 'oleander' : high ? (p < 0.45 ? 'pine' : p < 0.72 ? 'cypress' : 'broad') : p < 0.14 ? 'palm' : p < 0.22 ? 'ficus' : p < 0.34 ? 'oleander' : 'broad';
+        const kind: Species = bed ? 'oleander' : villa ? (p < 0.45 ? 'ficus' : p < 0.75 ? 'palm' : p < 0.88 ? 'broad' : 'oleander')
+          : high ? (p < 0.45 ? 'pine' : p < 0.72 ? 'cypress' : 'broad') : p < 0.14 ? 'palm' : p < 0.22 ? 'ficus' : p < 0.34 ? 'oleander' : 'broad';
         put(x, z, kind, 131, kind === 'oleander' ? SOLID_BUSH : SOLID_TREE);
       }
     }
