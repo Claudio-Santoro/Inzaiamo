@@ -67,6 +67,7 @@ La spec della **v1 giocabile** di Inzaiamo (takedown stile Burnout in città ita
 - [Menu in stile arcade](issues/54-menu-stile-arcade.md): layout «Pit Wall Arcade» (scelta utente Bozza C con pulsante **CORRI** / **RACE**): topbar continua con logo, stelle e tab inclinati (`GARE`, `GARAGE · <auto>`, `OPZIONI`, `COMANDI`), lista numerata `01..05` con telemetria KPI live e scena 3D viva con `menuCam`, navigazione tastiera (`↑↓`/`←→`/`Invio`/`Esc`) e suoni Web Audio (`audio.ui` su bus Effetti), tutte le voci del ticket 25 in IT+EN; zero `backdrop-filter`, 0 mutazioni DOM idle in menu, draw call `?misura` 79–95 invariati, `DESIGN.md` aggiornato, scatti mobile `844×390` e desktop `1280×720` verificati, `npm test` 7/7 (fps hardware su telefono fisico con `?misura` da confermare su dispositivo).
 - [Città più realistica](issues/56-citta-piu-realistica.md): censimento completo con 10 scatti e Overpass live (`21` benzinai, `2` stadi + `84` campetti non scaricati, `64` chiese di cui `6` in Blender, carcere con serrande negozi, `0` tag `building:colour`/`roof:colour` su OSM, `81,7%` città appiattita da `LIFT = 25`), verifica legale Mapillary (CC BY-SA: no texture, sì metadati verso OSM); report in `docs/research/56-citta-piu-realistica.md` e 5 ticket task confermati dall'utente (`66` luoghi OSM, `67` landmark Blender, `68` altimetria LiDAR DTM 2 m + `LIFT = 4 m`, `69` centro storico, `70` palazzi e colori; spiagge nel `58`).
 - [Luoghi procedurali da OSM](issues/66-luoghi-osm-benzinai-campetti-ville.md): `scripts/fetch-osm.mjs --places` + `src/places.ts` (1 `BatchedMesh` TSL con `glow` serale, **`+1` draw call esatta**, `+4,1 KB` JS gzip, 0 asset extra): **21 benzinai** (4 livree inventate, pensiline aperte LED al posto delle scatole `building=roof`, pompe e totem), **72 campetti sportivi** (Campo CONI con pista rossa sul Lungomare, 29 calcio, 9 tennis, 9 padel, 4 basket, multisport), **Villa Margherita** (24 sentieri OSM, fontana, muretto/pilastri, ficus/palme fitti) e **Villa Pepoli**; rimossi **45 falsi edifici LiDAR/MSFT** da parchi/ville/campetti (chiome ficus scambiate per palazzi, filtro aggiunto in `build-edifici-lidar.mjs`); scatti giorno/sera verificati, `npm test` 7/7 (fps hardware su telefono fisico con `?misura` da confermare su dispositivo).
+- [Altimetria urbana (LiDAR DTM 2 m + LIFT 4 m)](issues/68-altimetria-urbana-lidar-lift4.md): DTM LiDAR 2 m fuso in `dem.bin` (+0 KB, riproducibile da TINITALY riscaricato) e `LIFT` 25 → 4 m. Il LiDAR mostra che TINITALY gonfiava la fascia urbana di 6–10 m: Casa Santa 18,8 m, Stadio 18,5, Cittadella 14,2, Annunziata e Carcere restano in piano. Strade in salita da 139 a 261 km; stazioni degli incroci inclinati dal limite di piega (3 cm) invece che ogni 1,5 m, così triangoli inquadrati ≤ 674k, `?misura` +2 draw call (98), avvio +3–8%, `salita.bin` 473 KB. Auto in sosta, semafori e linee di arresto anche in salita. Difetti della rete 884 → 1050 (stessa gravità, 4,0 per km contro 6,4); pilota SP31 100%, Casa Santa 59% per l'inversione a U fragile in fondo a Via Pizzo Roccazzo; Firefox non verificato (SIGSEGV in WSL). `REF` `040619f4272ab3a8`.
 
 ## Not yet specified
 
@@ -135,6 +136,10 @@ La spec della **v1 giocabile** di Inzaiamo (takedown stile Burnout in città ita
   - [69 centro storico più definito](issues/69-centro-storico-definito.md);
   - [70 palazzi veri e colori fedeli](issues/70-palazzi-colori-fedeli.md).
 
+- Richieste dell'utente del 2026-12-13:
+  - [63 ciclo del giorno più duraturo e sfumato](issues/63-ciclo-giorno-lento-sfumato.md);
+  - [64 zero traffico nelle strade strette](issues/64-traffico-no-strade-strette.md);
+  - [65 macchine avversarie più veloci](issues/65-rivali-piu-veloci.md).
 
 ## Out of scope
 

@@ -691,7 +691,7 @@ export function placeItalianSigns(
     let placedHere = 0;
     for (let id = 0; id < roads.length && placedHere < 4; id++) {
       const r = roads[id];
-      if (r.w < 7 || hill[id] || bare(id) || r.pts.length < 2) continue;
+      if (r.w < 7 || bare(id) || r.pts.length < 2) continue; // anche in salita (ticket 68): y da level()
       const hw = r.w / 2;
       const offTL = hw + 0.78;
       for (let i = 0; i + 1 < r.pts.length && placedHere < 4; i++) {

@@ -139,10 +139,11 @@ export function streetDetails(roads: Road[], hill: boolean[] = [], builtUp: (p: 
         if (![-hw + 1, 0, hw - 1].some((o) => onRoad(off(zm, n, o), e.id))) {
           const ez0 = edOf(z), xf = xfall(nk(j), n), ez: Ed = xf ? (i, o) => { const q = ez0(i, o); return [q[0], q[1], q[2] + xf * o]; } : ez0;
           for (let o = -hw + 0.6; o + 0.5 <= hw - 0.4; o += 1) strip(B, ez, z.length, o, o + 0.5, PAINT_Y, C_PAINT, CAT.paint, eid);
-          // Linea trasversale di arresto prima delle strisce pedonali (solo pianura, non tocca salita.bin).
-          if (!up && L > r + 9) {
-            const sb = cut(pts, r + 0.4, r + 0.85);
-            strip(B, edOf(sb), sb.length, -hw + 0.35, hw - 0.35, PAINT_Y, C_PAINT, CAT.paint, eid);
+          // Linea trasversale di arresto prima delle strisce pedonali; in salita con la pendenza trasversale della bocca,
+          // che lì (0,6 m dentro la strada) è quasi tutta quella del piano dell'incrocio (ticket 68).
+          if (L > r + 9) {
+            const sb = cut(pts, r + 0.4, r + 0.85), sb0 = edOf(sb), xs0 = xf * (1 - 0.6 / XF);
+            strip(B, xs0 ? (i, o) => { const q = sb0(i, o); return [q[0], q[1], q[2] + xs0 * o]; } : sb0, sb.length, -hw + 0.35, hw - 0.35, PAINT_Y, C_PAINT, CAT.paint, eid);
           }
         }
       }
@@ -164,11 +165,16 @@ export function streetDetails(roads: Road[], hill: boolean[] = [], builtUp: (p: 
     // ai capi la normale della bocca (la stessa dell'incrocio), non quella della corda fino alla stazione dopo
     const tangent = (c: P3[]) => unitNormal(c[0], c[c.length - 1]);
     const nA = tangent(cut(trimmed, 0, Math.min(0.5, tl))), nB = tangent(cut(trimmed, Math.max(0, tl - 0.5), tl));
-    // pendenza trasversale alle bocche (incroci inclinati), che si annulla in XF metri: lì una stazione ogni 1,5 m,
-    // perché il quadrilatero torto tra due stazioni si piega sulla diagonale (ogni metro e mezzo: < 4 cm al centro)
+    // pendenza trasversale alle bocche (incroci inclinati), che si annulla in XF metri: lì stazioni fitte,
+    // perché il quadrilatero torto tra due stazioni si piega sulla diagonale (passo qui sotto)
     const xA = up ? xfall(own[0], nA) : 0, xB = up ? xfall(own[1], nB) : 0;
     const xl = xA && xB && tl < 2 * XF ? tl : Math.min(XF, tl); // tra due bocche inclinate vicine: da una all'altra, lineare
-    const extra = [...(xA ? Array.from({ length: Math.ceil(xl / 1.5) }, (_, k) => (k + 1) * 1.5) : []), ...(xB ? Array.from({ length: Math.ceil(xl / 1.5) }, (_, k) => tl - (k + 1) * 1.5) : [])]
+    // Il quadrilatero torto tra due stazioni a d metri si piega al centro di |x|·d·hw / (2·xl): passo per 3 cm di piega,
+    // mai sotto 1,5 m (12% di traverso: ~1,7 m come prima). Ticket 68: con l'1-2% degli incroci urbani quasi piani
+    // le stazioni ogni 1,5 m raddoppiavano i triangoli della città.
+    const xStep = (x: number) => Math.max(1.5, Math.min(xl, (0.06 * xl) / (Math.abs(x) * hw)));
+    const dA = xStep(xA), dB = xStep(xB);
+    const extra = [...(xA ? Array.from({ length: Math.ceil(xl / dA) }, (_, k) => (k + 1) * dA) : []), ...(xB ? Array.from({ length: Math.ceil(xl / dB) }, (_, k) => tl - (k + 1) * dB) : [])]
       .filter((sv) => sv > 0.3 && sv < tl - 0.3).sort((a, b) => a - b);
     // le stazioni di prima (senza quelle fitte): lampioni e auto in sosta restano dove erano
     const baseAt = arcs(resample(trimmed, up ? 20 : 10));

@@ -173,11 +173,14 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
   }
   // Percorsi di gara sgombri: niente auto in sosta entro 8 m dalla linea (i circuiti di Burnout sono chiusi).
   const race = [ANELLO_FARDELLA, ANELLO_LUNGOMARE, ANELLO_CENTRO].map((a) => buildRoute(data, a).pts);
-  const parkFree = ([x, z]: number[]) => terrain.H(x, z) === 0 && !race.some((pts) => pts.some((a, i) => segDist(x, z, a, pts[(i + 1) % pts.length]) < 8));
+  // Ticket 68: anche in salita, se la strada sotto l'auto è quasi piana (le auto in sosta non beccheggiano: al più ~5%).
+  const parkFree = ([x, z, a]: number[]) => Math.abs(level(x + Math.sin(a) * 2, z + Math.cos(a) * 2) - level(x - Math.sin(a) * 2, z - Math.cos(a) * 2)) < 0.2
+    && !race.some((pts) => pts.some((p, i) => segDist(x, z, p, pts[(i + 1) % pts.length]) < 8));
   const cityParked = details.parked.filter(parkFree);
   // Più auto sui viali larghi (Milestone 3): stesse regole, quindi solide e mai sui percorsi di gara (prima erano solo
   // grafiche, sulla carreggiata e anche sull'anello di Via Fardella: ci si passava attraverso).
   const extra = extraParkedSpots(data, roads3, cityParked);
+  for (const sp of extra.spots) sp[3] = level(sp[0], sp[1]); // nascevano a quota 0
   const extraCols = extra.cols.filter((_, i) => parkFree(extra.spots[i]));
   const parked = [...cityParked, ...extra.spots.filter(parkFree)];
   scene.add(split(details.geometry, detailMaterial(null, true), 600, false, 450, 'dettagli-piano'));

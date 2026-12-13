@@ -101,7 +101,7 @@ export function addLandmarks(
     const key = `${l.tint ?? ''}|${l.uplight ?? 0}`;
     const mat = matCache.get(key) ?? matCache.set(key, stoneLandmarkMaterial(l.tint, l.uplight)).get(key)!;
     loader.load(l.url, (g) => {
-      const y = l.x < 1500 ? 0 : level(l.x, l.z);
+      const y = Math.max(0, level(l.x, l.z)); // in piano 0 come prima; sul rilievo (LIFT 4 m, ticket 68) la sua quota
       g.scene.position.set(l.x, y, l.z);
       if (l.yaw) g.scene.rotation.y = l.yaw;
       g.scene.traverse((o) => {

@@ -1,6 +1,7 @@
-// Il monte di Erice dal rilievo TINITALY/1.1 (INGV, CC BY 4.0; scripts/build-dem.mjs). Quota di gioco = rilievo − 25 m,
-// mai sotto 0: Trapani (sotto i 25 m) resta piatta com'era, il terreno nasce dove comincia la salita, senza gradini.
-// Erice sta così a ~725 m invece di 750: non si nota.
+// Il rilievo da TINITALY/1.1 (INGV, CC BY 4.0) con in città il DTM LiDAR MASE 2 m (CC BY 4.0; scripts/build-dem.mjs).
+// Quota di gioco = rilievo − LIFT (4 m), mai sotto 0: centro storico, porto, Fardella e banchine (sotto i 4 m) restano
+// piatti a 0 col mare; Casa Santa, Stadio e Cittadella prendono il dislivello vero (ticket 68; prima LIFT 25 m
+// schiacciava l'82% della città). Erice sta così a ~746 m invece di 750.
 // - H(x, z): quota del terreno, con la stessa triangolazione dei campi di altezza di Jolt (diagonale dal nodo (i, j) a
 //   (i+1, j+1)) e della mesh visiva: grafica e fisica coincidono.
 // - fit(): il terreno si adatta alle strade (roadnet.ts): mai sopra una strada, mai un vuoto sotto.
@@ -38,7 +39,7 @@ export function hazeMaterial(maps?: Maps, bounds?: { x0: number; z0: number; sx:
   return m;
 }
 
-const LIFT = 25, CELL = 64, FINE_NEAR = 900, FINE_POOL = 20, SKIRT = 15, SEA_FLOOR = -30;
+const LIFT = 4, CELL = 64, FINE_NEAR = 900, FINE_POOL = 20, SKIRT = 15, SEA_FLOOR = -30;
 
 export type Terrain = ReturnType<typeof makeTerrain>;
 
