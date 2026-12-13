@@ -65,6 +65,7 @@ La spec della **v1 giocabile** di Inzaiamo (takedown stile Burnout in città ita
 - [Incroci ripidi nell'abitato](issues/50-incroci-ripidi-abitato.md): muri di sostegno (riporto 8:1, scavo a muro fino a 3 m poi 1:2), muri a piombo sotto i bordi sospesi, parapetti in pietra sui riporti oltre 1,5 m. Rete da 1665 a 884 difetti, oltre 2 m da 83 a 10 (3 nell'abitato, ticket 52); piloti al 100%; `REF` `80c1e54b2ce97f44`.
 - [Logo Inzaiamo e graffiti in città](issues/53-logo-e-graffiti.md): ritaglio riproducibile (`scripts/build-logo.mjs`) senza la scritta "ARCADE STREET RACING 90S EDITION" nel graffito, master HD in `assets/master/logo/`, asset web `126,4 KB` (`logo.webp` + `graffiti-atlas.webp`), icone PWA e `manifest.webmanifest` aggiornati, schermata di avvio `#splash` bilingue e logo in testa al menu; 6 graffiti (`src/graffiti.ts`: solo muri naturalmente vuoti — 2 campate muro di cinta Via Montalto/Mattarella, 3 muri di cinta reali Lungomare/Isola Zavorra/Via Libica, 1 muro di sostegno in scavo su Via Argenteria, mai palazzi residenziali/centro storico/monumenti) in 1 `BatchedMesh` TSL con usura spray (`+0` draw call fuori vista, `+1` max in vista); `npm test` 7/7 (fps hardware su telefono fisico con `?misura` da confermare su dispositivo).
 - [Menu in stile arcade](issues/54-menu-stile-arcade.md): layout «Pit Wall Arcade» (scelta utente Bozza C con pulsante **CORRI** / **RACE**): topbar continua con logo, stelle e tab inclinati (`GARE`, `GARAGE · <auto>`, `OPZIONI`, `COMANDI`), lista numerata `01..05` con telemetria KPI live e scena 3D viva con `menuCam`, navigazione tastiera (`↑↓`/`←→`/`Invio`/`Esc`) e suoni Web Audio (`audio.ui` su bus Effetti), tutte le voci del ticket 25 in IT+EN; zero `backdrop-filter`, 0 mutazioni DOM idle in menu, draw call `?misura` 79–95 invariati, `DESIGN.md` aggiornato, scatti mobile `844×390` e desktop `1280×720` verificati, `npm test` 7/7 (fps hardware su telefono fisico con `?misura` da confermare su dispositivo).
+- [Città più realistica](issues/56-citta-piu-realistica.md): censimento completo con 10 scatti e Overpass live (`21` benzinai, `2` stadi + `84` campetti non scaricati, `64` chiese di cui `6` in Blender, carcere con serrande negozi, `0` tag `building:colour`/`roof:colour` su OSM, `81,7%` città appiattita da `LIFT = 25`), verifica legale Mapillary (CC BY-SA: no texture, sì metadati verso OSM); report in `docs/research/56-citta-piu-realistica.md` e 5 ticket task confermati dall'utente (`66` luoghi OSM, `67` landmark Blender, `68` altimetria LiDAR DTM 2 m + `LIFT = 4 m`, `69` centro storico, `70` palazzi e colori; spiagge nel `58`).
 
 ## Not yet specified
 
@@ -125,6 +126,14 @@ La spec della **v1 giocabile** di Inzaiamo (takedown stile Burnout in città ita
   - [60 suoni ed effetti di gara](issues/60-suoni-ed-effetti-gara.md);
   - [61 fumo realistico](issues/61-fumo-realistico.md);
   - [62 schermo grande e gamepad sul PC](issues/62-schermo-grande-e-gamepad.md).
+
+- Dal ticket di ricerca 56 (città più realistica, ordine confermato; spiagge nel 58):
+  - [66 luoghi procedurali da OSM (benzinai, campetti, Villa Margherita e Villa Pepoli)](issues/66-luoghi-osm-benzinai-campetti-ville.md);
+  - [67 landmark Blender (Stadio Provinciale, PalaIlio, Carcere, Cittadella, 5 chiese)](issues/67-landmark-stadio-carcere-cittadella-chiese.md);
+  - [68 altimetria urbana estesa (LiDAR DTM 2 m + LIFT 4 m)](issues/68-altimetria-urbana-lidar-lift4.md);
+  - [69 centro storico più definito](issues/69-centro-storico-definito.md);
+  - [70 palazzi veri e colori fedeli](issues/70-palazzi-colori-fedeli.md).
+
 
 ## Out of scope
 
