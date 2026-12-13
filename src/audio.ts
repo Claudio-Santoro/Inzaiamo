@@ -522,6 +522,47 @@ export function createAudio(makeCtx: () => BaseAudioContext = () => new AudioCon
         o.start(now + delay); o.stop(now + delay + 0.11);
       }
     },
+    /** Suoni secchi di navigazione menu arcade (ticket 54): scorrimento, conferma, indietro; passano sul bus Effetti. */
+    ui(kind: 'move' | 'ok' | 'back') {
+      if (muted) return;
+      start();
+      if (!ctx || !fxBus) return;
+      wake();
+      const now = ctx.currentTime;
+      if (kind === 'move') {
+        const o = ctx.createOscillator(), g = ctx.createGain();
+        o.type = 'triangle';
+        o.frequency.setValueAtTime(880, now);
+        o.frequency.exponentialRampToValueAtTime(1240, now + 0.032);
+        g.gain.setValueAtTime(0.0001, now);
+        g.gain.linearRampToValueAtTime(0.09, now + 0.004);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + 0.042);
+        o.connect(g).connect(fxBus);
+        o.start(now); o.stop(now + 0.048);
+      } else if (kind === 'ok') {
+        for (const [delay, f0, f1, amp, dur] of [[0, 587, 740, 0.12, 0.075], [0.045, 880, 1175, 0.11, 0.11]]) {
+          const o = ctx.createOscillator(), g = ctx.createGain();
+          o.type = 'triangle';
+          o.frequency.setValueAtTime(f0, now + delay);
+          o.frequency.exponentialRampToValueAtTime(f1, now + delay + dur * 0.6);
+          g.gain.setValueAtTime(0.0001, now + delay);
+          g.gain.linearRampToValueAtTime(amp, now + delay + 0.006);
+          g.gain.exponentialRampToValueAtTime(0.0001, now + delay + dur);
+          o.connect(g).connect(fxBus);
+          o.start(now + delay); o.stop(now + delay + dur + 0.015);
+        }
+      } else {
+        const o = ctx.createOscillator(), g = ctx.createGain();
+        o.type = 'triangle';
+        o.frequency.setValueAtTime(480, now);
+        o.frequency.exponentialRampToValueAtTime(240, now + 0.075);
+        g.gain.setValueAtTime(0.0001, now);
+        g.gain.linearRampToValueAtTime(0.10, now + 0.005);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + 0.085);
+        o.connect(g).connect(fxBus);
+        o.start(now); o.stop(now + 0.095);
+      }
+    },
     /** Countdown della partenza (ticket 40): bip corto per 3-2-1, lungo e più acuto per il VIA. */
     beep(go: boolean) {
       if (!ctx || muted) return;

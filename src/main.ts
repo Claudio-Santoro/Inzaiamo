@@ -126,6 +126,7 @@ function chase(dt: number) {
   subj = heli.on() ? heli.mesh : car.mesh;
   fwd.set(0, 0, 1).applyQuaternion(subj.quaternion).setY(0).normalize();
   if (garageOn) garageCam(dt);
+  else if (paused && !MISURA && !heli.on()) menuCam(dt);
   else followCam(dt);
   sky.follow(camera.position);
   terrain.update(camera.position);
@@ -140,6 +141,19 @@ function rivalSounds(): RivalSound[] {
   return EVENTS.flatMap(({ ev }) => ('rivalCars' in ev ? ev.rivalCars() : []))
     .map((r) => { const dx = r.x - camera.position.x, dz = r.z - camera.position.z, d = Math.hypot(dx, dz) || 1; return { d, pan: (dx * rx + dz * rz) / (d * rl), v: r.v }; })
     .sort((a, b) => a.d - b.d);
+}
+// Menu (ticket 54): orbita lenta attorno all'auto nello spazio centro-destro libero del Pit Wall; ferma con riduzione movimento.
+function menuCam(dt: number) {
+  const still = reduceMotion.matches;
+  if (!still) orbit += dt * 0.14;
+  const p = car.mesh.position, a = Math.atan2(fwd.x, fwd.z) + 0.65 + orbit;
+  back.set(p.x + Math.sin(a) * 5.8, p.y + 1.55, p.z + Math.cos(a) * 5.8);
+  camera.position.lerp(back, still || dt > 1 ? 1 : 1 - Math.exp(-dt * 4));
+  camera.position.y = Math.max(camera.position.y, level(camera.position.x, camera.position.z) + 0.85);
+  smoothLook.set(p.x, p.y + 0.35, p.z);
+  camera.lookAt(smoothLook);
+  camera.fov = 50;
+  camera.setViewOffset(innerWidth, innerHeight, -innerWidth * 0.17, innerHeight * 0.06, innerWidth, innerHeight);
 }
 // Garage: la camera gira lenta attorno all'auto ferma (tre quarti anteriore all'apertura), più bassa e con FOV stretto;
 // l'inquadratura è spostata a destra (setViewOffset) per lasciare a sinistra il pannello.
@@ -421,12 +435,18 @@ renderer.setAnimationLoop((now) => {
   if (frames % 15 === 0) put('fps', `${Math.round(fps)} fps · CPU ${Math.round(cpuAvg)} ms · ${Math.round(dynRes.scale() * 100)}%${probing ? ` · −${[...OFF, ...PLAIN.map((n) => n + '~')].join(' −')}` : ''}${street ? ` · ${street}` : ''}`, (v) => (fpsEl.textContent = v));
 });
 
-// Menu (ticket 25): all'avvio e dal pulsante MENU (o Esc) mette in pausa; un evento porta l'auto 40 m prima del suo
-// portale, ferma e nuova: la partenza è lanciata come in guida libera. GUIDA LIBERA riprende da dove si era.
-const menu = document.getElementById('menu')!, list = document.getElementById('events')!;
-// Cielo (Mattina / Pomeriggio / Tramonto / Sera bagnata): una pillola tra le opzioni che salta al momento dopo; cielo,
-// PMREM, bagnato dell'asfalto e luci cambiano in tempo reale. Ciclo del giorno (ticket 46, acceso di serie): dal momento
-// scelto i momenti si susseguono da soli col tempo di gioco, CYCLE secondi ciascuno (16 minuti per un giorno).
+// Menu Pit Wall (ticket 25 + 54): all'avvio e dal pulsante MENU (o Esc) mette in pausa; un evento porta l'auto 40 m
+// prima del suo portale, ferma e nuova: la partenza è lanciata come in guida libera. GUIDA LIBERA riprende da dove si era.
+const menu = document.getElementById('menu')!, menuStage = menu.querySelector<HTMLElement>('.menu-stage')!;
+const list = document.getElementById('events')!, telemEl = document.getElementById('ev-telem')!;
+const tabRaces = document.getElementById('tab-races') as HTMLButtonElement, tabOptions = document.getElementById('tab-options') as HTMLButtonElement;
+const optionsView = document.getElementById('options-view')!;
+type MenuTab = 'races' | 'garage' | 'options';
+const MENU_TABS: MenuTab[] = ['races', 'garage', 'options'];
+let menuTab: MenuTab = 'races';
+// Cielo (Mattina / Pomeriggio / Tramonto / Sera bagnata): salta al momento dopo; cielo, PMREM, bagnato dell'asfalto e
+// luci cambiano in tempo reale. Ciclo del giorno (ticket 46, acceso di serie): dal momento scelto i momenti si susseguono
+// da soli col tempo di gioco, CYCLE secondi ciascuno (16 minuti per un giorno).
 const MOOD_KEY = 'inzaiamo.mood', CYCLE_KEY = 'inzaiamo.ciclo', CYCLE = 240;
 const moodLabel: Record<MoodId, string> = { morning: t.moodMorning, day: t.moodDay, sunset: t.moodSunset, night: t.moodNight };
 let cycleOn = storage.get(CYCLE_KEY) !== '0' && !MISURA, cycleT0 = 0, cycleAt = -1;
@@ -459,11 +479,11 @@ function cycleSky() {
 }
 showSky();
 if (moodId !== 'day') selectMood(moodId);
-skyBtn.addEventListener('click', () => { selectMood(MOODS[(MOODS.indexOf(sky.mood()) + 1) % MOODS.length]); haptic('ui'); });
+skyBtn.addEventListener('click', () => { selectMood(MOODS[(MOODS.indexOf(sky.mood()) + 1) % MOODS.length]); audio.ui('move'); haptic('ui'); });
 cycleBtn.addEventListener('click', () => {
   cycleOn = !cycleOn; storage.set(CYCLE_KEY, cycleOn ? '1' : '0');
   selectMood(sky.mood()); // riparte (o resta fermo) dal momento che si vede
-  haptic('ui');
+  audio.ui('move'); haptic('ui');
 });
 
 // Auto e vernice (ticket 23 e 25): la pillola AUTO apre il garage. Il GLB si carica su richiesta e l'auto cambia dal
@@ -498,14 +518,14 @@ async function showCar(id: CarId, paint: PaintId) {
 const carBtn = document.getElementById('opt-car') as HTMLButtonElement, carDot = document.getElementById('car-dot')!;
 function showCarPill() {
   const p = paintOf(carId), name = specOf(carId).name;
-  carBtn.querySelector('span')!.innerHTML = `${t.carPill}: <b>${name}</b>`;
+  carBtn.querySelector('span')!.innerHTML = `${t.tabGarage} · <b>${name}</b>`;
   carDot.style.setProperty('--paint', hexOf(carId, p));
-  carBtn.setAttribute('aria-label', `${t.carPill}: ${name}, ${t.paintNames[p]}`);
+  carBtn.setAttribute('aria-label', `${t.tabGarage}: ${name}, ${t.paintNames[p]}`);
 }
 showCarPill();
 showCar(carId, paintOf(carId));
 
-// Garage: vista dentro il menu (non una finestra), a destra l'auto vera e la camera che le gira attorno (chase).
+// Garage: vista dentro il menu (sotto la stessa barra tab), a destra l'auto vera e la camera che le gira attorno (chase).
 // ponytail: niente gamepad qui finché il menu stesso non si naviga col pad (ticket 25, gamepad rimappabile).
 const gBars = [...garageEl.querySelectorAll('.g-specs .bar')].map((b) => [...b.querySelectorAll('i')]);
 let gIdx = 0, gPaint: PaintId = 'stock';
@@ -527,29 +547,51 @@ function renderGarage() {
   gEl('g-paint-name').textContent = t.paintNames[gPaint];
   gSw.innerHTML = c.paints.map((p) => `<button type="button" class="sw${p === 'stock' ? ' stock' : ''}" data-paint="${p}" aria-pressed="${p === gPaint}" aria-label="${t.paintNames[p]}" style="--c: ${hexOf(c.id, p)}"><i>${tick}</i></button>`).join('');
 }
-function openGarage() {
+function openGarage(focus = true) {
   garageOn = true; gIdx = CARS.findIndex((c) => c.id === carId); gPaint = paintOf(carId); orbit = 0;
-  menu.classList.add('in-garage'); garageEl.hidden = false; menu.scrollTop = 0;
+  menu.classList.add('in-garage'); garageEl.hidden = false; menuStage.scrollTop = 0;
   renderGarage();
-  gEl('g-ok').focus({ preventScroll: true });
+  if (focus) gEl('g-ok').focus({ preventScroll: true });
 }
-function closeGarage(ok: boolean) {
+function closeGarage(ok: boolean, returnToRaces = true) {
   if (ok) {
     carId = CARS[gIdx].id; paints[carId] = gPaint;
     storage.set(CAR_KEY, carId); storage.set(PAINT_KEY, JSON.stringify(paints));
-    haptic('ui');
-  } else showCar(carId, paintOf(carId)); // annulla: torna l'auto di prima
+    audio.ui('ok'); haptic('ui');
+  } else {
+    showCar(carId, paintOf(carId)); // annulla: torna l'auto di prima
+    if (returnToRaces) audio.ui('back');
+  }
   garageOn = false; dragX = null;
   menu.classList.remove('in-garage'); garageEl.hidden = true;
-  camera.clearViewOffset();
   showCarPill();
-  carBtn.focus({ preventScroll: true });
+  if (returnToRaces) setMenuTab('races', true, false);
 }
 function gStep(d: number) {
   gIdx = (gIdx + d + CARS.length) % CARS.length; gPaint = paintOf(CARS[gIdx].id);
-  renderGarage(); showCar(CARS[gIdx].id, gPaint); haptic('ui');
+  renderGarage(); showCar(CARS[gIdx].id, gPaint); audio.ui('move'); haptic('ui');
 }
-carBtn.addEventListener('click', openGarage);
+function setMenuTab(tab: MenuTab, focus = true, sound = true) {
+  if (garageOn && tab !== 'garage') closeGarage(false, false);
+  menuTab = tab;
+  tabRaces.setAttribute('aria-selected', String(tab === 'races'));
+  carBtn.setAttribute('aria-selected', String(tab === 'garage'));
+  tabOptions.setAttribute('aria-selected', String(tab === 'options'));
+  menu.classList.toggle('in-options', tab === 'options');
+  optionsView.hidden = tab !== 'options';
+  menuStage.scrollTop = 0;
+  if (tab === 'garage') {
+    if (!garageOn) openGarage(focus);
+  } else if (tab === 'options') {
+    if (focus) skyBtn.focus({ preventScroll: true });
+  } else if (focus) {
+    (list.querySelector<HTMLButtonElement>('.ev.sel') ?? list.querySelector<HTMLButtonElement>('button'))?.focus({ preventScroll: true });
+  }
+  if (sound) { audio.ui('move'); haptic('ui'); }
+}
+tabRaces.addEventListener('click', () => setMenuTab('races'));
+carBtn.addEventListener('click', () => setMenuTab('garage'));
+tabOptions.addEventListener('click', () => setMenuTab('options'));
 gEl('g-prev').addEventListener('click', () => gStep(-1));
 gEl('g-next').addEventListener('click', () => gStep(1));
 gEl('g-ok').addEventListener('click', () => closeGarage(true));
@@ -560,39 +602,99 @@ gSw.addEventListener('click', (e) => {
   gPaint = b.dataset.paint as PaintId;
   for (const s of gSw.querySelectorAll('[data-paint]')) s.setAttribute('aria-pressed', String(s === b));
   gEl('g-paint-name').textContent = t.paintNames[gPaint];
-  showCar(CARS[gIdx].id, gPaint); haptic('ui');
+  showCar(CARS[gIdx].id, gPaint); audio.ui('move'); haptic('ui');
 });
-// Trascinando fuori dal pannello l'auto gira (dito o mouse).
+// Trascinando fuori dal pannello, dalla barra e dal footer l'auto gira (dito o mouse).
 menu.addEventListener('pointerdown', (e) => {
-  if (!garageOn || (e.target as HTMLElement).closest('#garage')) return;
+  if (!garageOn || (e.target as HTMLElement).closest('#garage, .topbar, .menu-foot')) return;
   dragX = e.clientX; menu.setPointerCapture(e.pointerId);
 });
 menu.addEventListener('pointermove', (e) => { if (dragX !== null) { orbit -= (e.clientX - dragX) * 0.009; dragX = e.clientX; } });
 for (const ev of ['pointerup', 'pointercancel'] as const) menu.addEventListener(ev, () => (dragX = null));
-// Stelle (ticket 25): 0–3 per evento dai record salvati (1°/2°/3° posto, oro/argento/bronzo), totale sotto TRAPANI.
+// Stelle (ticket 25) + telemetria evento selezionato (ticket 54): 0–3 stelle per evento, totale nella barra in alto.
 const star = (on: boolean) => `<svg${on ? ' class="on"' : ''} viewBox="0 0 24 24" aria-hidden="true"><use href="#star" /></svg>`;
 const progressEl = document.getElementById('progress')!;
+const EVENT_IDS = [...EVENTS.map((_, i) => i), -1];
+let selectedEv = 0;
+function renderTelem() {
+  if (selectedEv === -1) {
+    telemEl.innerHTML = `<span class="t-cat">${t.freeRide}</span>`
+      + `<div class="t-nums">`
+      + `<div class="kpi"><b>TRAPANI</b><span>${t.freeKpi}</span></div>`
+      + `<div class="kpi"><b>${t.freeLabel}</b><span>${t.modeLabel}</span></div>`
+      + `</div>`
+      + `<p class="t-hint">${t.freeHint}</p>`
+      + `<button type="button" id="ev-start">${t.raceNow} <span aria-hidden="true">►</span></button>`;
+    return;
+  }
+  const e = EVENTS[selectedEv], s = e.ev.summary(), n = s?.stars ?? 0;
+  const km = num(e.route.length / 1000, 1);
+  const kpis: [string, string][] = 'rivals' in e.ev
+    ? [[km, t.kmLabel], ['5', t.rivalsLabel], ['2', t.lapsLabel]]
+    : e.route.loop
+      ? [[km, t.kmLabel], ['2', t.lapsLabel], [t.ghostLabel, t.modeLabel]]
+      : [[km, t.kmLabel], [t.uphillLabel, t.modeLabel], [t.ghostLabel, t.modeLabel]];
+  const stars = `<span class="stars" role="img" aria-label="${n} ${t.starsAria}">${[0, 1, 2].map((k) => star(k < n)).join('')}</span>`;
+  telemEl.innerHTML = `<span class="t-cat">${e.title}</span>`
+    + `<div class="t-nums">${kpis.map(([v, l]) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`).join('')}</div>`
+    + `<div class="t-rec"><span>${t.bestResult}</span><em>${s ? s.badge : t.noRecord}</em>${stars}</div>`
+    + `<button type="button" id="ev-start">${t.raceNow} <span aria-hidden="true">►</span></button>`;
+}
+function selectEvent(evId: number, sound = true) {
+  if (evId === selectedEv) return;
+  selectedEv = evId;
+  for (const b of list.querySelectorAll<HTMLButtonElement>('[data-ev]')) {
+    b.classList.toggle('sel', Number(b.dataset.ev) === selectedEv);
+  }
+  renderTelem();
+  if (sound) audio.ui('move');
+}
 function renderEvents() {
   let total = 0;
   list.innerHTML = EVENTS.map((e, i) => {
     const s = e.ev.summary(), n = s?.stars ?? 0;
     total += n;
-    const badge = s ? `<em class="badge${s.won ? ' won' : ''}">${s.badge}</em>` : '';
     const stars = `<span class="stars" role="img" aria-label="${n} ${t.starsAria}">${[0, 1, 2].map((k) => star(k < n)).join('')}</span>`;
-    return `<button type="button" class="ev" data-ev="${i}"><span>${e.title}</span><b>${e.where}</b><small>${(e.route.length / 1000).toLocaleString(document.documentElement.lang, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} km · ${e.info}</small>${stars}${badge}</button>`;
+    return `<button type="button" class="ev${selectedEv === i ? ' sel' : ''}" data-ev="${i}">`
+      + `<span class="n">0${i + 1}</span>`
+      + `<span class="t"><span>${e.title}</span><b>${e.where.toUpperCase()}</b></span>`
+      + `<span class="r">${stars}</span>`
+      + `</button>`;
   }).join('')
-    + `<button type="button" class="ev" data-ev="-1"><span>${t.freeRide}</span><b>Trapani</b><small>${t.freeHint}</small></button>`;
-  progressEl.innerHTML = `${star(true)}${t.stars} <b>${total}/${EVENTS.length * 3}</b><small>${t.starsHint}</small>`;
+    + `<button type="button" class="ev${selectedEv === -1 ? ' sel' : ''}" data-ev="-1">`
+    + `<span class="n">0${EVENTS.length + 1}</span>`
+    + `<span class="t"><span>${t.freeRide}</span><b>${t.freePlace.toUpperCase()}</b></span>`
+    + `<span class="tag">${t.freeLabel}</span>`
+    + `</button>`;
+  progressEl.innerHTML = `${star(true)}<b>${total}/${EVENTS.length * 3}</b>`;
+  renderTelem();
 }
 renderEvents();
 // Opzioni a partita in corso: RIPRENDI; in un evento anche RICOMINCIA (di nuovo alla partenza) ed ESCI (evento chiuso,
-// si torna alla scelta). Il giroscopio sta qui e non a schermo, così in alto al centro c'è posto per la classifica.
+// si torna alla scelta). Il giroscopio sta nelle opzioni e non a schermo, così in alto al centro c'è posto per la classifica.
 let current = -1, started = false; // evento scelto (-1 = guida libera); partita iniziata
 function openMenu(on: boolean) {
+  if (!on && garageOn) closeGarage(false, false);
   paused = on; menu.hidden = !on;
-  if (on) { clearTouch(); renderEvents(); }
+  if (on) {
+    orbit = 0;
+    clearTouch();
+    if (started && current >= 0) selectedEv = current;
+    setMenuTab('races', false, false);
+    renderEvents();
+    chase(10);
+  } else {
+    camera.clearViewOffset();
+    lookInit = false;
+    chase(10);
+  }
   menu.classList.toggle('ingame', started); menu.classList.toggle('racing', started && current >= 0);
-  if (on) { menu.scrollTop = 0; menu.querySelector<HTMLButtonElement>(started ? '#opt-resume' : '#events button')!.focus({ preventScroll: true }); } // sui telefoni resta in vista il titolo
+  if (on) {
+    menuStage.scrollTop = 0;
+    if (!matchMedia('(pointer: coarse)').matches) {
+      menu.querySelector<HTMLButtonElement>(started ? '#opt-resume' : '.ev.sel, #events button')?.focus({ preventScroll: true });
+    }
+  }
 }
 function play(i: number) {
   current = i; started = true;
@@ -609,16 +711,32 @@ function play(i: number) {
   }
   openMenu(false);
 }
+list.addEventListener('pointerover', (e) => {
+  if (e.pointerType !== 'mouse') return;
+  const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-ev]');
+  if (b) selectEvent(Number(b.dataset.ev));
+});
+list.addEventListener('focusin', (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-ev]');
+  if (b) selectEvent(Number(b.dataset.ev), false);
+});
 list.addEventListener('click', (e) => {
   const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-ev]');
-  if (b) play(Number(b.dataset.ev));
+  if (!b) return;
+  const id = Number(b.dataset.ev);
+  selectEvent(id, false);
+  audio.ui('ok'); haptic('ui');
+  play(id);
 });
-document.getElementById('opt-resume')!.addEventListener('click', () => openMenu(false));
+telemEl.addEventListener('click', (e) => {
+  if ((e.target as HTMLElement).closest('#ev-start')) { audio.ui('ok'); haptic('ui'); play(selectedEv); }
+});
+document.getElementById('opt-resume')!.addEventListener('click', () => { audio.ui('ok'); haptic('ui'); openMenu(false); });
 const heliTip = document.getElementById('heli-tip')!;
-document.getElementById('opt-land-road')!.addEventListener('click', () => { const p = heli.pose(); land(nearestRoad(p.x, p.z)); openMenu(false); });
-document.getElementById('opt-land-base')!.addEventListener('click', () => { land(BASE); openMenu(false); });
-document.getElementById('opt-restart')!.addEventListener('click', () => play(current));
-document.getElementById('opt-exit')!.addEventListener('click', () => { for (const { ev } of EVENTS) ev.stop(); city.resetProps(); wasRunning = false; current = -1; started = false; openMenu(true); });
+document.getElementById('opt-land-road')!.addEventListener('click', () => { const p = heli.pose(); land(nearestRoad(p.x, p.z)); audio.ui('ok'); haptic('ui'); openMenu(false); });
+document.getElementById('opt-land-base')!.addEventListener('click', () => { land(BASE); audio.ui('ok'); haptic('ui'); openMenu(false); });
+document.getElementById('opt-restart')!.addEventListener('click', () => { audio.ui('ok'); haptic('ui'); play(current); });
+document.getElementById('opt-exit')!.addEventListener('click', () => { for (const { ev } of EVENTS) ev.stop(); city.resetProps(); wasRunning = false; current = -1; started = false; audio.ui('back'); haptic('ui'); openMenu(true); });
 const qualityBtn = document.getElementById('opt-quality') as HTMLButtonElement;
 const qLabels: Record<QualityLevel, string> = { low: t.qLow, medium: t.qMed, high: t.qHigh, ultra: t.qUltra };
 const showQuality = () => {
@@ -634,6 +752,7 @@ qualityBtn.addEventListener('click', () => {
   dynRes.reset();
   cullCity(camera.position, quality.cullScale, camera);
   showQuality();
+  audio.ui('move');
   haptic('ui');
 });
 const gyroBtn = document.getElementById('opt-gyro') as HTMLButtonElement;
@@ -644,11 +763,12 @@ gyroBtn.addEventListener('click', async () => {
   const ok = await setGyro(!gyroOn);
   if (ok) gyroOn = !gyroOn;
   showGyro(ok ? undefined : t.gyroNo);
+  audio.ui(ok ? 'move' : 'back');
 });
 // Audio sì/no: dal menu o dal suo tasto (rimappabile).
 const audioBtn = document.getElementById('opt-audio') as HTMLButtonElement;
 const showAudio = () => (audioBtn.textContent = `${t.audio}: ${audio.muted() ? t.off : t.on}`);
-const toggleAudio = () => { audio.setMuted(!audio.muted()); showAudio(); haptic('ui'); };
+const toggleAudio = () => { audio.setMuted(!audio.muted()); showAudio(); if (!audio.muted()) audio.ui('move'); haptic('ui'); };
 showAudio();
 audioBtn.addEventListener('click', toggleAudio);
 // Volumi Motore ed Effetti: 100 → 75 → 50 → 25 → 0 → 100%.
@@ -656,12 +776,12 @@ for (const [id, bus, label] of [['opt-vol-engine', 'motore', t.volEngine], ['opt
   const btn = document.getElementById(id) as HTMLButtonElement;
   const show = () => (btn.textContent = `${label}: ${Math.round(audio.volume(bus) * 100)}%`);
   show();
-  btn.addEventListener('click', () => { const v = audio.volume(bus); audio.setVolume(bus, v <= 0 ? 1 : Math.max(0, v - 0.25)); show(); haptic('ui'); });
+  btn.addEventListener('click', () => { const v = audio.volume(bus); audio.setVolume(bus, v <= 0 ? 1 : Math.max(0, v - 0.25)); show(); audio.ui('move'); haptic('ui'); });
 }
 const fpsBtn = document.getElementById('opt-fps') as HTMLButtonElement;
 const showFps = () => (fpsBtn.textContent = `FPS: ${fpsMax ? t.fpsMax : 60}`);
 showFps();
-fpsBtn.addEventListener('click', () => { fpsMax = !fpsMax; storage.set(FPS_KEY, fpsMax ? 'max' : '60'); showFps(); haptic('ui'); });
+fpsBtn.addEventListener('click', () => { fpsMax = !fpsMax; storage.set(FPS_KEY, fpsMax ? 'max' : '60'); showFps(); audio.ui('move'); haptic('ui'); });
 // Lingua: si salva e si ricarica la pagina (si riparte dal menu).
 // ponytail: ricarica invece di ridisegnare ogni testo; se un giorno si cambia lingua in gara, rendere `t` reattivo.
 const langBtn = document.getElementById('opt-lang') as HTMLButtonElement;
@@ -689,9 +809,9 @@ function renderKeys() {
     return `<button type="button" class="opt key${label ? '' : ' empty'}" data-act="${a}" data-slot="${slot}" aria-label="${ACT_LABEL[a]}, ${t.keySlot} ${slot + 1}: ${label || t.noKey}">${label || t.noKey}</button>`;
   }).join('')).join('');
 }
-document.getElementById('opt-keys')!.addEventListener('click', () => { renderKeys(); keysDlg.showModal(); });
-document.getElementById('keys-done')!.addEventListener('click', () => keysDlg.close());
-document.getElementById('keys-reset')!.addEventListener('click', () => { resetKeys(); renderKeys(); showHelp(); });
+document.getElementById('opt-keys')!.addEventListener('click', () => { audio.ui('ok'); renderKeys(); keysDlg.showModal(); });
+document.getElementById('keys-done')!.addEventListener('click', () => { audio.ui('ok'); keysDlg.close(); });
+document.getElementById('keys-reset')!.addEventListener('click', () => { resetKeys(); renderKeys(); showHelp(); audio.ui('move'); });
 keysList.addEventListener('click', (e) => {
   const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-act]');
   if (!b || capturing) return;
@@ -712,15 +832,40 @@ addEventListener('keydown', (e) => {
 }, { capture: true });
 keysDlg.addEventListener('cancel', (e) => { if (swallowCancel) e.preventDefault(); });
 keysDlg.addEventListener('close', () => { capturing = null; keysHint.textContent = ''; });
-document.getElementById('menu-btn')!.addEventListener('click', () => openMenu(true));
+document.getElementById('menu-btn')!.addEventListener('click', () => { audio.ui('back'); openMenu(true); });
 addEventListener('keydown', (e) => {
-  if (garageOn && !keysDlg.open) {
-    if (e.code === 'Escape') closeGarage(false);
-    else if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') { e.preventDefault(); gStep(e.code === 'ArrowLeft' ? -1 : 1); }
+  if (keysDlg.open) return;
+  if (paused) {
+    if (garageOn) {
+      if (e.code === 'Escape') closeGarage(false);
+      else if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') { e.preventDefault(); gStep(e.code === 'ArrowLeft' ? -1 : 1); }
+      return;
+    }
+    if (e.code === 'Escape') {
+      if (menuTab !== 'races') { setMenuTab('races', true, false); audio.ui('back'); }
+      else { audio.ui('back'); openMenu(false); }
+      return;
+    }
+    if (!e.altKey && !e.ctrlKey && !e.metaKey) {
+      if ((e.code === 'ArrowUp' || e.code === 'ArrowDown') && menuTab === 'races') {
+        e.preventDefault();
+        const next = EVENT_IDS[(EVENT_IDS.indexOf(selectedEv) + (e.code === 'ArrowUp' ? -1 : 1) + EVENT_IDS.length) % EVENT_IDS.length];
+        selectEvent(next, true);
+        list.querySelector<HTMLButtonElement>(`[data-ev="${next}"]`)?.focus({ preventScroll: true });
+        return;
+      }
+      if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
+        e.preventDefault();
+        const next = MENU_TABS[(MENU_TABS.indexOf(menuTab) + (e.code === 'ArrowLeft' ? -1 : 1) + MENU_TABS.length) % MENU_TABS.length];
+        setMenuTab(next);
+        return;
+      }
+    }
+  } else if (e.code === 'Escape') {
+    audio.ui('back'); openMenu(true);
     return;
   }
-  if (e.code === 'Escape' && !keysDlg.open) openMenu(!paused);
-  else if (isKey('audio', e.code) && !e.repeat) toggleAudio();
+  if (isKey('audio', e.code) && !e.repeat) toggleAudio();
 });
 onAppPause(() => { clearTouch(); if (started && !paused) openMenu(true); });
 const splashEl = document.getElementById('splash');

@@ -210,38 +210,36 @@ Il protagonista. Un semicerchio vero (arco A80 80 da sinistra a destra, viewBox 
 - **Premuto (`.down` al primo `pointerdown`, azzerato anche su `lostpointercapture`, `blur` e apertura menu):** scala 0.92 e velo bianco al 22% (gas: colore città al 45%); i pedali invece affondano in avanti (`perspective(240px) rotateX(24deg) translateY(3px) scaleY(0.95)`) con ombra interna superiore in 60ms (`ease-out`) e tornano su in 140ms con uscita morbida (`cubic-bezier(0.16, 1, 0.3, 1)`). Con `prefers-reduced-motion: reduce` la transizione dura 1ms.
 - **Focus da tastiera:** anello di 3px nel colore città, a 3px dal bordo (vale per tutti i controlli, link compreso).
 
-### Menu (costruito, ticket 25; gerarchia rifatta il 2026-12-07)
-- **Quando:** all'avvio e dal pulsante MENU (pillola in alto a sinistra, 36px, 44px sui telefoni) o con Esc; il gioco è in pausa e l'HUD sparisce.
-- **Gerarchia:** quattro gruppi in quest'ordine, 16px tra i gruppi e 6px dentro:
-  1. testata compatta: INZAIAMO in corsivo 800 (`clamp(36px, min(7vw, 11vh), 72px)`, così sui telefoni in orizzontale non mangia l'altezza) e accanto TRAPANI con la tacca del colore città e il totale stelle;
-  2. a partita in corso, RIPRENDI / RICOMINCIA / ESCI;
-  3. **la scelta dell'evento**, l'azione principale: etichetta SCEGLI DOVE GUIDARE e una fila sola di schede. Se non ci stanno, la fila scorre di lato con aggancio, scrollbar sottile bianca al 40% e scheda tagliata sul bordo come invito. A 844 × 390 si vede senza scorrere la pagina;
-  4. una riga di pillole (AUTO per prima, poi le opzioni) e i crediti.
-- **Eventi:** schede da toccare larghe almeno 176px (raggio 14px, velo e bordo dei comandi), ciascuna con tipo (GARA TAKEDOWN, PROVA A TEMPO, GUIDA LIBERA), luogo in grande e una riga con km, rivali e giri. Il primo evento ha il fuoco all'apertura.
-- **Stelle:** tre stelle per evento (simbolo SVG `#star`, inclinato di 12°): guadagnata piena nel colore città, mancante a contorno bianco al 55%, quindi si distinguono anche senza colore; `aria-label` "2 stelle su 3". 1°, 2° e 3° posto in gara, oro, argento e bronzo nelle prove. Nella testata il totale: stella piena, "STELLE **2/12**" in cifre tabellari e una riga che spiega come si guadagnano.
-- **Crediti:** in fondo, Caption all'80%: OpenStreetMap (ODbL) per primo, poi TINITALY, LiDAR MASE, ESA WorldCover e Copernicus. Con il menu aperto l'HUD è nascosto, quindi l'attribuzione OSM deve stare qui.
+### Menu (costruito, ticket 25; stile arcade «Pit Wall» ticket 54)
+- **Quando:** all'avvio e dal pulsante MENU (lama inclinata in alto a sinistra, 36px, 44px sui telefoni, bordo inferiore nel colore città) o con Esc; il gioco è in pausa e l'HUD sparisce.
+- **Scena viva 3D:** dietro al menu la scena 3D di Trapani resta viva e l'auto ruota lentamente al centro-destra (`menuCam`, 0,14 rad/s, ferma con `prefers-reduced-motion: reduce`, spostata con `setViewOffset` a `-17%` orizzontale e `+6%` verticale); un velo graduato solo a sinistra e in basso (`90deg` da notte 88% a 14% → 0%) garantisce il contrasto senza `backdrop-filter`. Nessun aggiornamento DOM nel loop `setAnimationLoop`.
+- **Struttura «Pit Wall» (3 fasce, zero scroll a 844×390 e 1280×720):**
+  1. **Barra superiore continua (`.topbar`):** fondo scuro con bordo inferiore di 3px nel colore città. A sinistra il logo `public/icons/logo.webp`, la città `TRAPANI` e il totale stelle (`★ 0/12`, cifre tabellari). A destra i tab inclinati (`.tab`, parallelogramma con `clip-path`, attivo pieno nel colore città con testo scuro): **GARE**, **GARAGE · \<auto\>** (con quadratino inclinato della vernice scelta), **OPZIONI** e **COMANDI** (solo con puntatore fine).
+  2. **Palco centrale (`.menu-stage`):**
+     - Nel tab **GARE**: a sinistra le azioni di pausa (`RIPRENDI`, `RICOMINCIA`, `ESCI DALLA GARA` e comandi elicottero se in volo) sopra la lista numerata `01..05` dei 4 eventi + Guida libera (lame orizzontali con barra sinistra arancione da 6px e scorrimento di 7px sulla voce selezionata). In basso a destra la **telemetria** della voce evidenziata (categoria, 2–3 KPI tabellari grandi con barra verticale arancione, miglior risultato + 3 stelle) e il pulsante primario **CORRI ►** (`RACE ►` in EN) pieno nel colore città. Un clic/tap su una riga avvia subito l'evento (1-tap su touch); hover/focus o `↑`/`↓` aggiornano la telemetria; `←`/`→` cambiano tab; `Invio` lancia.
+     - Nei tab **GARAGE** e **OPZIONI**: stessa topbar e footer, contenuti nel palco centrale.
+  3. **Banda inferiore (`.menu-foot`):** su desktop suggerimento tastiera (`↑ ↓ evento · ← → tab · Invio corri`, nascosto in Garage e Opzioni e su touch) + crediti completi sempre visibili (OpenStreetMap ODbL, TINITALY, LiDAR MASE, ESA WorldCover, Copernicus).
+- **Suoni e transizioni:** suoni sintetizzati in Web Audio su bus Effetti (`audio.ui`: scorrimento `move`, conferma `ok`, indietro `back`), transizioni secche 80–90ms (`1ms` con `prefers-reduced-motion: reduce`).
+- **Stelle:** tre stelle per evento (simbolo SVG `#star`, inclinato di 12°): guadagnata piena nel colore città, mancante a contorno bianco al 45%, quindi si distinguono anche senza colore; `aria-label` "2 stelle su 3". 1°, 2° e 3° posto in gara, oro, argento e bronzo nelle prove.
 
-### Opzioni (costruite)
-Pillole alte 44px con velo e bordo dei comandi, in una riga sotto gli eventi:
-- **AUTO: Fuat** è la prima: pallino della vernice scelta (14px, bordo bianco) + nome in 800 + freccia SVG; apre il garage;
-- poi CIELO: POMERIGGIO / TRAMONTO / SERA BAGNATA (cambia a ogni tocco), QUALITÀ, AUDIO: SÌ / NO, LINGUA (si salva e la pagina si ricarica);
-- COMANDI solo con puntatore fine, non sui telefoni; GIROSCOPIO: SÌ / NO (o "Permesso negato") solo sui telefoni.
+### Opzioni (costruite, tab OPZIONI)
+Griglia a lame inclinate (`clip-path`, bordo inferiore bianco al 24%, arancione in hover, alte 42px) nel tab **OPZIONI**:
+- CIELO (Mattina / Pomeriggio / Tramonto / Sera bagnata), CICLO DEL GIORNO (Sì/No), QUALITÀ (Auto / Basso / Medio / Alto / Ultra), FPS (60 / Max), AUDIO (Sì/No), MOTORE (100–0%), EFFETTI (100–0%), LINGUA (Italiano/English, salva e ricarica);
+- GIROSCOPIO (Sì/No o "Permesso negato") solo su `pointer: coarse`; COMANDI sta in barra superiore solo su `pointer: fine`.
+- Sotto la griglia, la legenda delle stelle ("Gare: 1°, 2° e 3° posto · Prove: oro, argento e bronzo").
 
-A partita in corso, sopra gli eventi, RIPRENDI (bordo nel colore città), RICOMINCIA ed ESCI DALLA GARA (solo dentro un evento).
+A partita in corso, nel tab **GARE** sopra la lista eventi compaiono le lame **RIPRENDI** (piena nel colore città), **RICOMINCIA** ed **ESCI DALLA GARA** (solo dentro un evento), più **ATTERRA SULLA STRADA** e **TORNA IN CASERMA** se in volo sull'elicottero.
 
-### Garage (costruito, ticket 25)
-- **Forma:** una vista del menu, non una finestra. La testata e gli eventi spariscono, il velo resta solo a sinistra (86% → 0 al 62% della larghezza) e a destra c'è l'auto vera del giocatore. La camera le gira attorno piano (0,22 rad/s, ferma con movimento ridotto) partendo dai tre quarti anteriori, FOV 48, inquadratura spostata a destra con `setViewOffset`. Trascinando fuori dal pannello l'auto gira.
-- **Pannello (max 400px):** frecce tonde da 44px ai lati del nome (corsivo 800, `clamp(34px, min(6vw, 10vh), 60px)`), contatore "2/4" in cifre tabellari, tipo d'auto in una riga. Poi una lista RESISTENZA / MOTORE / VERNICE:
-  - **Resistenza:** "9/10" + 10 tacche inclinate come la salute, calcolata da `armor`.
-  - **Motore:** il carattere del suono, in parole.
-  - Nessuna statistica inventata: la fisica è la stessa per tutte.
+### Garage (costruito, ticket 25; integrato nel tab GARAGE, ticket 54)
+- **Forma:** vista nel tab **GARAGE · \<auto\>** sotto la stessa barra superiore. Il velo resta solo a sinistra (90% → 0 al 64% della larghezza) e a destra c'è l'auto vera del giocatore. La camera le gira attorno piano (0,22 rad/s, ferma con movimento ridotto) partendo dai tre quarti anteriori, FOV 48, inquadratura spostata a destra con `setViewOffset`. Trascinando fuori dal pannello, dalla barra e dal footer l'auto gira.
+- **Pannello (max 400px):** frecce a lama da 44px ai lati del nome (corsivo 800, `clamp(32px, min(6vw, 9.5vh), 58px)`), contatore "1/4" in cifre tabellari, tipo d'auto in una riga. Poi la scheda RESISTENZA / VELOCITÀ / SCATTO / MOTORE / VERNICE con valori numerici e 10 tacche inclinate di 15°.
 - **Vernice:** cerchi da 30px in bersagli da 44px. Quella di serie è mezza nel suo colore e mezza scura. La scelta ha l'anello città da 3px, la spunta e il nome scritto sopra ("VERNICE Bordeaux"), quindi non dipende dal colore. Sono pulsanti con `aria-pressed` dentro un gruppo con etichetta.
-- **Azioni:** SCEGLI (bordo città, ha il fuoco all'apertura) salva auto e vernice; ANNULLA o Esc riportano l'auto di prima. ← → cambiano auto. Il suggerimento in Caption sparisce sotto i 430px di altezza.
+- **Azioni:** **SCEGLI** (lama piena nel colore città, ha il fuoco all'apertura) salva auto e vernice e torna a GARE; **ANNULLA** o Esc riportano l'auto di prima. ← → cambiano auto. Il suggerimento in Caption sparisce sotto i 430px di altezza.
 - **Caricamento:** la prima volta che si sceglie un'auto il suo GLB arriva dalla rete. Intanto una riga "Arriva in garage…" con una barretta città che scorre (ferma con movimento ridotto), e resta l'auto di prima.
 - **Vernice in 3D:** `paintCar` tinge in TSL solo i pixel della carrozzeria nella texture (maschera per tinta su Fuat e Tanky, per luminosità su Porcedes e Masuki) e conserva l'ombreggiatura. Il colore va anche ai detriti degli urti.
 
-### Comandi da tastiera (costruiti, ticket 25)
-Finestra modale (`<dialog>`, serve il fuoco mentre aspetta il tasto) con lo stesso velo del menu, che sotto si nasconde. Titolo in corsivo 800, poi una riga per azione (GAS, FRENO, SINISTRA, DESTRA, FRENO A MANO, BOOST, RADDRIZZA, AUDIO) con due pillole-tasto (96–150px, cifre tabellari; "nessuno" in tondo attenuato se vuoto). Si tocca una pillola: diventa "Premi un tasto" col bordo nel colore città e una riga viva spiega "Esc annulla"; il tasto premuto va solo lì (non guida, non apre il menu) e, se era di un'altra azione, lì si libera. Sotto, la mappa fissa del gamepad in testo e le pillole FATTO (bordo città) e RIPRISTINA. L'aiuto in alto a sinistra nell'HUD si riscrive dai tasti assegnati.
+### Comandi da tastiera (costruiti, ticket 25; stile Pit Wall, ticket 54)
+Finestra modale (`<dialog>`, serve il fuoco mentre aspetta il tasto) con lo stesso linguaggio Pit Wall (titolo con barra sinistra arancione da 5px, lame inclinate `.opt`). Una riga per azione (GAS, FRENO, SINISTRA, DESTRA, FRENO A MANO, BOOST, RADDRIZZA, AUDIO) con due slot-tasto (96–150px, cifre tabellari; "nessuno" in tondo attenuato se vuoto). Si tocca uno slot: diventa "Premi un tasto" con fondo e bordo arancione e una riga viva spiega "Esc annulla"; il tasto premuto va solo lì (non guida, non apre il menu) e, se era di un'altra azione, lì si libera. Sotto, la mappa fissa del gamepad in testo e le lame **FATTO** (piena nel colore città) e **RIPRISTINA**. L'aiuto in alto a sinistra nell'HUD si riscrive dai tasti assegnati.
 
 ### Boost e freno a mano (costruiti)
 - **Boost:** pulsante tondo in basso a destra (sopra il GAS sui telefoni, da solo su desktop) con la carica come anello di 6px attorno, colore città su traccia, che parte dall'alto. A carica piena il pulsante si riempie del colore città, prende il bordo bianco e dice BOOST MAX: partito da lì spinge più forte (16 invece di 10 m/s², fino al 130% della velocità massima invece del 118%). In uso: contorno bianco staccato di 10px.

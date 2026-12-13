@@ -175,67 +175,132 @@
       body:has(#splash:not([hidden])) .hud { visibility: hidden; }
       @media (prefers-reduced-motion: reduce) { #splash { transition-duration: 1ms; } #splash .bar { animation: none; } }
 
-      /* Menu (ticket 25): sopra la città ferma, velo che scurisce a sinistra dove sta il testo. Eventi come schede da
-         toccare (stesso velo e bordo dei comandi); il colore città solo sulla tacca accanto a TRAPANI. */
-      #menu { position: fixed; inset: 0; display: grid; place-items: safe center; overflow-y: auto; /* safe: se è più alto dello schermo parte dall'alto e scorre */
-        padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
-        background: linear-gradient(90deg, rgb(13 15 20 / 0.85), rgb(13 15 20 / 0.4)); }
+      /* Menu stile Pit Wall Arcade (ticket 54, bozza C scelta dall'utente): banda superiore continua con tab inclinati
+         (GARE / GARAGE / OPZIONI / COMANDI), lista eventi numerata a sinistra e telemetria galleggiante + CORRI a destra,
+         l'auto 3D orbita viva nello spazio aperto al centro-destra. Zero backdrop-filter, zero riscritture DOM al frame. */
+      #menu { position: fixed; inset: 0; display: grid; grid-template-rows: auto 1fr auto; overflow: hidden;
+        background: linear-gradient(96deg, rgb(9 11 16 / 0.88) 0%, rgb(9 11 16 / 0.52) 42%, rgb(9 11 16 / 0.12) 68%, rgb(9 11 16 / 0.54) 100%); }
       #menu[hidden] { display: none; }
       body:has(#menu:not([hidden])) .hud { visibility: hidden; } /* in pausa l'HUD si toglie: resta solo la scelta */
-      /* Gerarchia (ticket 25 bis): testata compatta, poi la scelta dell'evento (azione principale, in vista senza scorrere
-         anche a 844 × 390), poi auto e opzioni in una riga, infine i crediti. Ritmo: 6px dentro i gruppi, 16px tra i gruppi. */
-      #menu .panel { width: min(100%, 1040px); display: grid; gap: 16px; justify-items: start; }
-      #menu .head { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px 22px; }
-      #menu .head > div { display: grid; gap: 6px; padding-bottom: 0.3em; }
-      #menu h1.brand { margin: 0; line-height: 0; }
-      #menu .brand-logo { display: block; height: clamp(56px, min(11vw, 17vh), 104px); width: auto; max-width: 100%; filter: drop-shadow(0 2px 8px rgb(0 0 0 / 0.65)); }
-      #menu .label { font-size: 12px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; margin-bottom: -10px; }
-      #menu .city { display: inline-flex; align-items: center; gap: 10px; font-size: 14px; letter-spacing: 0.2em; }
-      #menu .city::before { content: ''; width: 28px; height: 6px; background: var(--citta); transform: skewX(-15deg); }
-      #menu .credits { font-size: 11px; font-weight: 500; font-style: normal; opacity: 0.72; line-height: 1.35; }
-      #menu .credits a { color: inherit; text-underline-offset: 2px; }
-      /* Eventi in una fila: se non ci stanno scorre di lato (con aggancio), così la fila resta una e regge anche 12 eventi.
-         Margine negativo + padding: l'anello del fuoco (3 + 3px) non viene tagliato dallo scorrimento. */
-      #events { width: calc(100% + 14px); margin: -7px; padding: 7px; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(176px, 1fr); gap: 10px;
-        overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding-inline: 7px; overscroll-behavior-x: contain; scrollbar-width: thin; scrollbar-color: rgb(255 255 255 / 0.4) transparent; }
-      .ev { scroll-snap-align: start; }
-      .ev { display: grid; gap: 4px; align-content: start; min-height: 96px; padding: 12px 14px; text-align: left; border-radius: 14px; cursor: pointer;
-        background: var(--pad); border: 2px solid var(--pad-edge); color: var(--ink); font: inherit; transition: transform 120ms var(--ease), background-color 120ms var(--ease); }
-      .ev span { font-size: 12px; letter-spacing: 0.12em; }
-      .ev b { font-size: 20px; font-weight: 800; line-height: 1.05; }
-      .ev small { font-size: 12px; font-weight: 500; font-style: normal; opacity: 0.85; }
-      .ev .badge { justify-self: start; margin-top: 4px; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-style: normal; font-weight: 700;
-        letter-spacing: 0.06em; font-variant-numeric: tabular-nums; background: rgb(255 255 255 / 0.12); border: 1px solid var(--pad-edge); }
-      .ev .badge.won { border-color: var(--citta); background: color-mix(in srgb, var(--citta) 26%, rgb(13 15 20 / 0.5)); }
-      .ev:hover { background-color: rgb(255 255 255 / 0.12); }
-      .ev:active { transform: scale(0.97); background-color: rgb(255 255 255 / 0.22); }
-      /* Opzioni del menu: pillole come il pulsante MENU; RIPRENDI/RICOMINCIA/ESCI solo a partita in corso. */
-      #ingame, #options { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+      body:has(#keys[open]) #menu { visibility: hidden; } /* sotto la finestra comandi il menu non traspare */
+
+      /* Banda superiore continua con taglio arancio e tab a lama */
+      .topbar { display: flex; align-items: stretch; justify-content: space-between; gap: 12px;
+        padding: max(0px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) 0 max(14px, env(safe-area-inset-left));
+        background: rgb(9 11 16 / 0.92); border-bottom: 3px solid var(--citta); }
+      .tb-left { display: flex; align-items: center; gap: clamp(10px, 1.8vw, 18px); padding: clamp(5px, 1.1vh, 10px) 0; min-width: 0; }
+      #menu h1.brand { margin: 0; line-height: 0; flex-shrink: 0; }
+      #menu .brand-logo { display: block; height: clamp(32px, min(7.5vw, 9.5vh), 58px); width: auto; filter: drop-shadow(0 2px 6px rgb(0 0 0 / 0.7)); }
+      .tb-city { display: inline-flex; align-items: center; gap: 8px; font-size: clamp(11px, 1.8vh, 15px); letter-spacing: 0.16em;
+        padding-left: clamp(10px, 1.4vw, 16px); border-left: 2px solid rgb(255 255 255 / 0.22); white-space: nowrap; }
+      #progress { display: inline-flex; align-items: center; gap: 5px; font-variant-numeric: tabular-nums; }
+      #progress b { font-size: clamp(13px, 2.1vh, 17px); font-weight: 800; letter-spacing: 0.03em; }
+      #progress svg, .stars svg { width: 16px; height: 16px; transform: skewX(-12deg); fill: none; stroke: rgb(255 255 255 / 0.45); stroke-width: 1.7; stroke-linejoin: round; }
+      #progress svg, .stars svg.on { fill: var(--citta); stroke: var(--citta); filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.55)); }
+
+      .tabs { display: flex; align-items: stretch; gap: 2px; flex-shrink: 0; }
+      .tab { display: inline-flex; align-items: center; gap: 7px; padding: 0 clamp(10px, 1.9vw, 24px); min-height: 44px; border: 0;
+        background: transparent; color: rgb(255 255 255 / 0.72); font: inherit; font-size: clamp(11px, 1.8vh, 14px); font-weight: 800;
+        letter-spacing: 0.13em; text-transform: uppercase; cursor: pointer; white-space: nowrap;
+        clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
+        transition: background-color 90ms var(--ease), color 90ms var(--ease); }
+      .tab:hover { color: var(--ink); background: rgb(255 255 255 / 0.08); }
+      .tab[aria-selected="true"], .tab.active { background: var(--citta); color: #0b0d12; text-shadow: none; }
+      .tab:focus-visible { outline: 3px solid var(--ink); outline-offset: -3px; }
+      #car-dot { width: 11px; height: 11px; border: 2px solid currentColor; background: var(--paint, transparent); transform: skewX(-12deg); flex-shrink: 0; }
+      #opt-car span b { font-weight: 800; }
+
+      /* Area centrale del menu: scorre solo se serve su schermi minuscoli */
+      .menu-stage { min-height: 0; overflow-y: auto; display: grid;
+        padding: clamp(10px, 2.2vh, 26px) max(16px, env(safe-area-inset-right)) clamp(10px, 2vh, 22px) max(16px, env(safe-area-inset-left)); }
+      #menu-main { display: grid; grid-template-columns: minmax(250px, min(46vw, 430px)) 1fr; gap: clamp(14px, 2.4vw, 28px); align-items: end; min-height: 100%; }
+      .left-col { align-self: center; display: grid; gap: clamp(6px, 1.2vh, 10px); }
+
+      /* Azioni a partita in corso (RIPRENDI / RICOMINCIA / ESCI / elicottero): lame nette sopra la lista eventi */
+      #ingame { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 2px; }
       #menu:not(.flying) #opt-land-road, #menu:not(.flying) #opt-land-base, #menu:not(.ingame) #ingame, #menu:not(.racing) #opt-restart, #menu:not(.racing) #opt-exit { display: none; }
-      /* AUTO apre il garage: pallino della vernice scelta + nome; è la prima delle opzioni perché cambia la partita. */
-      #opt-car { display: inline-flex; align-items: center; gap: 9px; padding: 0 12px 0 14px; }
-      #opt-car span b { font-weight: 800; letter-spacing: 0.04em; }
-      #opt-car svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
-      #car-dot { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--ink); background: var(--paint, transparent); }
-      /* Garage: velo solo a sinistra dove sta il testo, l'auto resta libera a destra. */
-      #menu.in-garage { background: linear-gradient(90deg, rgb(13 15 20 / 0.86) 0, rgb(13 15 20 / 0.6) 32%, rgb(13 15 20 / 0) 62%); place-items: safe start; cursor: grab; touch-action: none; }
-      #menu.in-garage:active { cursor: grabbing; }
-      #menu.in-garage #menu-main { display: none; }
-      #garage { width: min(100%, 400px); gap: 14px; cursor: auto; }
+
+      /* Lista eventi numerata 01..05 a sinistra */
+      #events { display: grid; gap: clamp(4px, 0.9vh, 8px); }
+      .ev { display: grid; grid-template-columns: clamp(28px, 3vw, 38px) 1fr auto; align-items: center; gap: 10px;
+        padding: clamp(6px, 1.35vh, 13px) 14px; border: 0; border-left: 4px solid rgb(255 255 255 / 0.24);
+        background: rgb(11 13 18 / 0.74); color: var(--ink); font: inherit; text-align: left; cursor: pointer;
+        transition: transform 90ms var(--ease), background-color 90ms var(--ease), border-color 90ms var(--ease); }
+      .ev .n { font-size: clamp(16px, 2.8vh, 25px); font-weight: 800; opacity: 0.42; font-variant-numeric: tabular-nums; line-height: 1; }
+      .ev .t { display: grid; gap: 1px; min-width: 0; }
+      .ev .t span { font-size: clamp(9px, 1.4vh, 11px); letter-spacing: 0.16em; opacity: 0.7; }
+      .ev .t b { font-size: clamp(14px, 2.4vh, 21px); font-weight: 800; line-height: 1.02; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .ev .r { display: inline-flex; align-items: center; gap: 6px; }
+      .ev .tag { font-size: 10px; letter-spacing: 0.14em; opacity: 0.65; }
+      .ev:hover { background: rgb(255 255 255 / 0.10); }
+      .ev.sel { border-left: 6px solid var(--citta); background: linear-gradient(90deg, rgb(255 106 0 / 0.30), rgb(11 13 18 / 0.84)); transform: translateX(7px); }
+      .ev.sel .n { opacity: 1; color: var(--citta); }
+      .ev:active { transform: translateX(7px) scale(0.985); }
+      .ev:focus-visible { outline: 2px solid var(--citta); outline-offset: 2px; }
+      .ev.sel:focus-visible { outline-color: rgb(255 255 255 / 0.85); }
+
+      /* Telemetria galleggiante in basso a destra (l'auto gira libera nello spazio sopra!) */
+      #ev-telem { justify-self: end; display: grid; gap: clamp(6px, 1.4vh, 13px); justify-items: end; text-align: right; max-width: 440px; }
+      .t-cat { display: inline-block; padding: 3px 12px; background: rgb(11 13 18 / 0.82); border-right: 3px solid var(--citta);
+        font-size: clamp(10px, 1.5vh, 12px); letter-spacing: 0.18em; color: rgb(255 255 255 / 0.85); }
+      .t-nums { display: flex; gap: clamp(12px, 2.2vw, 26px); padding-right: 12px; border-right: 4px solid var(--citta); }
+      .kpi { display: grid; gap: 1px; }
+      .kpi b { font-size: clamp(20px, 4vh, 38px); font-weight: 800; line-height: 0.95; font-variant-numeric: tabular-nums; }
+      .kpi span { font-size: clamp(9px, 1.4vh, 11px); letter-spacing: 0.16em; opacity: 0.72; }
+      .t-rec { display: inline-flex; align-items: center; gap: 8px; font-size: clamp(11px, 1.8vh, 14px); letter-spacing: 0.11em; font-variant-numeric: tabular-nums; }
+      .t-rec em { font-style: normal; font-weight: 800; color: var(--citta); }
+      .t-hint { font-size: 11px; font-weight: 500; font-style: normal; opacity: 0.82; max-width: 34ch; }
+      #ev-start { display: inline-flex; align-items: center; gap: 12px; padding: clamp(9px, 1.8vh, 15px) clamp(24px, 3.6vw, 42px); border: 0;
+        background: var(--citta); color: #0b0d12; text-shadow: none; font: inherit; font-size: clamp(16px, 2.8vh, 24px); font-weight: 800;
+        letter-spacing: 0.14em; cursor: pointer; clip-path: polygon(12px 0, 100% 0, calc(100% - 12px) 100%, 0 100%);
+        box-shadow: 0 6px 24px rgb(255 106 0 / 0.42); transition: transform 80ms var(--ease), filter 80ms var(--ease); }
+      #ev-start:hover { filter: brightness(1.08); transform: translateX(3px); }
+      #ev-start:active { transform: scale(0.96); }
+      #ev-start:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+      .stars { display: inline-flex; gap: 2px; align-items: center; }
+
+      /* Tab OPZIONI: griglia pulita a lame inclinate (niente pillole tonde) */
+      #menu.in-options #menu-main { display: none; }
+      #options-view { width: min(100%, 720px); align-self: center; display: grid; gap: 12px; }
+      #options-view[hidden] { display: none; }
+      #options { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 215px), 1fr)); gap: 8px; }
+      #options-view .hint { font-size: 12px; font-weight: 500; font-style: normal; opacity: 0.78; }
+
+      /* Pulsanti arcade (lame tagliate in diagonale per azioni pausa, opzioni, garage e comandi) */
+      .opt { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 42px; padding: 0 18px; border: 0;
+        border-bottom: 2px solid rgb(255 255 255 / 0.24); background: rgb(14 17 24 / 0.86); color: var(--ink); font: inherit;
+        font-size: 13px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; cursor: pointer;
+        clip-path: polygon(9px 0, 100% 0, calc(100% - 9px) 100%, 0 100%);
+        transition: transform 80ms var(--ease), background-color 80ms var(--ease), border-color 80ms var(--ease); }
+      .opt:hover { background: rgb(255 255 255 / 0.14); border-bottom-color: var(--citta); }
+      .opt:active { transform: scale(0.97); background: rgb(255 255 255 / 0.24); }
+      .opt:focus-visible { outline: 3px solid var(--citta); outline-offset: 2px; }
+      #options .opt { justify-content: flex-start; padding: 0 18px 0 18px; }
+      #opt-resume, #g-ok, #keys-done { background: var(--citta); color: #0b0d12; text-shadow: none; border-bottom-color: rgb(0 0 0 / 0.25); font-weight: 800; }
+      #opt-resume:hover, #g-ok:hover, #keys-done:hover { background: #ff7e24; border-bottom-color: rgb(0 0 0 / 0.35); }
+      @media (pointer: fine) { #opt-gyro { display: none; } } /* il giroscopio c'è solo sui telefoni */
+      @media (pointer: coarse) { #opt-keys, #menu-nav-hint { display: none; } } /* la tastiera c'è solo fuori dai telefoni */
+
+      /* Garage sotto la stessa barra tab: velo solo a sinistra, l'auto resta libera a destra e si trascina */
+      #menu.in-garage { background: linear-gradient(90deg, rgb(9 11 16 / 0.90) 0, rgb(9 11 16 / 0.62) 34%, rgb(9 11 16 / 0) 64%); }
+      #menu.in-garage .menu-stage { cursor: grab; touch-action: none; }
+      #menu.in-garage .menu-stage:active { cursor: grabbing; }
+      #menu.in-garage #menu-main, #menu.in-garage #options-view { display: none; }
+      #garage { width: min(100%, 400px); align-self: center; display: grid; gap: 12px; justify-items: start; cursor: auto; }
       #garage[hidden] { display: none; }
-      .g-nav { display: flex; align-items: center; gap: 10px; }
-      #g-name { font-size: clamp(34px, min(6vw, 10vh), 60px); font-weight: 800; line-height: 0.95; min-width: 5.2ch; text-align: center; }
+      .g-nav { display: flex; align-items: center; gap: 8px; }
+      #g-name { font-size: clamp(32px, min(6vw, 9.5vh), 58px); font-weight: 800; line-height: 0.95; min-width: 5.2ch; text-align: center; }
       #g-count { font-size: 13px; letter-spacing: 0.1em; font-variant-numeric: tabular-nums; opacity: 0.85; }
-      .opt.round { width: 44px; padding: 0; display: grid; place-items: center; }
+      .opt.round { width: 44px; padding: 0; }
       .opt.round svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
       #g-type { font-size: 15px; font-weight: 600; margin-top: -6px; }
       /* Caricamento del GLB (la prima volta per auto): riga con barra che corre; l'auto di prima resta finché non arriva. */
-      #g-load { display: none; align-items: center; gap: 10px; font-size: 13px; font-weight: 500; font-style: normal; margin-top: -8px; }
+      #g-load { display: none; align-items: center; gap: 10px; font-size: 13px; font-weight: 500; font-style: normal; margin-top: -6px; }
       #garage.loading #g-load { display: flex; }
       #g-load::after { content: ''; width: 48px; height: 4px; background: linear-gradient(90deg, var(--citta) 0 40%, var(--track) 0) 0 0 / 200% 100%; transform: skewX(-15deg); animation: gload 0.9s linear infinite; }
       @keyframes gload { to { background-position: -100% 0; } }
       @media (prefers-reduced-motion: reduce) { #g-load::after { animation: none; } }
-      .g-specs { display: grid; gap: 8px; }
+      .g-specs { display: grid; gap: 7px; }
       .g-specs > div { display: grid; grid-template-columns: 11ch auto; align-items: center; gap: 12px; }
       .g-specs dt { font-size: 12px; letter-spacing: 0.12em; opacity: 0.85; }
       .g-specs dd { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 15px; font-weight: 600; }
@@ -247,54 +312,48 @@
       /* Vernici: cerchi da 34px in un bersaglio da 44px; la scelta ha l'anello città e la spunta, e il nome sta scritto sopra. */
       #g-swatches { display: flex; flex-wrap: wrap; gap: 2px; margin: -5px; }
       .sw { width: 44px; height: 44px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; }
-      .sw i { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--c); border: 2px solid var(--pad-edge); box-shadow: 0 1px 3px rgb(0 0 0 / 0.5); transition: transform 120ms var(--ease); }
+      .sw i { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--c); border: 2px solid var(--pad-edge); box-shadow: 0 1px 3px rgb(0 0 0 / 0.5); transition: transform 100ms var(--ease); }
       .sw.stock i { background: conic-gradient(var(--c) 0 50%, rgb(13 15 20 / 0.5) 0); }
       .sw[aria-pressed="true"] i { width: 34px; height: 34px; border: 3px solid var(--citta); }
       .sw svg { width: 16px; height: 16px; fill: none; stroke: var(--ink); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 0 1.5px rgb(0 0 0 / 0.9)); visibility: hidden; }
       .sw[aria-pressed="true"] svg { visibility: visible; }
       .sw:active i { transform: scale(0.9); }
       .sw:focus-visible { outline: 3px solid var(--citta); outline-offset: 0; }
-      #garage .row { display: flex; flex-wrap: wrap; gap: 10px; }
-      #g-ok { border-color: var(--citta); }
+      #garage .row { display: flex; flex-wrap: wrap; gap: 8px; }
       #garage .hint { font-size: 12px; font-weight: 500; font-style: normal; opacity: 0.8; }
-      @media (prefers-reduced-motion: reduce) { .sw i { transition-duration: 1ms; } }
-      @media (max-height: 430px) { #garage { gap: 10px; } #garage .hint { display: none; } }
-      @media (pointer: fine) { #opt-gyro { display: none; } } /* il giroscopio c'è solo sui telefoni */
-      .opt { height: 44px; padding: 0 18px; border-radius: 999px; background: var(--pad); border: 2px solid var(--pad-edge); color: var(--ink); font: inherit; font-size: 13px; letter-spacing: 0.08em; cursor: pointer; }
-      #opt-resume { border-color: var(--citta); }
-      .opt:active { background-color: rgb(255 255 255 / 0.22); }
-      .opt:focus-visible { outline: 3px solid var(--citta); outline-offset: 3px; }
-      #menu-btn { pointer-events: auto; height: 36px; padding: 0 14px; border-radius: 999px; background: var(--pad); border: 2px solid var(--pad-edge);
-        color: var(--ink); font: inherit; font-size: 13px; letter-spacing: 0.1em; }
+      @media (max-height: 430px) { #garage { gap: 8px; } #garage .hint { display: none; } }
+
+      /* Banda inferiore: suggerimento navigazione + attribuzioni ODbL/CC BY sempre visibili */
+      .menu-foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 16px;
+        padding: 6px max(16px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+        background: rgb(9 11 16 / 0.86); font-size: 10px; font-weight: 500; font-style: normal; opacity: 0.84; line-height: 1.3; }
+      #menu-nav-hint { font-style: italic; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: rgb(255 255 255 / 0.78); }
+      #menu.in-garage #menu-nav-hint, #menu.in-options #menu-nav-hint { display: none; }
+      .menu-foot .credits a { color: inherit; text-underline-offset: 2px; }
+
+      #menu-btn { pointer-events: auto; height: 36px; padding: 0 16px; border: 0; border-bottom: 2px solid var(--citta);
+        background: rgb(11 13 18 / 0.65); color: var(--ink); font: inherit; font-size: 13px; font-weight: 800; letter-spacing: 0.12em;
+        clip-path: polygon(7px 0, 100% 0, calc(100% - 7px) 100%, 0 100%); cursor: pointer; }
       @media (pointer: coarse) { #menu-btn { height: 44px; } }
-      @media (prefers-reduced-motion: reduce) { .ev { transition-duration: 1ms; } }
-      .ev:focus-visible, #menu-btn:focus-visible { outline: 3px solid var(--citta); outline-offset: 3px; }
-      /* Stelle (ticket 25): stella piena nel colore città, vuota a contorno; il numero lo dice anche in testo. */
-      .stars { display: inline-flex; gap: 3px; margin-top: 2px; }
-      .stars svg, #progress svg { width: 18px; height: 18px; transform: skewX(-12deg); fill: none; stroke: rgb(255 255 255 / 0.55); stroke-width: 1.6; stroke-linejoin: round; }
-      .stars svg.on, #progress svg { fill: var(--citta); stroke: var(--citta); filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.5)); }
-      #progress { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 13px; letter-spacing: 0.12em; }
-      #progress b { font-size: 18px; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: 0.02em; }
-      #progress small { font-size: 12px; font-weight: 500; font-style: normal; letter-spacing: 0; opacity: 0.85; }
-      @media (pointer: coarse) { #opt-keys { display: none; } } /* la tastiera c'è solo fuori dai telefoni */
-      /* Finestra comandi: stesso velo del menu, righe azione + due tasti. */
+      #menu-btn:focus-visible { outline: 3px solid var(--citta); outline-offset: 3px; }
+      @media (prefers-reduced-motion: reduce) { .ev, .tab, .opt, #ev-start, .sw i { transition-duration: 1ms; } }
+
+      /* Finestra comandi: stesso linguaggio Pit Wall, righe azione + due tasti. */
       #keys { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; border: 0; color: var(--ink); font: inherit;
         padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
-        background: linear-gradient(90deg, rgb(13 15 20 / 0.94), rgb(13 15 20 / 0.7)); overflow-y: auto; }
+        background: linear-gradient(96deg, rgb(9 11 16 / 0.96), rgb(9 11 16 / 0.78)); overflow-y: auto; }
       #keys[open] { display: grid; place-items: safe center; }
-      body:has(#keys[open]) #menu .panel { visibility: hidden; } /* sotto la finestra il menu non traspare */
       #keys::backdrop { background: transparent; }
       #keys .panel { width: min(100%, 560px); display: grid; gap: 12px; justify-items: start; }
-      #keys h2 { font-size: clamp(26px, 4vw, 36px); font-weight: 800; line-height: 1; }
+      #keys h2 { font-size: clamp(26px, 4vw, 36px); font-weight: 800; line-height: 1; padding-left: 12px; border-left: 5px solid var(--citta); }
       #keys .sub { font-size: 13px; font-weight: 500; font-style: normal; opacity: 0.85; min-height: 1lh; }
       #keys .sub:empty { min-height: 0; }
       #keys-list { display: grid; grid-template-columns: minmax(130px, auto) repeat(2, minmax(96px, 150px)); gap: 8px 10px; align-items: center; }
       #keys-list > span { font-size: 13px; letter-spacing: 0.1em; }
       .key { min-width: 0; font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
       .key.empty { font-weight: 500; font-style: normal; opacity: 0.7; }
-      .key[aria-busy="true"] { border-color: var(--citta); background-color: rgb(255 255 255 / 0.16); font-size: 13px; }
+      .key[aria-busy="true"] { border-bottom-color: var(--citta); background-color: rgb(255 106 0 / 0.25); font-size: 13px; }
       #keys .row { display: flex; flex-wrap: wrap; gap: 10px; }
-      #keys-done { border-color: var(--citta); }
     </style>
   </head>
   <body>
@@ -331,35 +390,56 @@
       </div>
     </div>
     <div id="menu" class="shadow" hidden>
-      <div class="panel" id="menu-main">
-        <header class="head"><h1 class="brand"><img class="brand-logo" src="/icons/logo.webp" alt="Inzaiamo" width="680" height="327" /></h1><div><p class="city">TRAPANI</p><p id="progress"></p></div></header>
-        <div id="ingame"><button type="button" class="opt" id="opt-resume" data-i18n="resume"></button><button type="button" class="opt" id="opt-land-road" data-i18n="landRoad"></button><button type="button" class="opt" id="opt-land-base" data-i18n="landBase"></button><button type="button" class="opt" id="opt-restart" data-i18n="restart"></button><button type="button" class="opt" id="opt-exit" data-i18n="exit"></button></div>
-        <h2 class="label" id="play-label" data-i18n="play"></h2>
-        <div id="events" role="group" aria-labelledby="play-label"></div>
-        <div id="options"><button type="button" class="opt" id="opt-car"><i id="car-dot" aria-hidden="true"></i><span></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg></button><button type="button" class="opt" id="opt-sky"></button><button type="button" class="opt" id="opt-cycle"></button><button type="button" class="opt" id="opt-quality"></button><button type="button" class="opt" id="opt-fps"></button><button type="button" class="opt" id="opt-audio"></button><button type="button" class="opt" id="opt-vol-engine"></button><button type="button" class="opt" id="opt-vol-fx"></button><button type="button" class="opt" id="opt-lang"></button><button type="button" class="opt" id="opt-keys" data-i18n="controls" aria-haspopup="dialog"></button><button type="button" class="opt" id="opt-gyro"></button></div>
-        <p class="credits">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors (ODbL) · <a href="https://doi.org/10.13127/tinitaly/1.1" target="_blank" rel="noopener">TINITALY/1.1 INGV</a> CC BY 4.0 · <span data-i18n="lidarCredit"></span> · © <a href="https://esa-worldcover.org" target="_blank" rel="noopener">ESA WorldCover project 2021</a> / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium · Contains modified Copernicus Sentinel data 2025</p>
-      </div>
-      <!-- Garage (ticket 25): vista del menu, non una finestra; a destra l'auto vera con la camera che le gira attorno. -->
-      <section class="panel" id="garage" hidden aria-labelledby="g-name">
-        <div class="g-nav">
-          <button type="button" class="opt round" id="g-prev" data-i18n-label="prevCar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg></button>
-          <h2 id="g-name" aria-live="polite"></h2>
-          <button type="button" class="opt round" id="g-next" data-i18n-label="nextCar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg></button>
-          <span id="g-count"></span>
+      <header class="topbar">
+        <div class="tb-left">
+          <h1 class="brand"><img class="brand-logo" src="/icons/logo.webp" alt="Inzaiamo" width="680" height="327" /></h1>
+          <div class="tb-city"><span>TRAPANI</span><span aria-hidden="true">·</span><span id="progress"></span></div>
         </div>
-        <p id="g-type"></p>
-        <p id="g-load" role="status" aria-live="polite"></p>
-        <dl class="g-specs">
-          <div><dt data-i18n="resistance"></dt><dd><b id="g-res"></b><span class="bar" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></dd></div>
-          <div><dt data-i18n="topSpeed"></dt><dd><b id="g-vmax"></b><span class="bar" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></dd></div>
-          <div><dt data-i18n="accel"></dt><dd><b id="g-acc"></b><span class="bar" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></dd></div>
-          <div><dt data-i18n="engine"></dt><dd id="g-engine"></dd></div>
-          <div><dt data-i18n="paint"></dt><dd><b id="g-paint-name"></b></dd></div>
-        </dl>
-        <div id="g-swatches" role="group" data-i18n-label="paint"></div>
-        <div class="row"><button type="button" class="opt" id="g-ok" data-i18n="choose"></button><button type="button" class="opt" id="g-cancel" data-i18n="cancel"></button></div>
-        <p class="hint" data-i18n="garageHint"></p>
-      </section>
+        <nav class="tabs" role="tablist">
+          <button type="button" class="tab" id="tab-races" role="tab" aria-selected="true" data-i18n="tabRaces"></button>
+          <button type="button" class="tab" id="opt-car" role="tab" aria-selected="false"><i id="car-dot" aria-hidden="true"></i><span></span></button>
+          <button type="button" class="tab" id="tab-options" role="tab" aria-selected="false" data-i18n="tabOptions"></button>
+          <button type="button" class="tab" id="opt-keys" data-i18n="controls" aria-haspopup="dialog"></button>
+        </nav>
+      </header>
+      <div class="menu-stage">
+        <div id="menu-main">
+          <div class="left-col">
+            <div id="ingame"><button type="button" class="opt" id="opt-resume" data-i18n="resume"></button><button type="button" class="opt" id="opt-land-road" data-i18n="landRoad"></button><button type="button" class="opt" id="opt-land-base" data-i18n="landBase"></button><button type="button" class="opt" id="opt-restart" data-i18n="restart"></button><button type="button" class="opt" id="opt-exit" data-i18n="exit"></button></div>
+            <div id="events" role="group" data-i18n-label="play"></div>
+          </div>
+          <aside id="ev-telem" aria-live="polite"></aside>
+        </div>
+        <section id="options-view" hidden>
+          <div id="options"><button type="button" class="opt" id="opt-sky"></button><button type="button" class="opt" id="opt-cycle"></button><button type="button" class="opt" id="opt-quality"></button><button type="button" class="opt" id="opt-fps"></button><button type="button" class="opt" id="opt-audio"></button><button type="button" class="opt" id="opt-vol-engine"></button><button type="button" class="opt" id="opt-vol-fx"></button><button type="button" class="opt" id="opt-lang"></button><button type="button" class="opt" id="opt-gyro"></button></div>
+          <p class="hint" data-i18n="starsHint"></p>
+        </section>
+        <!-- Garage (ticket 25 + 54): vista del menu sotto la stessa barra tab; a destra l'auto vera con orbita 3D. -->
+        <section id="garage" hidden aria-labelledby="g-name">
+          <div class="g-nav">
+            <button type="button" class="opt round" id="g-prev" data-i18n-label="prevCar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg></button>
+            <h2 id="g-name" aria-live="polite"></h2>
+            <button type="button" class="opt round" id="g-next" data-i18n-label="nextCar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg></button>
+            <span id="g-count"></span>
+          </div>
+          <p id="g-type"></p>
+          <p id="g-load" role="status" aria-live="polite"></p>
+          <dl class="g-specs">
+            <div><dt data-i18n="resistance"></dt><dd><b id="g-res"></b><span class="bar" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></dd></div>
+            <div><dt data-i18n="topSpeed"></dt><dd><b id="g-vmax"></b><span class="bar" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></dd></div>
+            <div><dt data-i18n="accel"></dt><dd><b id="g-acc"></b><span class="bar" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></dd></div>
+            <div><dt data-i18n="engine"></dt><dd id="g-engine"></dd></div>
+            <div><dt data-i18n="paint"></dt><dd><b id="g-paint-name"></b></dd></div>
+          </dl>
+          <div id="g-swatches" role="group" data-i18n-label="paint"></div>
+          <div class="row"><button type="button" class="opt" id="g-ok" data-i18n="choose"></button><button type="button" class="opt" id="g-cancel" data-i18n="cancel"></button></div>
+          <p class="hint" data-i18n="garageHint"></p>
+        </section>
+      </div>
+      <footer class="menu-foot">
+        <span id="menu-nav-hint" data-i18n="menuNavHint"></span>
+        <p class="credits">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors (ODbL) · <a href="https://doi.org/10.13127/tinitaly/1.1" target="_blank" rel="noopener">TINITALY/1.1 INGV</a> CC BY 4.0 · <span data-i18n="lidarCredit"></span> · © <a href="https://esa-worldcover.org" target="_blank" rel="noopener">ESA WorldCover project 2021</a> / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium · Contains modified Copernicus Sentinel data 2025</p>
+      </footer>
     </div>
     <!-- Comandi da tastiera (ticket 25): finestra modale, perché mentre aspetta il tasto deve tenere il fuoco. -->
     <dialog id="keys" class="shadow" aria-labelledby="keys-title">
