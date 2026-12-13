@@ -9,7 +9,7 @@ import { flatTerrain, hazeMaterial, type Terrain } from './terrain';
 import { fleetGeometry, fleetMaterial, fleetColor, FLEET_BOX, FLEET_MIX } from './fleet';
 import { encodeSalita, decodeSalita } from './salita';
 import { detailMaterial } from './ground';
-import { addLandmarks, isReplacedByLandmark } from './landmarks';
+import { addLandmarks, isReplacedByLandmark, ISTITUTI } from './landmarks';
 import { buildVegetation, type Vegetation, type Species } from './vegetation';
 import { buildUrbanProps, extraParkedSpots } from './urbanProps';
 import { buildGraffiti } from './graffiti';
@@ -292,12 +292,13 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
     const zone = cx < -1000 ? 1 : cx > ERICE_X ? 2 : cx > CASA_X ? 3 : 0;
     const pal = zone === 1 ? FACADES_OLD : zone === 2 ? FACADES_ERICE : zone === 3 ? FACADES_CASA : FACADES_NEW;
     const r = ((i * 2654435761) >>> 0) / 4294967296;
-    const colHex = ligny ? '#cdb084' : pal[Math.floor(r * 7919) % pal.length];
+    const ist = ISTITUTI.find((s) => inPoly([cx, cz], s.poly)); // carcere e ospedale (ticket 67): edifici pubblici
+    const colHex = ligny ? '#cdb084' : (ist?.tinte ?? pal)[Math.floor(r * 7919) % (ist?.tinte ?? pal).length];
     c.set(colHex);
     // Colore reale OSM se presente (armonizzato con la palette siciliana così non stona sotto il sole)
-    if (!ligny && b.c) c.lerp(cOsm.set(b.c), 0.62);
+    if (!ligny && !ist && b.c) c.lerp(cOsm.set(b.c), 0.62);
     const seed = ligny ? -1 : zone + r * 0.99;
-    const bmeta = ligny ? 0 : encodeBuildingMeta(b.s, b.k);
+    const bmeta = ligny ? 0 : ist ? encodeBuildingMeta(undefined, 'v') : encodeBuildingMeta(b.s, b.k);
     // piani contati dal suolo di ogni parete: terreno, o strada, marciapiede e scarpata lì davanti (a 1 m), se più alti;
     // sempre almeno 3 m di palazzo sopra
     // (una volta per angolo del lotto: i vertici delle pareti sono gli angoli; in piano fuori da Erice e Casa Santa niente)

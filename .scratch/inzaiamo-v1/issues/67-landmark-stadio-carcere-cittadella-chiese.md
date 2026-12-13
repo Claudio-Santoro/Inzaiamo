@@ -1,7 +1,7 @@
 # Landmark Blender: Stadio Provinciale, Carcere, Cittadella della Salute e chiese maggiori
 
 Type: task
-Status: open
+Status: resolved
 
 ## Question
 
@@ -28,3 +28,49 @@ Fatto quando:
 - scatti giorno e sera su Stadio Provinciale, PalaIlio, Carcere, Cittadella della Salute / Sant'Antonio Abate e le 5 nuove chiese;
 - conteggio triangoli per GLB, draw call e fps misurati con `?misura`;
 - `npm run build`, `npm run build:hd` e `npm test` passano.
+
+## Answer
+
+### Cosa è stato fatto
+- **7 modelli Blender** in `scripts/build-landmarks.py` (master `.blend` in `assets/master/models/`, GLB in `src/models/`; ora `-- nome` rigenera solo quelli indicati), misure e orientamento dalle impronte OSM (rettangolo minimo, facciata verso la strada più vicina):
+
+  | GLB | triangoli | KB |
+  |---|---|---|
+  | `stadio-trapani` (tribuna coperta ovest, gradinata est, curva nord sulle impronte OSM, 4 torri faro) | 2284 | 176 |
+  | `palailio-trapani` (pianta quadrata, vetrate a nastro, copertura piramidale ribassata) | 216 | 18 |
+  | `annunziata-trapani` (facciata gotica con rosone e portale strombato, campanile, cupola della Cappella della Madonna) | 1344 | 104 |
+  | `san-nicolo-trapani` (facciata barocca a due ordini, campanile) | 612 | 48 |
+  | `san-domenico-trapani` (rosone trecentesco, cupola maiolicata) | 890 | 66 |
+  | `san-pietro-trapani` (facciata neoclassica a ordine gigante, cupola su tamburo ottagonale) | 754 | 58 |
+  | `sacro-cuore-trapani` (Via Fardella: facciata a capanna, tre portali, rosone, campanile) | 816 | 59 |
+
+  Sostituiscono le scatole OSM (`hide`: centri degli edifici nascosti, al posto del raggio che allo stadio avrebbe nascosto anche edifici non coperti dal modello, cioè collisioni invisibili); le collisioni restano quelle OSM.
+- **Landmark fusi per zona** (`src/landmarks.ts`): tutti i 20 GLB vengono portati al loro posto e fusi in 1 mesh per zona (centro storico a fette da 400 m, città + Casa Santa, Erice) con un solo materiale; tinta (Ligny), fari dal basso (`up`, `uy`) e luci serali (`glow`, fari dello stadio) stanno nei vertici. Prima ogni monumento era una draw call.
+- **Carcere Pietro Cerulli**: muro di cinta da 6,5 m sul perimetro OSM `amenity=prison` con garitte negli angoli e varchi dove passano le strade, con collisioni; in una mesh sua visibile entro 1,2 km (`THREE.LOD`). I 40 edifici interni diventano edifici pubblici (niente negozi, serrande, tende o insegne) con tinte grigio-ocra.
+- **Ospedale Sant'Antonio Abate**: come deciso nel piano niente modello Blender (pendio di 20 m sotto l'area): gli 11 edifici dell'area OSM `amenity=hospital` diventano edifici pubblici bianchi, più un'insegna con la croce rossa su Via Cosenza.
+- **Campi sportivi in pendenza** (`src/places.ts`, effetto del ticket 68: 28 campi su 72 su un dislivello oltre 0,3 m, fino a 14 m a Erice): due triangoli sugli angoli lasciavano passare il terreno; dove il terreno non è un piano il quadrilatero si divide in celle da ~4 m che lo seguono. Il campo da calcio OSM dentro la pista dello stadio non si disegna più (due prati sovrapposti sfarfallavano), e la macchia spontanea non nasce più sui campi (`src/vegetation.ts`).
+
+### Cittadella della Salute: non fatta
+Su OSM non esiste (né area né edificio con quel nome, cercato anche per `healthcare`/`amenity`/nomi ASP), e il riquadro `x∈[1650,1950], z∈[-1550,-1180]` del ticket 56 è un quartiere di vie residenziali (Via Sardegna, Via Lombardia, Via Frascati…): ricolorare quei 101 edifici avrebbe trasformato case in ospedale. Serve la posizione reale dall'utente.
+
+### Misure
+- `?misura` (swiftshader, WebGL2; fps reali da misurare sul telefono):
+
+  | punto | ticket 68 | ticket 67 |
+  |---|---|---|
+  | Fardella · Medio | 632k tri · 98 draw | 641k · 99 |
+  | Villa Margherita · Medio | 677k · 83 | 685k · 86 |
+  | Erice borgo · Medio | — | 605k · 77 |
+  | Balio di sera · Medio | — | 677k · 86 |
+  | Villa Margherita · Basso | — | 613k · 86 |
+
+  Strada facendo: con celle da 800 m Fardella vedeva 3 mesh di monumenti (102 draw); il centro intero e il muro del carcere nella mesh delle Mura portavano Villa Margherita a 704k e 692k triangoli; il muro del carcere visibile da 2,5 km a Fardella dava 100 draw.
+- Scatti giorno e sera in `tmp-vista/t67/dopo`, `dopo2`, `dopo3` (stadio dall'alto con i fari accesi, PalaIlio, carcere, ospedale, 5 chiese dal lato della facciata).
+- `npm run determinismo`: Chromium = WebKit, impronta invariata `040619f4272ab3a8` (Firefox non parte in WSL, come nel 68).
+- Pilota SP31 (passa accanto al muro del carcere): 100% del percorso, salute 100, 0 urti, identico al 68.
+- `npm run build`, `npm run build:hd` ✓; `npm test` 7/7 (difetti della rete 1050, invariati).
+
+### Note
+- I colori dei GLB escono dall'export glTF linearizzati due volte (`#fffbe8` diventa 1, 0,92, 0,62): `landmarks.ts` riconosce le luci con soglie che ne tengono conto.
+- Orientamento delle facciate di San Nicolò, San Domenico e San Pietro scelto dalla strada più vicina: se una è girata dalla parte sbagliata basta cambiare `yaw` in `LANDMARKS`.
+- Il campo multisport in pendenza a (2204, −1094) mostra ancora strisce: sono scarpate stradali che `level()` include, non il terreno; c'erano già prima.

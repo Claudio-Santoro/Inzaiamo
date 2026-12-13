@@ -11,11 +11,17 @@
 # - agostino-trapani.glb: Chiesa di Sant'Agostino (gotica: rosone, portale ogivale, contrafforti)
 # - badia-nuova-trapani.glb: Badia Nuova / Santa Maria del Soccorso (facciata barocca stretta + campanile)
 # - senatorio-trapani.glb: Palazzo Senatorio (Cavarretta) con statue e orologi + Torre dell'Orologio
+# Ticket 67 (Casa Santa e chiese maggiori), misure dalle impronte OSM, <= 2,5k triangoli ciascuno:
+# - stadio-trapani.glb: Stadio Polisportivo Provinciale (tribuna coperta, gradinata, curva nord, 4 torri faro)
+# - palailio-trapani.glb: PalaIlio (palazzetto quadrato con copertura piramidale ribassata)
+# - annunziata-trapani.glb, san-nicolo-trapani.glb, san-domenico-trapani.glb, san-pietro-trapani.glb,
+#   sacro-cuore-trapani.glb: Santuario dell'Annunziata, Basilica di San Nicolò, San Domenico, San Pietro, Sacro Cuore
 # Ogni GLB ha il suo sorgente .blend in assets/master/models/ (piano APK HD, docs/apk-hd-plan.md).
 #
 # Convenzione coordinate di gioco (come ligny.glb): Blender Z-up -> glTF Y-up automatico all'export.
 # Un solo attributo colore attivo (COLOR_0) e un solo materiale per GLB, <= 3k triangoli ciascuno.
 # Uso da WSL: "/mnt/c/Program Files/Blender Foundation/Blender 5.2/blender.exe" --background --python scripts/build-landmarks.py </dev/null
+# Solo alcuni: aggiungere "-- stadio palailio" (parte del nome della funzione build_...).
 
 import math
 import os
@@ -626,17 +632,298 @@ def build_senatorio_trapani():
     b.export("senatorio-trapani.glb")
 
 
+# --- Ticket 67: Stadio Provinciale, PalaIlio e 5 chiese di Trapani -------------------------------------------------
+# Misure dalle impronte OSM (rettangolo minimo), facciata verso -Y come gli altri. Le parti color LAMP (r = 1, senza
+# variazione) si accendono di sera: landmarks.ts le riconosce dal colore e dà loro il glow.
+LAMP = "#fffbe8"
+
+
+def rose(b, cx, fy, cz, r, frame, dark, rays=6):
+    # rosone: cornice, disco scuro, raggi e mozzo (come Sant'Agostino)
+    b.disc(cx, fy, cz, r, 0.35, 24, frame)
+    b.disc(cx, fy - 0.1, cz, r * 0.84, 0.3, 24, dark)
+    for k in range(rays):
+        b.boxy(cx, fy - 0.25, cz, 0.18, 0.25, r * 1.65, frame, ry=k * math.pi / rays)
+    b.disc(cx, fy - 0.3, cz, r * 0.2, 0.3, 12, frame)
+
+
+def build_stadio_trapani():
+    # Stadio Polisportivo Provinciale (Casa Santa): tribuna coperta a ovest, gradinata scoperta a est e curva nord sulle
+    # impronte OSM, 4 torri faro. Coordinate locali del campo: x verso la gradinata, z lungo il campo (verso sud);
+    # in Blender y = -z. La pista e il prato li disegna places.ts (ticket 66). I gradoni scendono a B0 sotto il piano
+    # del campo: sotto lo stadio il terreno varia di 6 m.
+    b = Builder("StadioProvinciale")
+    CLS, CLS_D, CLS_L = "#d2ccc0", "#b3ac9f", "#e0dbd1"
+    GRANATA, BIANCO, ROOF, DARK, METAL = "#7b2230", "#e9e5dc", "#d9dde0", "#26292c", "#8d949a"
+    B0 = -7.0
+
+    def step(x0, x1, z0, z1, top, col):
+        b.box((x0 + x1) / 2, -(z0 + z1) / 2, (B0 + top) / 2, abs(x1 - x0), abs(z1 - z0), top - B0, col)
+
+    # tribuna coperta ovest: 8 gradoni da x -47 a -61, z -41..45, file di seggiolini granata e bianchi
+    for k in range(8):
+        x0 = -47 - k * 1.75
+        x1, top = x0 - 1.75, 1.0 + k * 1.3
+        step(x0, x1, -41, 45, top, CLS if k % 2 else CLS_L)
+        b.box(x0 - 0.6, -2, top + 0.25, 0.55, 84, 0.5, GRANATA if k % 2 == 0 else BIANCO, jitter=0.02)
+    b.box(-61.6, -2, (B0 + 14) / 2, 1.2, 86, 14 - B0, CLS_D)          # muro posteriore
+    b.box(-53.5, -2, 16.6, 21, 90, 0.6, ROOF)                          # copertura a sbalzo
+    b.box(-43.2, -2, 16.2, 0.5, 90, 1.2, GRANATA)                      # fascia frontale
+    for z in (-40, -19, 2, 23, 44):
+        b.box(-61.0, -z, 15.2, 0.6, 0.6, 2.6, METAL)
+        b.boxy(-56.0, -z, 17.6, 11.0, 0.3, 0.3, METAL, ry=0.17)        # tiranti sopra la copertura
+    for z in (-30, -8, 14, 36):
+        b.box(-62.3, -z, 1.6, 0.3, 4.0, 3.2, DARK)                     # ingressi sul retro
+
+    # gradinata est scoperta: 10 gradoni da x 56 a 84, z -51..25
+    for k in range(10):
+        x0 = 56 + k * 2.8
+        top = 0.8 + k * 1.15
+        step(x0, x0 + 2.8, -51, 25, top, CLS if k % 2 else CLS_L)
+        b.box(x0 + 0.5, 13, top + 0.2, 0.7, 74, 0.4, GRANATA if k % 2 == 0 else BIANCO, jitter=0.02)
+    b.box(84.4, 13, (B0 + 12.8) / 2, 0.8, 76, 12.8 - B0, CLS_D)
+
+    # curva nord: anello attorno a (0, -41) da -124 a 0 gradi, più profonda a est come l'impronta OSM
+    CZ, SEG, A0, A1 = -41.0, 12, -124.0, 0.0
+    for i in range(SEG):
+        deg = A0 + (A1 - A0) * (i + 0.5) / SEG
+        a, da = math.radians(deg), math.radians((A1 - A0) / SEG)
+        rz = math.atan2(-math.cos(a), -math.sin(a))  # asse X del box lungo la tangente
+
+        def ring(r0, r1, top, col):
+            rm = (r0 + r1) / 2
+            b.box(rm * math.cos(a), -(CZ + rm * math.sin(a)), (B0 + top) / 2, rm * da * 1.06, r1 - r0, top - B0, col, rz=rz)
+
+        for k in range(4):
+            r0 = 50 + k * 2.2
+            ring(r0, r0 + 2.2, 1.0 + k * 1.9, CLS if k % 2 else CLS_L)
+            rm = r0 + 1.5
+            b.box(rm * math.cos(a), -(CZ + rm * math.sin(a)), 1.0 + k * 1.9 + 0.2, rm * da * 1.0, 0.6, 0.4,
+                  GRANATA if (k + i) % 2 == 0 else BIANCO, rz=rz, jitter=0.02)
+        ring(58.8, 59.6, 9.5, CLS_D)
+        extra = max(0.0, (deg + 80) / 80) * 6.5
+        if extra > 0.5:
+            ring(59.6, 59.6 + extra, 7.5, CLS_D)  # servizi dietro la curva, fino al bordo OSM
+
+    # 4 torri faro: fusto, telaio scuro, pannello di fari rivolto al centro del campo e striscia accesa in cima
+    for x, z in ((-60, 44), (-60, -40), (82, 22), (38, -86)):
+        bx, by = x, -z
+        d = math.hypot(bx, by)
+        ux, uy = -bx / d, -by / d
+        rz = math.atan2(uy, ux)
+        b.cyl(bx, by, (B0 + 44) / 2, 0.75, 0.45, 44 - B0, 8, METAL)
+        b.box(bx, by, 44.6, 1.0, 7.6, 4.8, DARK, rz=rz)
+        b.box(bx + ux * 0.6, by + uy * 0.6, 44.6, 0.3, 7.0, 4.2, LAMP, rz=rz, jitter=0.0)
+        b.box(bx, by, 47.15, 1.0, 7.6, 0.3, LAMP, rz=rz, jitter=0.0)
+    b.export("stadio-trapani.glb")
+
+
+def build_palailio():
+    # PalaIlio (Trapani, palazzetto dello sport): pianta quadrata 74 m, vetrate a nastro, copertura piramidale
+    # ribassata con lucernario, ingresso con pensilina verso -Y.
+    b = Builder("PalaIlio")
+    CLS, CLS_D, GLASS, ROOF, ACC = "#ddd7cb", "#bab3a6", "#2c3d4a", "#aeb5bb", "#7b2230"
+    b.box(0, 0, 4.5, 74, 74, 12, CLS)
+    for s in (-1, 1):
+        b.box(0, s * 37.05, 8.3, 66, 0.3, 2.4, GLASS, jitter=0.0)
+        b.box(s * 37.05, 0, 8.3, 0.3, 66, 2.4, GLASS, jitter=0.0)
+        for t in (-1, 1):
+            b.box(s * 36.2, t * 36.2, 5.0, 3.4, 3.4, 13, CLS_D)        # pilastri d'angolo
+    b.box(0, 0, 10.8, 75.2, 75.2, 0.6, CLS_D)
+    b.cyl(0, 0, 14.6, 52.5, 12.0, 7.0, 4, ROOF, rz=math.pi / 4)
+    b.box(0, 0, 18.4, 16, 16, 1.2, GLASS, jitter=0.0)
+    b.box(0, -38.8, 4.4, 26, 4.0, 0.5, ACC)                              # pensilina
+    b.box(0, -37.3, 2.0, 18, 0.4, 4.0, GLASS, jitter=0.0)
+    for x in (-12, -4, 4, 12):
+        b.box(x, -40.4, 2.1, 0.5, 0.5, 4.2, CLS_D)
+    b.export("palailio-trapani.glb")
+
+
+def build_annunziata_trapani():
+    # Santuario dell'Annunziata / Madonna di Trapani (Casa Santa): impronta OSM 66 x 36 m. Facciata gotica in pietra
+    # con portale ogivale strombato e grande rosone, campanile barocco a destra, cupola della Cappella della Madonna
+    # sul retro e cappelle laterali più basse.
+    b = Builder("AnnunziataTrapani")
+    PIETRA, PL, PD, ROOF, DARK = "#d3b98c", "#e3cfa6", "#ad9468", "#9c5a3c", "#221c17"
+    DOME, DOME2 = "#3f7a6a", "#d8b44c"
+    fy = -32.2
+    b.box(0, 1, 10, 20, 64, 20, PIETRA)
+    b.gable_roof(0, 1, 20, 20.5, 64.5, 4.2, ROOF, along_x=False)
+    for sx in (-1, 1):
+        b.box(sx * 13, 3, 6.5, 6, 58, 13, PIETRA)
+        b.box(sx * 13, 3, 13.2, 6.4, 58.4, 0.5, PD)
+        b.box(sx * 13, fy + 2.4, 7, 6, 1.2, 14, PIETRA)
+        for y in (-18, -6, 6, 18):
+            b.ogive(sx * 16.05, y, 5, 1.2, 4.0, 0.3, DARK)
+            b.ogive(sx * 10.05, y + 3, 14.2, 1.0, 3.2, 0.3, DARK)
+        b.dome(sx * 13, -12, 13.4, 2.6, 2.8, 8, 3, DOME, DOME2)          # cupolette delle cappelle
+    b.box(0, fy, 11.5, 21, 1.6, 23, PL)
+    b.gable_roof(0, fy, 23, 21.4, 1.8, 5, PL, along_x=False)
+    b.box(0, fy, 28.6, 0.6, 0.6, 1.8, PL)
+    rose(b, 0, fy - 0.85, 15.5, 3.6, PL, DARK)
+    for k, (w, h) in enumerate([(6.0, 8.4), (5.1, 7.6), (4.0, 6.6)]):
+        b.ogive(0, fy - 1.1 + k * 0.22, 0, w, h, 0.5, PD if k == 1 else PL)
+    b.ogive(0, fy - 0.5, 0, 3.0, 5.6, 0.5, DARK)
+    # campanile barocco: fusto, cella campanaria aperta, tamburo e cupolino
+    tx, ty = 15.0, -26.5
+    b.box(tx, ty, 13.5, 6.0, 6.0, 27, PL)
+    b.box(tx, ty, 27.3, 6.6, 6.6, 0.6, PD)
+    b.box(tx, ty, 30.0, 5.4, 5.4, 4.8, PL)
+    for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+        b.box(tx + dx * 2.72, ty + dy * 2.72, 30.0, 0.3 if dx else 1.6, 0.3 if dy else 1.6, 3.0, DARK)
+    b.box(tx, ty, 32.6, 6.0, 6.0, 0.5, PD)
+    b.dome(tx, ty, 32.8, 2.6, 3.0, 8, 3, DOME, DOME2)
+    b.cyl(tx, ty, 36.5, 0.12, 0.05, 1.6, 4, PD)
+    # Cappella della Madonna: tamburo con finestre, cupola maiolicata e lanterna
+    b.cyl(0, 27, 22, 7.2, 7.2, 4.0, 12, PL)
+    for k in range(6):
+        a = k * math.pi / 3
+        b.box(math.cos(a) * 7.2, 27 + math.sin(a) * 7.2, 22.2, 1.0, 1.0, 2.2, DARK, rz=a)
+    b.dome(0, 27, 24, 7.0, 6.5, 14, 6, DOME, DOME2)
+    b.cyl(0, 27, 31.4, 1.0, 0.8, 2.0, 8, PL)
+    b.export("annunziata-trapani.glb")
+
+
+def build_san_nicolo_trapani():
+    # Basilica di San Nicolò (Trapani, centro storico): impronta OSM 53,5 x 30 m. Tre navate, facciata barocca a due
+    # ordini con volute, portale e finestrone, campanile sul retro.
+    b = Builder("SanNicoloTrapani")
+    TUFO, TL, TD, ROOF, DARK = "#d5b680", "#e8d3a8", "#b0905e", "#a2583a", "#231d18"
+    fy = -25.8
+    b.box(0, 1, 9.5, 15, 52, 19, TUFO)
+    b.gable_roof(0, 1, 19, 15.5, 52.5, 3.2, ROOF, along_x=False)
+    for sx in (-1, 1):
+        b.box(sx * 11, 1, 6, 7, 50, 12, TUFO)
+        b.box(sx * 11, 1, 12.2, 7.4, 50.4, 0.4, TD)
+        for y in (-15, -5, 5, 15):
+            b.box(sx * 14.55, y, 8.0, 0.3, 1.4, 2.8, DARK)
+            b.box(sx * 7.55, y, 15.5, 0.3, 1.4, 2.4, DARK)
+    b.box(0, fy, 6.5, 28.5, 1.6, 13, TL)
+    b.box(0, fy - 0.25, 13.3, 29.2, 2.1, 0.8, TD)
+    b.box(0, fy, 17.2, 15.5, 1.4, 7.2, TL)
+    b.gable_roof(0, fy, 20.8, 16.2, 1.8, 2.8, TL, along_x=False)
+    for sx in (-1, 1):
+        b.boxy(sx * 9.6, fy, 15.4, 4.6, 1.2, 1.1, TL, ry=sx * 0.5)
+        b.box(sx * 12.6, fy - 0.2, 14.4, 0.9, 0.9, 1.4, TL)
+        b.box(sx * 4.2, fy - 0.9, 3.2, 1.5, 0.35, 4.4, DARK)              # portali laterali
+    for lx in (-13.6, -9.0, -2.6, 2.6, 9.0, 13.6):
+        b.box(lx, fy - 0.95, 6.4, 0.75, 0.5, 12.4, TL)
+    for lx in (-7.2, -2.6, 2.6, 7.2):
+        b.box(lx, fy - 0.85, 17.0, 0.6, 0.45, 6.6, TL)
+    b.box(0, fy - 0.9, 3.0, 2.8, 0.4, 6.0, DARK)
+    b.box(0, fy - 1.05, 6.6, 3.8, 0.7, 0.8, TD)
+    b.box(0, fy - 0.85, 17.0, 2.2, 0.4, 3.4, DARK)
+    tx, ty = -11.5, 20.5
+    b.box(tx, ty, 14, 5.0, 5.0, 28, TL)
+    for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+        b.box(tx + dx * 2.27, ty + dy * 2.27, 25.5, 0.3 if dx else 1.4, 0.3 if dy else 1.4, 2.6, DARK)
+    b.box(tx, ty, 28.2, 5.6, 5.6, 0.5, TD)
+    b.cyl(tx, ty, 29.6, 2.4, 0.2, 2.6, 4, "#8d6e4c", rz=math.pi / 4)
+    b.export("san-nicolo-trapani.glb")
+
+
+def build_san_domenico_trapani():
+    # Chiesa di San Domenico (Trapani, centro storico): impronta OSM 48 x 21 m. Facciata in pietra con il rosone
+    # trecentesco e portale ad arco, cupola maiolicata sul presbiterio, campaniletto sul retro.
+    b = Builder("SanDomenicoTrapani")
+    PIETRA, PL, PD, ROOF, DARK = "#cbb48b", "#dcc9a3", "#a68d64", "#9a5a3e", "#221c17"
+    fy = -23.2
+    b.box(0, 1, 8, 20, 46, 16, PIETRA)
+    b.gable_roof(0, 1, 16, 20.5, 46.5, 3.8, ROOF, along_x=False)
+    b.box(0, fy, 9, 20.6, 1.4, 18, PL)
+    b.gable_roof(0, fy, 18, 20.8, 1.6, 4.2, PL, along_x=False)
+    rose(b, 0, fy - 0.75, 12.6, 3.0, PL, DARK, rays=8)
+    b.box(0, fy - 0.8, 3.0, 3.4, 0.6, 6.0, PD)
+    b.box(0, fy - 1.0, 2.8, 2.6, 0.4, 5.6, DARK)
+    b.disc(0, fy - 0.9, 5.6, 1.3, 0.4, 12, DARK)
+    for sx in (-1, 1):
+        b.box(sx * 9.9, fy - 0.6, 9, 0.9, 0.6, 18, PD)                    # paraste d'angolo
+        for y in (-14, -6, 2, 10):
+            b.box(sx * 10.05, y, 11.0, 0.3, 1.3, 2.8, DARK)
+    b.cyl(0, 13, 18.0, 5.4, 5.4, 4.0, 12, PL)
+    for k in range(6):
+        a = k * math.pi / 3 + math.pi / 6
+        b.box(math.cos(a) * 5.4, 13 + math.sin(a) * 5.4, 18.2, 0.9, 0.9, 2.0, DARK, rz=a)
+    b.dome(0, 13, 20, 5.2, 5.2, 14, 6, "#3f6f86", "#d8b44c")
+    b.cyl(0, 13, 26.0, 0.9, 0.7, 1.8, 8, PL)
+    b.box(7.5, 21, 12, 3.6, 3.6, 24, PL)
+    b.box(7.5, 21, 22.3, 3.0, 3.8, 2.2, DARK)
+    b.gable_roof(7.5, 21, 24, 4.0, 4.0, 1.6, ROOF)
+    b.export("san-domenico-trapani.glb")
+
+
+def build_san_pietro_trapani():
+    # Chiesa di San Pietro (Trapani, quartiere San Pietro): impronta OSM 60 x 29,5 m. Tre navate, facciata
+    # neoclassica a ordine gigante con frontone triangolare e tre portali, cupola su tamburo ottagonale all'incrocio.
+    b = Builder("SanPietroTrapani")
+    TUFO, TL, TD, ROOF, DARK = "#dcc39a", "#ece0c4", "#b59a70", "#a05a3c", "#231d18"
+    fy = -29.4
+    b.box(0, 1, 10, 14, 58, 20, TUFO)
+    b.gable_roof(0, 1, 20, 14.5, 58.5, 3.4, ROOF, along_x=False)
+    b.box(0, 8, 10, 28, 12, 20, TUFO)                                     # transetto
+    b.gable_roof(0, 8, 20, 28.5, 12.5, 3.4, ROOF, along_x=True)
+    for sx in (-1, 1):
+        b.box(sx * 10.5, -6, 6.5, 7.5, 44, 13, TUFO)
+        for y in (-24, -15, -6, 3):
+            b.box(sx * 14.3, y, 8.0, 0.3, 1.4, 2.8, DARK)
+    b.box(0, fy, 10, 28, 1.6, 20, TL)
+    b.box(0, fy - 0.3, 20.4, 28.8, 2.2, 0.9, TD)
+    b.gable_roof(0, fy, 20.8, 28.8, 2.0, 5.0, TL, along_x=False)
+    for lx in (-13.0, -7.0, 7.0, 13.0):
+        b.box(lx, fy - 1.0, 9.8, 1.4, 0.6, 19.4, TL)                     # paraste dell'ordine gigante
+    b.box(0, fy - 0.9, 3.4, 3.4, 0.4, 6.8, DARK)
+    b.box(0, fy - 1.1, 7.4, 4.6, 0.8, 0.9, TD)
+    for sx in (-1, 1):
+        b.box(sx * 10, fy - 0.9, 2.6, 2.0, 0.4, 5.2, DARK)
+        b.box(sx * 10, fy - 0.9, 12.0, 1.6, 0.4, 3.0, DARK)
+    b.disc(0, fy - 0.9, 14.6, 1.8, 0.4, 16, DARK)
+    b.disc(0, fy - 0.9, 23.0, 1.0, 0.3, 12, TD)                           # oculo nel frontone
+    b.cyl(0, 8, 22.5, 6.6, 6.6, 5.0, 8, TL, rz=math.pi / 8)
+    for k in range(8):
+        a = k * math.pi / 4
+        b.box(math.cos(a) * 6.3, 8 + math.sin(a) * 6.3, 22.6, 1.0, 1.0, 2.6, DARK, rz=a + math.pi / 2)
+    b.dome(0, 8, 25, 6.2, 6.0, 16, 6, "#b8693f", "#d9a45a")
+    b.cyl(0, 8, 32.0, 1.0, 0.8, 2.2, 8, TL)
+    b.export("san-pietro-trapani.glb")
+
+
+def build_sacro_cuore_trapani():
+    # Chiesa del Sacro Cuore (Via Fardella): impronta OSM 45,7 x 30,7 m. Facciata neoromanica a capanna con tre
+    # portali e rosone, campanile a sinistra con la croce, intonaco chiaro e cornici bianche.
+    b = Builder("SacroCuoreTrapani")
+    INT, BIA, GR, ROOF, DARK = "#dcc4a2", "#efe8da", "#b9a283", "#a45d3e", "#22201d"
+    fy = -22.2
+    b.box(2, 1, 7, 24, 44, 14, INT)
+    b.gable_roof(2, 1, 14, 24.5, 44.5, 4.2, ROOF, along_x=False)
+    b.box(2, fy, 8.5, 24.6, 1.4, 17, INT)
+    b.gable_roof(2, fy, 17, 24.8, 1.6, 5.2, INT, along_x=False)
+    b.box(2, fy - 0.75, 12.4, 25.2, 0.6, 0.5, BIA)                       # cornice
+    rose(b, 2, fy - 0.8, 15.2, 2.6, BIA, DARK, rays=8)
+    for x, w, h in ((2, 3.4, 6.4), (-5.5, 2.2, 4.4), (9.5, 2.2, 4.4)):
+        b.box(x, fy - 0.85, h / 2, w + 0.8, 0.5, h + 0.5, BIA)
+        b.box(x, fy - 1.0, h / 2, w, 0.4, h, DARK)
+        b.disc(x, fy - 0.95, h, w / 2, 0.4, 12, DARK)
+    for y in (-14, -6, 2, 10, 18):
+        for sx in (-1, 1):
+            b.box(2 + sx * 12.05, y, 9.0, 0.3, 1.2, 3.2, DARK)
+    tx, ty = -12.5, -18.5
+    b.box(tx, ty, 13, 5.2, 5.2, 26, INT)
+    for z in (8.5, 17.0):
+        b.box(tx, ty, z, 5.5, 5.5, 0.4, BIA)
+    for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+        b.box(tx + dx * 2.62, ty + dy * 2.62, 22.5, 0.3 if dx else 1.2, 0.3 if dy else 1.2, 3.4, DARK)
+    b.cyl(tx, ty, 27.6, 3.4, 0.25, 3.2, 4, ROOF, rz=math.pi / 4)
+    b.box(tx, ty, 30.2, 0.25, 0.25, 2.2, BIA)
+    b.box(tx, ty, 30.6, 1.2, 0.25, 0.25, BIA)
+    b.export("sacro-cuore-trapani.glb")
+
+
 if __name__ == "__main__":
+    # Senza argomenti rigenera tutto; con "-- nome ..." solo i landmark indicati (es. -- stadio palailio).
+    import sys
+    only = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     os.makedirs(OUT_DIR, exist_ok=True)
-    build_castello_venere()
-    build_torri_balio()
-    build_duomo_erice()
-    build_porta_trapani()
-    build_cattedrale_trapani()
-    build_gesuiti_trapani()
-    build_funivia_stazione()
-    build_purgatorio_trapani()
-    build_agostino_trapani()
-    build_badia_nuova_trapani()
-    build_senatorio_trapani()
+    for name, fn in list(globals().items()):
+        if name.startswith("build_") and callable(fn) and (not only or any(o in name for o in only)):
+            fn()
     print("ALL LANDMARKS DONE.")

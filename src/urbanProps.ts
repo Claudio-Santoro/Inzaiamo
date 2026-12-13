@@ -1,7 +1,7 @@
 // Volumetria 3D urbana, micro-arredo italiano, muretti a secco e Porto vivo (Milestone 3); qui anche i posti delle auto in
 // sosta in più (extraParkedSpots), che però disegna e rende solide city.ts. Tutto raggruppato in 4 soli BatchedMesh (+3..5 draw call su WebGL2), collegati a `cullScale` (src/graphics.ts),
 // compatibili WebGPU + WebGL2 + 3 atmosfere (`nightMix`), e 100% SOLO GRAFICA (fisica e determinismo invariati al bit).
-import { isReplacedByLandmark } from './landmarks';
+import { isReplacedByLandmark, ISTITUTI } from './landmarks';
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { uv, texture, float, step, mix, max, vertexColor, positionWorld, mx_noise_float, attribute, batchColor, vec2 } from 'three/tsl';
@@ -717,8 +717,9 @@ export function buildUrbanProps(
     let cx = 0, cz = 0;
     for (const [px, pz] of pts) { cx += px; cz += pz; }
     cx /= pts.length; cz /= pts.length;
-    // niente balconi, tende, insegne o antenne su chiese, landmark modellati, pensiline benzinai e padiglioni dentro le ville (ticket 66)
-    const inVilla = (data.villas ?? []).some((v) => inPoly([cx, cz], v.pts));
+    // niente balconi, tende, insegne o antenne su chiese, landmark modellati, pensiline benzinai e padiglioni dentro le ville
+    // (ticket 66), carcere e ospedale (ticket 67)
+    const inVilla = (data.villas ?? []).some((v) => inPoly([cx, cz], v.pts)) || ISTITUTI.some((s) => inPoly([cx, cz], s.poly));
     if (b.k === 'h' || inVilla || isReplacedByLandmark(cx, cz) || (b.h <= 6.8 && (data.fuels ?? []).some(([fx, fz]) => Math.hypot(cx - fx, cz - fz) < 9.5))) return;
     const isErice = cx > 4200;
     const isCentro = cx < -1000;

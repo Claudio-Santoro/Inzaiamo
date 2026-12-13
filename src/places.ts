@@ -74,21 +74,31 @@ function flatQuad(
   lx: number, lz: number, sx: number, sz: number,
   yOff: number, hex: string, glow = 0,
 ) {
+  // Sul pendio (LIFT 4 m, ticket 68: 28 campi su 72) due triangoli sugli angoli lasciavano passare il terreno: lì il
+  // quadrilatero si divide in celle da ~4 m che seguono il terreno (ticket 67). In piano resta di due triangoli.
   const ca = Math.cos(yaw), sa = Math.sin(yaw);
-  const hx = sx / 2, hz = sz / 2;
-  const corners: [number, number][] = [
-    [lx - hx, lz - hz], [lx + hx, lz - hz], [lx + hx, lz + hz], [lx - hx, lz + hz],
-  ];
-  const w = corners.map(([u, v]): [number, number, number] => {
-    const wx = ox + u * ca + v * sa;
-    const wz = oz - u * sa + v * ca;
+  const W = (u: number, v: number): [number, number, number] => {
+    const wx = ox + (lx + u) * ca + (lz + v) * sa, wz = oz - (lx + u) * sa + (lz + v) * ca;
     return [wx, level(wx, wz) + yOff, wz];
+  };
+  let nu = Math.max(1, Math.ceil(sx / 4)), nv = Math.max(1, Math.ceil(sz / 4));
+  const grid = (a: number, b: number) => Array.from({ length: (a + 1) * (b + 1) }, (_, k) => W(sx * ((k % (a + 1)) / a - 0.5), sz * (Math.floor(k / (a + 1)) / b - 0.5)));
+  let w = grid(nu, nv);
+  const c = [w[0], w[nu], w[w.length - 1], w[w.length - 1 - nu]]; // angoli: (-,-) (+,-) (+,+) (-,+)
+  const flat = w.every((p, k) => {
+    const fu = (k % (nu + 1)) / nu, fv = Math.floor(k / (nu + 1)) / nv;
+    // il piano dei due triangoli di prima (diagonale (-,-)–(+,+))
+    const plane = fu >= fv ? c[0][1] + (c[1][1] - c[0][1]) * fu + (c[2][1] - c[1][1]) * fv : c[0][1] + (c[3][1] - c[0][1]) * fv + (c[2][1] - c[3][1]) * fu;
+    return Math.abs(p[1] - plane) < 0.03;
   });
-  const pos = new Float32Array([
-    ...w[0], ...w[2], ...w[1],
-    ...w[0], ...w[3], ...w[2],
-  ]);
-  const nor = new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0]);
+  if (flat) { nu = nv = 1; w = grid(1, 1); }
+  const pos = new Float32Array(nu * nv * 18);
+  for (let j = 0, o = 0; j < nv; j++) for (let i = 0; i < nu; i++, o += 18) {
+    const a = w[j * (nu + 1) + i], b = w[j * (nu + 1) + i + 1], d = w[(j + 1) * (nu + 1) + i], e = w[(j + 1) * (nu + 1) + i + 1];
+    pos.set([...a, ...e, ...b, ...a, ...d, ...e], o);
+  }
+  const nor = new Float32Array(pos.length);
+  for (let k = 1; k < nor.length; k += 3) nor[k] = 1;
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
@@ -442,7 +452,12 @@ export function buildPlaces(data: CityData, scene: THREE.Scene, level: LevelFn):
   }
 
   const pitches = data.pitches ?? [];
+  // un campo dentro una pista d'atletica (Stadio Provinciale, ticket 67) lo disegna già la pista: due prati sovrapposti
+  // facevano sfarfallio
+  const tracks = pitches.filter((p) => p.s === 'a').map((p) => polyOBB(p.pts));
   for (const p of pitches) {
+    const { cx, cz } = polyOBB(p.pts);
+    if (p.s !== 'a' && tracks.some((t) => Math.hypot(cx - t.cx, cz - t.cz) < 10)) continue;
     addPitch(buckets, level, p.s, p.pts);
   }
 

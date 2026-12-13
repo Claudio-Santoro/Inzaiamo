@@ -442,9 +442,22 @@ export function buildVegetation(
     return 0.5 + 0.5 * a; // 0..1
   };
 
+  const inside = ([x, z]: [number, number], P: [number, number][]) => {
+    let c = false;
+    for (let i = 0, j = P.length - 1; i < P.length; j = i++) {
+      const [xi, zi] = P[i], [xj, zj] = P[j];
+      if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) c = !c;
+    }
+    return c;
+  };
+  const box = (P: [number, number][]) => P.reduce(([a, b, c, d], [x, z]) => [Math.min(a, x), Math.max(b, x), Math.min(c, z), Math.max(d, z)], [Infinity, -Infinity, Infinity, -Infinity]);
+
+  const pitchPolys = (urban?.pitches ?? []).map((p) => ({ pts: p.pts, b: box(p.pts) }));
+  const inPitch = (x: number, z: number) => pitchPolys.some((p) => x >= p.b[0] - 1 && x <= p.b[1] + 1 && z >= p.b[2] - 1 && z <= p.b[3] + 1 && inside([x, z], p.pts));
   const tryPlace = (x: number, z: number, kind: Species, r1: number, r2: number, r3: number) => {
     const yH = terrain.H(x, z);
     if (yH < 1.2) return; // pianura piatta di Trapani e mare: restano gli alberi/palme OSM
+    if (inPitch(x, z)) return; // con LIFT 4 m (ticket 68) anche i campi sul pendio: niente macchia sul prato (ticket 67)
     const tall = kind === 'pine' || kind === 'cypress' || kind === 'olive';
     if (onHardRoad(x, z)) return; // mai su asfalto, incroci o marciapiedi
     const rd = roadClearance(x, z);
@@ -616,18 +629,6 @@ export function buildVegetation(
     }
 
     const polyArea = (P: [number, number][]) => Math.abs(P.reduce((s, [x, z], i) => { const [x2, z2] = P[(i + 1) % P.length]; return s + x * z2 - x2 * z; }, 0)) / 2;
-    const inside = ([x, z]: [number, number], P: [number, number][]) => {
-      let c = false;
-      for (let i = 0, j = P.length - 1; i < P.length; j = i++) {
-        const [xi, zi] = P[i], [xj, zj] = P[j];
-        if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) c = !c;
-      }
-      return c;
-    };
-    const box = (P: [number, number][]) => P.reduce(([a, b, c, d], [x, z]) => [Math.min(a, x), Math.max(b, x), Math.min(c, z), Math.max(d, z)], [Infinity, -Infinity, Infinity, -Infinity]);
-
-    const pitchPolys = (u.pitches ?? []).map((p) => ({ pts: p.pts, b: box(p.pts) }));
-    const inPitch = (x: number, z: number) => pitchPolys.some((p) => x >= p.b[0] - 1 && x <= p.b[1] + 1 && z >= p.b[2] - 1 && z <= p.b[3] + 1 && inside([x, z], p.pts));
     const nearPath = (x: number, z: number, paths: [number, number][][], r: number) => {
       for (const path of paths) for (let i = 1; i < path.length; i++) {
         const [ax, az] = path[i - 1], [bx, bz] = path[i], dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1;
