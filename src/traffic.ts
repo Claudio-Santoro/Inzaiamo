@@ -20,16 +20,76 @@ const LIFT = 0.15;
 const WAIT_MAX = 120; // passi (2 s) di attesa all'incrocio dopo cui si passa comunque: niente blocchi in cerchio
 const COLORS = ['#d9d6cf', '#8c9196', '#2c3036', '#6d2a2a', '#2f4a63', '#b9b4a6', '#3d5a3a', '#f0eee8', '#9a7b4f'];
 
+type Adj = Map<string, { k: string; w: number; one: boolean }[]>;
+/** Ticket 64: la componente fortemente connessa più grande (da ogni nodo si arriva a ogni altro): niente auto
+ *  intrappolate in fondo a un senso unico o su un pezzo staccato dopo il filtro sulle larghezze. I doppi sensi senza
+ *  uscita restano (SP31 e SR1 verso Erice, le statali al bordo dei dati: togliendo i rami ciechi sparivano 65 km su
+ *  142); in fondo l'auto rinasce vicino al giocatore, come prima. */
+export function largestLoop(adj: Adj): Adj {
+  const live = [...adj.keys()];
+  const out = (k: string) => (adj.get(k) ?? []).map((e) => e.k);
+  const rev = new Map<string, string[]>();
+  for (const a of live) for (const b of out(a)) (rev.get(b) ?? rev.set(b, []).get(b)!).push(a);
+  // Kosaraju iterativo: ordine di uscita della visita in avanti, poi componenti sulla rete rovesciata
+  const order: string[] = [], seen = new Set<string>();
+  for (const s of live) {
+    if (seen.has(s)) continue;
+    seen.add(s);
+    const stack: [string, number][] = [[s, 0]];
+    while (stack.length) {
+      const top = stack[stack.length - 1], next = out(top[0])[top[1]++];
+      if (next === undefined) { order.push(top[0]); stack.pop(); }
+      else if (!seen.has(next)) { seen.add(next); stack.push([next, 0]); }
+    }
+  }
+  const comp = new Map<string, number>(), size: number[] = [];
+  for (let i = order.length - 1; i >= 0; i--) {
+    if (comp.has(order[i])) continue;
+    const c = size.length, stack = [order[i]];
+    comp.set(order[i], c); size.push(0);
+    while (stack.length) { const k = stack.pop()!; size[c]++; for (const p of rev.get(k) ?? []) if (!comp.has(p)) { comp.set(p, c); stack.push(p); } }
+  }
+  const big = size.indexOf(Math.max(...size)), keep = (k: string) => comp.get(k) === big;
+  const res: Adj = new Map();
+  for (const [a, list] of adj) if (keep(a)) { const l = list.filter((e) => keep(e.k)); if (l.length) res.set(a, l); }
+  return res;
+}
+
 export function createTraffic(Jolt: any, world: any, scene: THREE.Scene, data: CityData, level: (x: number, z: number) => number = () => 0) {
   // Grafo dei viali: nodo -> vicini con la larghezza della strada.
   const key = (p: Pt) => p.join();
-  const pos = new Map<string, Pt>(), adj = new Map<string, { k: string; w: number; one: boolean }[]>();
-  for (const r of data.roads) if (r.v) for (let i = 1, w = roadWidth(r); i < r.pts.length; i++) { // larghezza della strada disegnata (SP3 6,5 m, non gli 11 di OSM)
-    for (const [a, b] of r.oneway ? [[r.pts[i - 1], r.pts[i]]] : [[r.pts[i - 1], r.pts[i]], [r.pts[i], r.pts[i - 1]]]) {
+  let adj = new Map<string, { k: string; w: number; one: boolean }[]>();
+  const pos = new Map<string, Pt>();
+  // Ticket 64: niente traffico nelle strade strette. Solo sensi unici da 7 m (una corsia più la sosta) e doppi sensi da
+  // 8 m in su, larghezza della strada disegnata (SP3 6,5 m, non gli 11 di OSM): fuori i vicoli del centro (Corso
+  // Vittorio Emanuele 4,2 m, Via Libertà…), la SP3 Ericina coi tornanti e Via Erice. Con lo spostamento di sorpasso
+  // (3,2 m) l'auto resta dentro anche sulla strada più stretta ammessa (senso unico 7 m: corsia a 1,4 m dal centro).
+  const wide = (w: number, one: boolean) => w >= (one ? 7 : 8);
+  const roads = data.roads.filter((r) => r.v && wide(roadWidth(r), !!r.oneway));
+  // Punti uniti da tratti sotto i 3 m diventano un nodo solo, nel loro baricentro: le minirotonde OSM (anelli di 5 m di
+  // raggio a tratti da 1-2 m) erano il posto dove le auto si incastravano (ticket 34 e 64); così sono un incrocio, con
+  // le sue precedenze.
+  const root = new Map<string, string>();
+  const find = (k: string): string => { let r = k; while (root.has(r) && root.get(r) !== r) r = root.get(r)!; return r; };
+  for (const r of roads) for (let i = 1; i < r.pts.length; i++) {
+    const [a, b] = [r.pts[i - 1], r.pts[i]];
+    if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 3) { const ra = find(key(a)), rb = find(key(b)); if (ra !== rb) root.set(rb, ra); }
+  }
+  const sum = new Map<string, [number, number, number]>(); // radice -> somma x, somma z, quanti punti
+  for (const k of new Set([...root.keys(), ...root.values()])) {
+    const r = find(k), s = sum.get(r) ?? sum.set(r, [0, 0, 0]).get(r)!, [x, z] = k.split(',').map(Number);
+    s[0] += x; s[1] += z; s[2]++;
+  }
+  const node = (p: Pt): Pt => { const s = sum.get(find(key(p))); return s ? [s[0] / s[2], s[1] / s[2]] : p; };
+  for (const r of roads) for (let i = 1, w = roadWidth(r); i < r.pts.length; i++) {
+    const [p0, p1] = [node(r.pts[i - 1]), node(r.pts[i])];
+    if (key(p0) === key(p1)) continue; // tratto dentro un nodo unito
+    for (const [a, b] of r.oneway ? [[p0, p1]] : [[p0, p1], [p1, p0]]) {
       pos.set(key(a), a); pos.set(key(b), b); // anche l'arrivo: in fondo a un senso unico è solo arrivo
       (adj.get(key(a)) ?? adj.set(key(a), []).get(key(a))!).push({ k: key(b), w, one: !!r.oneway });
     }
   }
+  adj = largestLoop(adj);
   const nodes = [...adj.keys()];
   // incroci veri: nodi con 3 o più strade (contando anche i sensi unici in arrivo)
   const links = new Map<string, Set<string>>();
@@ -39,18 +99,21 @@ export function createTraffic(Jolt: any, world: any, scene: THREE.Scene, data: C
   const rnd = () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 
   const bi = world.bodyInterface, v3 = new Jolt.Vec3(0, 0, 0), q = new Jolt.Quat(0, 0, 0, 1), rp = new Jolt.RVec3(0, 0, 0);
-  type Car = { body: any; id: any; from: string; to: string; w: number; one: boolean; speed: number; free: number; nm: number; still: number; mark: Pt; cmd: Pt; prev: THREE.Vector3; dent: number; color: string; go: boolean; wait: number; block: number; pass: number };
+  type Car = { body: any; id: any; from: string; to: string; w: number; one: boolean; speed: number; free: number; nm: number; still: number; mark: Pt; cmd: Pt; prev: THREE.Vector3; dent: number; color: string; go: boolean; wait: number; block: number; pass: number; nap: number };
   const cars: Car[] = [];
   const hits: { x: number; y: number; z: number; vx: number; vz: number; color: string }[] = [];
 
   const place = (c: Car, near: Pt, yaw = 0, min = 150) => {
     // un nodo dei viali tra min (40 alla partenza, 150 poi: non spunta sotto gli occhi) e NEAR metri, davanti al giocatore nei primi 60 tentativi (poi ovunque, poi uno qualsiasi)
-    let k = nodes[Math.floor(rnd() * nodes.length)];
+    let k = '';
     for (let i = 0; i < 120; i++) {
       const n = nodes[Math.floor(rnd() * nodes.length)], [x, z] = pos.get(n)!, d = Math.hypot(x - near[0], z - near[1]);
       const front = ((x - near[0]) * Math.sin(yaw) + (z - near[1]) * Math.cos(yaw)) / (d || 1) > 0.5;
       if (d > min && d < NEAR && (front || i >= 60) && cars.every((o) => o === c || o.body.GetPosition().GetY() < -50 || Math.hypot(o.body.GetPosition().GetX() - x, o.body.GetPosition().GetZ() - z) > 25)) { k = n; break; }
     }
+    // Ticket 64: nessun viale largo vicino (in cima a Erice, ora che la SP3 è fuori): l'auto aspetta sotto terra e riprova
+    // fra 1 s. Prima finiva su un nodo qualsiasi della città, oltre FAR, e rinasceva a ogni passo.
+    if (!k) { park(c, cars.indexOf(c)); c.nap = 60; return; }
     const nb = adj.get(k)!, e = nb[Math.floor(rnd() * nb.length)];
     c.from = k; c.to = e.k; c.w = e.w; c.one = e.one; c.speed = SPEED[0] + rnd() * (SPEED[1] - SPEED[0]); c.free = 0; c.still = 0; c.dent = 0; c.go = false; c.wait = 0; c.block = 0; c.pass = 0;
     const [x, z] = lane(c, 0);
@@ -85,7 +148,7 @@ export function createTraffic(Jolt: any, world: any, scene: THREE.Scene, data: C
   for (let i = 0; i < MAX; i++) {
     const { hx, hz } = FLEET_BOX[shapeOf(i)];
     const body = world.createDynamicBox({ x: 0, y: -100, z: 0, hx, hy: 0.6, hz, mass: 1300, friction: 0.6, activate: true });
-    cars.push({ body, id: body.GetID(), from: '', to: '', w: 9, one: false, speed: 12, free: 0, nm: 0, still: 0, mark: [0, 0], cmd: [0, 0], prev: new THREE.Vector3(), dent: 0, color: COLORS[i % COLORS.length], go: false, wait: 0, block: 0, pass: 0 });
+    cars.push({ body, id: body.GetID(), from: '', to: '', w: 9, one: false, speed: 12, free: 0, nm: 0, still: 0, mark: [0, 0], cmd: [0, 0], prev: new THREE.Vector3(), dent: 0, color: COLORS[i % COLORS.length], go: false, wait: 0, block: 0, pass: 0, nap: 0 });
   }
   let started = false, count: number = TRAFFIC_COUNT.medium, stuck = 0, me: Pt = [0, 0];
   // auto oltre il numero del preset: sotto terra, ferme, fuori dal disegno
@@ -112,6 +175,7 @@ export function createTraffic(Jolt: any, world: any, scene: THREE.Scene, data: C
         c.prev.set(x, y, z);
         if (c.nm) c.nm--;
         const dPlayer = Math.hypot(x - player.x, z - player.z);
+        if (c.nap && --c.nap) continue;
         if (dPlayer > FAR || y < -3 || (c.free > 600 && dPlayer > 150)) { place(c, me, player.yaw); continue; }
         if (c.free) { c.free++; continue; }
         const v = c.body.GetLinearVelocity();
@@ -122,7 +186,9 @@ export function createTraffic(Jolt: any, world: any, scene: THREE.Scene, data: C
           else if (dPlayer > 60 || c.still >= 720) { stuck++; place(c, me, player.yaw); continue; }
         }
         // urtata dal giocatore: ora decide la fisica e il muso/coda si ammacca (ticket 05 Q12, senza salute).
-        if (dPlayer < 20 && Math.hypot(v.GetX() - c.cmd[0], v.GetZ() - c.cmd[1]) > 2.5) {
+        // Ticket 64: entro 8 m (a contatto i centri distano meno di 6 m), non 20: a 17 m dal giocatore fermo le auto che
+        // sbandavano da sole sulle minirotonde fatte di tratti da 1-2 m diventavano rottami e tappavano l'incrocio.
+        if (dPlayer < 8 && Math.hypot(v.GetX() - c.cmd[0], v.GetZ() - c.cmd[1]) > 2.5) {
           c.free = 1; c.dent = Math.min(1, c.dent + 0.75);
           hits.push({ x, y, z, vx: v.GetX(), vz: v.GetZ(), color: c.color });
           continue;
@@ -193,11 +259,11 @@ export function createTraffic(Jolt: any, world: any, scene: THREE.Scene, data: C
     /** Auto rinate perché incastrate (prove del ticket 34). */
     stuck: () => stuck,
     /** Stato delle auto (prove del ticket 34). */
-    debug: () => active().map(({ body, free, wait, go, block, pass, from, to }) => ({ free, wait, go, block, pass, j: junction(to), from, to, y: body.GetPosition().GetY(), vy: body.GetLinearVelocity().GetY() })),
+    debug: () => active().filter((c) => !c.nap).map(({ body, free, wait, go, block, pass, from, to }) => ({ free, wait, go, block, pass, j: junction(to), from, to, y: body.GetPosition().GetY(), vy: body.GetLinearVelocity().GetY() })),
     /** Posizioni [x, z] delle auto (minimappa, test). */
-    positions: () => (started ? active().map((c) => [c.body.GetPosition().GetX(), c.body.GetPosition().GetZ()] as Pt) : []),
-    /** Posizione e velocità [x, z, vx, vz] delle auto (i rivali le schivano). */
-    moving: () => (started ? active().map((c) => { const p = c.body.GetPosition(), x = p.GetX(), z = p.GetZ(), v = c.body.GetLinearVelocity(); return [x, z, v.GetX(), v.GetZ()]; }) : []),
+    positions: () => (started ? active().filter((c) => !c.nap).map((c) => [c.body.GetPosition().GetX(), c.body.GetPosition().GetZ()] as Pt) : []),
+    /** Posizione e velocità [x, z, vx, vz] delle auto (i rivali le schivano). Chi aspetta sotto terra (nap) non c'è. */
+    moving: () => (started ? active().filter((c) => !c.nap).map((c) => { const p = c.body.GetPosition(), x = p.GetX(), z = p.GetZ(), v = c.body.GetLinearVelocity(); return [x, z, v.GetX(), v.GetZ()]; }) : []),
     /** Urti appena avvenuti col traffico (per scintille e pezzi staccati, solo grafica). */
     popHits: () => hits.splice(0, hits.length),
     /** Ogni frame: pose interpolate tra il passo precedente e l'attuale (con ammaccatura longitudinale Q12). */

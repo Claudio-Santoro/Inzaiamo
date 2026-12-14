@@ -18,8 +18,13 @@ type Pt = [number, number];
 const LAPS = 2, RIVALS = 5, PASS = 14, OFF_ROUTE = 70, RESPAWN = 120, TAKEDOWN_BOOST = 30, HW = 3.4; // HW: corsia massima dal centro (m)
 const LIVERY = ['#1d6fe0', '#f2c200', '#19a35b', '#7a3fd1', '#ff7a1a'];
 // Per rivale: aderenza in curva (m/s²), velocità massima (m/s; il giocatore arriva a 62, 73 col boost) e se cerca il
-// contatto. Ticket 28: con 36-40 m/s l'utente vinceva da primo quasi tutta la gara sul telefono.
-const SKILL: [number, number, number][] = [[12, 47, 0], [11.5, 46, 1], [11, 45, 1], [11, 44, 0], [10.5, 43, 1]];
+// contatto. Ticket 28: con 36-40 m/s l'utente vinceva da primo quasi tutta la gara sul telefono. Ticket 65: con 43-47 m/s
+// (155-169 km/h) andavano ancora troppo piano; ora 55-62 m/s (198-223 km/h) e più aderenza in curva.
+const SKILL: [number, number, number][] = [[14, 62, 0], [13.5, 60, 1], [13, 58, 1], [12.5, 57, 0], [12, 55, 1]];
+/** Auto dei rivali (ticket 65): punta e spinta sopra quelle della Fuat, così il recupero sui rettilinei (CATCH) regge
+ *  anche contro la Porcedes e il NOS del giocatore. Sterzo, freni e aiuti restano quelli di tutte le auto. */
+const RIVAL_SPEC = { armor: 1, speed: 1.15, accel: 1.1 };
+const BRAKE = 9, HAIRPIN = 6, SLOW = 12; // frenata del profilo (m/s²), tornanti e curve in fila (m/s); erano 8, 5,5, 16
 const CATCH = 14; // recupero di chi è dietro al giocatore: m/s in più sui rettilinei, curve invariate
 
 export function createRace(Jolt: any, world: any, scene: THREE.Scene, route: Route, level: (x: number, z: number) => number = () => 0, hint = t.raceHint, id?: string) {
@@ -48,10 +53,10 @@ export function createRace(Jolt: any, world: any, scene: THREE.Scene, route: Rou
   const DS = 2, NS = Math.ceil(L / DS);
   const turn = (s: number, w: number) => { const [, d0] = at(s - w), [, d1] = at(s + w); return Math.abs(Math.atan2(d0[0] * d1[1] - d0[1] * d1[0], d0[0] * d1[0] + d0[1] * d1[1])); };
   const kappa = Array.from({ length: NS }, (_, i) => turn(i * DS, 6) / 12);
-  // tornanti (più di 70° in 24 m, come dal Lungomare alla laterale): 20 km/h, il raggio minimo dell'auto è ~5 m
+  // tornanti (più di 70° in 24 m, come dal Lungomare alla laterale): 22 km/h (erano 20; a 27 si urtavano 5 volte di più), il raggio minimo dell'auto è ~5 m
   const hairpin = Array.from({ length: NS }, (_, i) => turn(i * DS, 12) > 1.2);
-  const profile = (aLat: number, vmax: number, b = 8) => {
-    const v = kappa.map((k, i) => Math.min(vmax, hairpin[i] ? 5.5 : 99, Math.sqrt(aLat / Math.max(k, 1e-5))));
+  const profile = (aLat: number, vmax: number, b = BRAKE) => {
+    const v = kappa.map((k, i) => Math.min(vmax, hairpin[i] ? HAIRPIN : 99, Math.sqrt(aLat / Math.max(k, 1e-5))));
     for (let pass = 0; pass < 2; pass++) for (let i = NS - 1; i >= 0; i--) v[i] = Math.min(v[i], Math.sqrt(v[(i + 1) % NS] ** 2 + 2 * b * DS));
     return v;
   };
@@ -69,6 +74,7 @@ export function createRace(Jolt: any, world: any, scene: THREE.Scene, route: Rou
   const rivals: Rival[] = LIVERY.map((color, i) => {
     const car = createCar(Jolt, world, hidden, { x: g0.p[0], z: g0.p[1] - 500 - i * 10, heading: 0, level });
     car.active(false); car.fit(1); // aspetto da berlinetta (4,3 m): scatola di collisione intera, non quella della Fuat
+    car.setSpec(RIVAL_SPEC);
     const r: Rival = { car, s: 0, lat: 0, lane: 0, base: 0, aim: 0, prof: profile(SKILL[i][0], SKILL[i][1]), fast: profile(SKILL[i][0], SKILL[i][1] + CATCH), aggr: SKILL[i][2] > 0, down: 0, touch: 1e9, still: 0, off: 0, attack: 0, cool: 0, color };
     // urto con un'auto entro 6 m: 2 il giocatore (takedown come per lui), 1 un altro rivale
     car.setNearCar((x, z) => (Math.hypot(pose.x - x, pose.z - z) < 6 ? 2 : rivals.some((o) => o !== r && !o.down && Math.hypot(o.car.pose().x - x, o.car.pose().z - z) < 6) ? 1 : 0));
@@ -206,13 +212,13 @@ export function createRace(Jolt: any, world: any, scene: THREE.Scene, route: Rou
         // perso oltre 400 m dietro, fuori vista: torna in gara 80 m dietro al giocatore, lanciato
         if (gap < -400) { r.lane = r.base; put(r, me - 80, Math.max(20, playerSpeed)); continue; }
         // velocità: profilo del giro (curve, frenate); elastico sul distacco: dietro al giocatore fino al profilo veloce
-        // (rettilinei più veloci, stesse curve) a 150 m, davanti fino all'8% più piano a 200 m
+        // (rettilinei più veloci, stesse curve) a 150 m, davanti fino al 4% più piano a 250 m (ticket 65: era l'8% a 200 m)
         const iv = Math.floor((((r.s % L) + L) % L) / DS) % NS, k = Math.min(1, Math.max(0, -gap / 150));
-        let target = (r.prof[iv] + (r.fast[iv] - r.prof[iv]) * k) * (1 - Math.min(0.08, Math.max(0, gap) * 0.0004));
+        let target = (r.prof[iv] + (r.fast[iv] - r.prof[iv]) * k) * (1 - Math.min(0.04, Math.max(0, gap) * 0.00016));
         // tornante o curva lenta nei prossimi 40 m: in fila al centro, niente sorpassi
         const ix = Math.floor((((r.s % L) + L) % L) / DS);
         let slow = false;
-        for (let k = 0; k <= 40 / DS && !slow; k += 2) slow = r.prof[(ix + k) % NS] < 16;
+        for (let k = 0; k <= 40 / DS && !slow; k += 2) slow = r.prof[(ix + k) % NS] < SLOW;
         // chi c'è davanti sulla stessa traiettoria
         // davanti su una corsia (contromano: visto prima, la distanza cresce con la velocità di avvicinamento)
         // (back: anche chi è appena dietro, per non cambiare corsia addosso a chi sta arrivando di fianco)
