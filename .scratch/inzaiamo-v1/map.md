@@ -70,7 +70,7 @@ La spec della **v1 giocabile** di Inzaiamo (takedown stile Burnout in città ita
 - [Altimetria urbana (LiDAR DTM 2 m + LIFT 4 m)](issues/68-altimetria-urbana-lidar-lift4.md): DTM LiDAR 2 m fuso in `dem.bin` (+0 KB, riproducibile da TINITALY riscaricato) e `LIFT` 25 → 4 m. Il LiDAR mostra che TINITALY gonfiava la fascia urbana di 6–10 m: Casa Santa 18,8 m, Stadio 18,5, Cittadella 14,2, Annunziata e Carcere restano in piano. Strade in salita da 139 a 261 km; stazioni degli incroci inclinati dal limite di piega (3 cm) invece che ogni 1,5 m, così triangoli inquadrati ≤ 674k, `?misura` +2 draw call (98), avvio +3–8%, `salita.bin` 473 KB. Auto in sosta, semafori e linee di arresto anche in salita. Difetti della rete 884 → 1050 (stessa gravità, 4,0 per km contro 6,4); pilota SP31 100%, Casa Santa 59% per l'inversione a U fragile in fondo a Via Pizzo Roccazzo; Firefox non verificato (SIGSEGV in WSL). `REF` `040619f4272ab3a8`.
 - [Landmark Blender Casa Santa e chiese](issues/67-landmark-stadio-carcere-cittadella-chiese.md): 7 GLB (Stadio Provinciale con torri faro accese di sera, PalaIlio, Annunziata, San Nicolò, San Domenico, San Pietro, Sacro Cuore; 216–2284 triangoli) e tutti i 20 landmark fusi in 1 mesh per zona (fari, tinta e luci nei vertici). Carcere: muro di cinta 6,5 m con garitte (LOD 1,2 km), edifici interni pubblici; ospedale Sant'Antonio Abate: edifici pubblici bianchi + insegna (niente modello: pendio di 20 m). Campi sportivi in pendenza dal 68 (28 su 72) ora seguono il terreno. `?misura` Fardella 99 draw / 641k, Villa Margherita 86 / 685k; `REF` invariato. Revisione dell'utente: Cittadella della Salute trovata dalla piantina ASP a est di Viale della Provincia (47 edifici OSM senza nome → pubblici ocra, Palazzo Verde non colorato per mancanza di fonti); stadio ricolorato dalle foto Commons (gradinata azzurra su granata, curva granata con TRAPANI bianco) e campo in sintetico senza pista; Fardella 643k / 99 draw.
 - [Zero traffico nelle strade strette](issues/64-traffico-no-strade-strette.md): traffico solo su sensi unici da 7 m e doppi sensi da 8 m (fuori i vicoli del centro, la SP3 e Via Erice), componente fortemente connessa più grande (122 km su 142), minirotonde unite in un nodo, urto del giocatore entro 8 m invece di 20, e chi non ha viali vicini aspetta sotto terra. Centro: auto su strade strette dal 63% all'1,8% dei campioni, incastri 5 → 0, ferme 17% → 0%, 37 → 45 km/h. `REF` `f0c6226f636747eb`.
-- [Rivali più veloci](issues/65-rivali-piu-veloci.md): `SKILL` 55–62 m/s (erano 43–47) e aderenza 12–14, auto dei rivali con punta ×1,15 e spinta ×1,1, frenata 9, tornanti 22 km/h, elastico da −8% a −4%. Sul banco il pilota automatico passa da 1° con rivali a 100–400 m a 3° con rivali addosso; nel centro i rivali toccano i muri il doppio. Sensazione di sfida da confermare sul telefono. `REF` `a7da9ddf84941999`.
+- [Rivali più veloci](issues/65-rivali-piu-veloci.md): `SKILL` 55–62 m/s (erano 43–47) e aderenza 12–14, auto dei rivali con punta ×1,15 e spinta ×1,1, frenata 9, tornanti 22 km/h, elastico da −8% a −4%. Sul banco il pilota automatico passa da 1° con rivali a 100–400 m a 3° con rivali addosso; nel centro i rivali toccano i muri il doppio. Sfida confermata dall'utente (14/12). `REF` `a7da9ddf84941999` (poi `120b285d9b2ca5bd` col ticket 71).
 
 ## Not yet specified
 
@@ -93,7 +93,7 @@ La spec della **v1 giocabile** di Inzaiamo (takedown stile Burnout in città ita
     - 22, draw call.
 
 - Traffico civile agli incroci (precedenze) e densità per preset: aperto nel [ticket 34](issues/34-traffico-incroci-densita.md).
-- Fardella e Mattarella fedeli al video dell'utente (palme sugli spartitraffico, tramonto, edifici e muro della caserma su Mattarella): aperto nel [ticket 35](issues/35-video-fardella-mattarella.md).
+- Fardella e Mattarella fedeli al video dell'utente (palme sugli spartitraffico, tramonto, edifici e muro della caserma su Mattarella): aperto nel [ticket 35](issues/35-video-fardella-mattarella.md). Ticket 71 (14/12): sullo spartitraffico di Fardella ficus, non palme (foto Commons e OSM, confermato dall'utente); palme solo su Mattarella.
 - Garage e modelli delle auto: stile, provenienza, licenze, personalizzazione.
 - Ordine e taglio delle altre città (Palermo con la v1.1, poi Catania, Napoli, Roma) e quali circuiti per ognuna.
 - Terreno con dislivello: heightfield e strade sul profilo già fatti (`salita.bin`); guida rimisurata in salita e discesa aperta nel [ticket 30](issues/30-salita-guida-rimisurata.md).
@@ -137,7 +137,7 @@ La spec della **v1 giocabile** di Inzaiamo (takedown stile Burnout in città ita
   - [67 landmark Blender (Stadio Provinciale, PalaIlio, Carcere, Cittadella, 5 chiese)](issues/67-landmark-stadio-carcere-cittadella-chiese.md);
   - [68 altimetria urbana estesa (LiDAR DTM 2 m + LIFT 4 m)](issues/68-altimetria-urbana-lidar-lift4.md);
   - [69 centro storico più definito](issues/69-centro-storico-definito.md);
-  - [70 palazzi veri e colori fedeli](issues/70-palazzi-colori-fedeli.md).
+  - [70 palazzi veri e colori fedeli](issues/70-palazzi-colori-fedeli.md): Via Fardella fatta col ticket 71 (palette dalle foto).
 
 - Richieste dell'utente del 2026-12-13:
   - [63 ciclo del giorno più duraturo e sfumato](issues/63-ciclo-giorno-lento-sfumato.md);
@@ -145,7 +145,7 @@ La spec della **v1 giocabile** di Inzaiamo (takedown stile Burnout in città ita
   - [65 macchine avversarie più veloci](issues/65-rivali-piu-veloci.md).
 
 - Richiesta dell'utente del 2026-12-14:
-  - [71 città e strade fedeli zona per zona su riferimenti fotografici (metodo Cittadella/stadio)](issues/71-citta-fedele-da-riferimenti.md).
+  - [71 città e strade fedeli zona per zona su riferimenti fotografici (metodo Cittadella/stadio)](issues/71-citta-fedele-da-riferimenti.md): zona Via Fardella e viali fatta il 14/12 ([report](../../docs/research/71-fardella.md)); restano le altre zone.
 
 ## Out of scope
 

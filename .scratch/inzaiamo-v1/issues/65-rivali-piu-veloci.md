@@ -81,4 +81,4 @@ Controlli:
 - `npm run determinismo`: Chromium = WebKit, identici al bit. `REF` `a7da9ddf84941999` (nella prova ci sono anche i rivali).
 - `npm run build` e `npm run build:hd` ✓.
 - `npm test`: 6 su 7. Fallisce per timeout il test di guida (simulazione troppo lenta col software rendering in WSL), lo stesso che falliva già prima di questi ticket (la partita si carica in 105 s anche sul commit `32f6d40`). Verifica della rete invariata (1050).
-- **Da confermare dall'utente sul telefono**: la sensazione di sfida.
+- **Sensazione di sfida confermata dall'utente** il 2026-12-14: "la gara è più impegnativa".

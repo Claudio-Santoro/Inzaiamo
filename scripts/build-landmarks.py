@@ -16,6 +16,11 @@
 # - palailio-trapani.glb: PalaIlio (palazzetto quadrato con copertura piramidale ribassata)
 # - annunziata-trapani.glb, san-nicolo-trapani.glb, san-domenico-trapani.glb, san-pietro-trapani.glb,
 #   sacro-cuore-trapani.glb: Santuario dell'Annunziata, Basilica di San Nicolò, San Domenico, San Pietro, Sacro Cuore
+# Ticket 71 (zona Via Fardella e viali), misure dalle aree OSM e proporzioni dalle foto Wikimedia Commons:
+# - statua-ve2-trapani.glb: Monumento a Vittorio Emanuele II (Piazza Vittorio Emanuele, statua su piedistallo a gradoni)
+# - tritone-trapani.glb: Fontana del Tritone (vasca ottagonale di ~20 m, scoglio con cavalli marini e tritone)
+# - caduti-trapani.glb: Monumento ai Caduti (Piazza Vittorio Veneto: gruppo in bronzo, pilastro in pietra, tripode)
+# - ausiliatrice-trapani.glb: Chiesa di Maria Ausiliatrice (Via Fardella: neogotica, campanile a vela, portale ogivale)
 # Ogni GLB ha il suo sorgente .blend in assets/master/models/ (piano APK HD, docs/apk-hd-plan.md).
 #
 # Convenzione coordinate di gioco (come ligny.glb): Blender Z-up -> glTF Y-up automatico all'export.
@@ -75,12 +80,17 @@ class Builder:
         verts = set(ret["verts"])
         self._paint([f for f in self.bm.faces if all(v in verts for v in f.verts)], hex_col, 0.0)
 
-    def ogive(self, cx, cy, z0, w, h, depth, hex_col: str):
-        # apertura ogivale: rettangolo + punta triangolare, estrusa lungo Y
-        self.box(cx, cy, z0 + h * 0.36, w, depth, h * 0.72, hex_col, jitter=0.0)
+    def ogive(self, cx, cy, z0, w, h, depth, hex_col: str, side: bool = False):
+        # apertura ogivale: rettangolo + punta triangolare, estrusa lungo Y (side: sui fianchi, estrusa lungo X)
+        if side:
+            self.box(cx, cy, z0 + h * 0.36, depth, w, h * 0.72, hex_col, jitter=0.0)
+        else:
+            self.box(cx, cy, z0 + h * 0.36, w, depth, h * 0.72, hex_col, jitter=0.0)
         hw, hd = w * 0.5, depth * 0.5
         zb, zt = z0 + h * 0.72, z0 + h
         pts = [(-hw, -hd, zb), (hw, -hd, zb), (0, -hd, zt), (-hw, hd, zb), (hw, hd, zb), (0, hd, zt)]
+        if side:
+            pts = [(-y, x, z) for x, y, z in pts]
         vs = [self.bm.verts.new((cx + x, cy + y, z)) for x, y, z in pts]
         faces = [self.bm.faces.new((vs[0], vs[2], vs[1])), self.bm.faces.new((vs[3], vs[4], vs[5])),
                  self.bm.faces.new((vs[0], vs[3], vs[5], vs[2])), self.bm.faces.new((vs[1], vs[2], vs[5], vs[4]))]
@@ -923,6 +933,141 @@ def build_sacro_cuore_trapani():
     b.box(tx, ty, 30.2, 0.25, 0.25, 2.2, BIA)
     b.box(tx, ty, 30.6, 1.2, 0.25, 0.25, BIA)
     b.export("sacro-cuore-trapani.glb")
+
+
+# --- Ticket 71: Piazza Vittorio Emanuele, Piazza Vittorio Veneto e Via Fardella ----------------------------------------
+# Fronte verso -Y come gli altri (+Z nel gioco). Proporzioni dalle foto Wikimedia Commons citate in
+# docs/research/71-fardella.md; colori presi dalle foto (marmo, bronzo, pietra di Custonaci, intonaco crema).
+
+def lite(hex_str: str) -> str:
+    # L'export glTF linearizza i colori due volte (#fffbe8 esce 1, 0,92, 0,62): codificati una volta in sRGB, a schermo
+    # tornano quelli presi dalle foto.
+    h = hex_str.lstrip("#")
+    def e(v): return 12.92 * v if v <= 0.0031308 else 1.055 * v ** (1 / 2.4) - 0.055
+    return "#" + "".join(f"{round(min(1.0, e(int(h[i:i + 2], 16) / 255.0)) * 255):02x}" for i in (0, 2, 4))
+
+
+def octagon(b, cx, cy, z0, r, h, hex_col, rot=0.0):
+    # prisma ottagonale con un vertice sull'asse X (rot ruota attorno a Z)
+    b.cyl(cx, cy, z0 + h / 2, r, r, h, 8, hex_col, rz=rot, jitter=0.02)
+
+
+def figure(b, cx, cy, z0, h, col, cloak=None):
+    # figura umana stilizzata in piedi, rivolta verso -Y: gambe, busto, braccia, testa (h = altezza totale)
+    k = h / 1.8
+    for sx in (-1, 1):
+        b.box(cx + sx * 0.11 * k, cy, z0 + 0.42 * k, 0.17 * k, 0.2 * k, 0.84 * k, col)
+    b.box(cx, cy, z0 + 1.15 * k, 0.46 * k, 0.26 * k, 0.66 * k, col)
+    for sx in (-1, 1):
+        b.box(cx + sx * 0.31 * k, cy, z0 + 1.12 * k, 0.12 * k, 0.14 * k, 0.6 * k, col)
+    b.cyl(cx, cy, z0 + 1.6 * k, 0.12 * k, 0.11 * k, 0.32 * k, 8, col)
+    if cloak:
+        b.box(cx, cy + 0.2 * k, z0 + 0.82 * k, 0.62 * k, 0.12 * k, 1.3 * k, cloak)   # mantello sulle spalle
+
+
+def build_statua_ve2_trapani():
+    # Monumento a Vittorio Emanuele II (Giovanni Duprè, 1882): re in piedi in uniforme col mantello, piedistallo di
+    # marmo con lapide e corona di bronzo, su tre gradoni ottagonali. Commons: "Trapani - Monumento Vittorio Emanuele II".
+    b = Builder("StatuaVE2Trapani")
+    MAR, MAR2, LAP, BRZ = lite("#dcd8cd"), lite("#cfcabd"), lite("#e9e4d6"), lite("#3d3a2e")
+    for i, (r, z) in enumerate(((3.7, 0.0), (3.15, 0.34), (2.6, 0.68))):
+        octagon(b, 0, 0, z, r, 0.34, MAR2 if i % 2 else MAR, rot=math.pi / 8)
+    b.box(0, 0, 1.02 + 0.45, 3.0, 3.0, 0.9, MAR)
+    b.box(0, 0, 1.92 + 1.4, 2.2, 2.2, 2.8, MAR)
+    b.box(0, -1.12, 3.3, 1.3, 0.06, 1.3, LAP)                   # lapide sul fronte
+    b.box(0, 0, 4.72 + 0.22, 2.7, 2.7, 0.44, MAR2)              # cornice
+    b.box(0, 0, 5.16 + 0.25, 2.0, 2.0, 0.5, MAR)
+    b.box(0, 0, 5.5, 2.15, 2.15, 0.2, BRZ)                     # corona d'alloro in bronzo
+    figure(b, 0, 0, 5.66, 3.3, lite("#ebe7dc"), cloak=lite("#e2ddd0"))
+    b.box(0.55, -0.15, 6.4, 0.16, 0.16, 1.3, lite("#ebe7dc"))          # sciabola appoggiata
+    b.export("statua-ve2-trapani.glb")
+
+
+def build_tritone_trapani():
+    # Fontana del Tritone (Piazza Vittorio Emanuele): vasca ottagonale di ~20 m (area OSM 561245814, lato 8 m) col bordo
+    # basso in pietra grigia, acqua verde oliva, scoglio al centro con due cavalli marini impennati e il tritone.
+    # Commons: "Trapani - Fontana Via Giovan Battista Fardella - panoramio" (1 e 2).
+    b = Builder("TritoneTrapani")
+    RIM, WAT, ROCK, MOSS, STA = lite("#b9b4a8"), lite("#6e7440"), lite("#8b8270"), lite("#5d6a3c"), lite("#d5cfc1")
+    R, side = 10.3, 2 * 10.3 * math.sin(math.pi / 8)
+    for k in range(8):
+        a = math.pi / 8 + k * math.pi / 4                           # metà lato
+        rm = R * math.cos(math.pi / 8) - 0.35
+        b.box(rm * math.cos(a), rm * math.sin(a), 0.36, 0.7, side + 0.3, 0.72, RIM, rz=a)
+    octagon(b, 0, 0, 0.0, R - 0.6, 0.42, WAT)
+    b.cyl(0, 0, 0.42 + 0.7, 3.6, 2.2, 1.4, 9, ROCK, jitter=0.08)
+    b.cyl(0.4, 0.3, 1.82 + 0.5, 2.0, 1.1, 1.0, 7, MOSS, jitter=0.1)
+    for sx in (-1, 1):                                          # cavalli marini impennati verso il fronte
+        cx = sx * 1.5
+        b.box(cx, -0.8, 2.3, 0.9, 2.0, 0.9, STA, rz=sx * 0.25)    # corpo
+        b.boxy(cx, -1.9, 3.0, 0.7, 0.8, 1.6, STA, ry=sx * 0.2)   # petto e collo
+        b.box(cx, -2.3, 3.9, 0.5, 0.9, 0.55, STA)                 # testa
+        b.box(cx, 0.6, 1.7, 0.55, 1.6, 0.5, STA, rz=-sx * 0.5)    # coda di pesce
+    figure(b, 0, 0.4, 2.3, 2.6, STA)
+    b.box(0.45, 0.35, 5.0, 0.15, 0.15, 1.0, STA)                 # braccio alzato con la conchiglia
+    b.export("tritone-trapani.glb")
+
+
+def build_caduti_trapani():
+    # Monumento ai Caduti (Antonio Ugo, Piazza Vittorio Veneto davanti alla Questura): tre gradoni e basamento in pietra
+    # chiara, gruppo in bronzo con la Vittoria alata che sorregge il caduto, alto pilastro con fregi e tripode in
+    # bronzo in cima. Commons: "Monumento caduti trapaniTP.jpg" (CC0).
+    b = Builder("CadutiTrapani")
+    PIE, PIE2, BRZ = lite("#e0d2b0"), lite("#d3c39f"), lite("#4b4636")
+    for i, (w, z) in enumerate(((6.6, 0.0), (5.6, 0.42), (4.6, 0.84))):
+        b.box(0, 0, z + 0.21, w, w, 0.42, PIE2 if i % 2 else PIE)
+    b.box(0, 0, 1.26 + 0.45, 3.7, 3.7, 0.9, PIE)
+    b.box(0, 0.35, 2.16 + 1.1, 2.9, 2.2, 2.2, PIE2)              # dado col gruppo davanti
+    b.box(0, -0.95, 2.16 + 0.12, 2.2, 0.8, 0.24, BRZ)              # base del gruppo
+    b.box(0.15, -1.0, 3.3, 0.7, 0.6, 2.0, BRZ, rz=0.2)              # Vittoria
+    b.box(-0.35, -1.1, 2.8, 0.55, 0.5, 1.5, BRZ, rz=-0.5)           # il caduto sorretto
+    for sx in (-1, 1):
+        b.boxy(sx * 1.0, -0.9, 4.3, 1.6, 0.12, 0.7, BRZ, ry=-sx * 0.45)   # ali
+    b.box(0, 0.35, 4.36 + 4.3, 1.45, 1.45, 8.6, PIE)               # pilastro
+    for z in (6.0, 7.0):
+        b.box(0, 0.35, z, 1.65, 1.65, 0.3, PIE2)                  # fregi
+    b.box(0, 0.35, 12.96 + 0.3, 1.9, 1.9, 0.6, PIE2)                # capitello
+    b.box(0, 0.35, 13.56 + 0.35, 1.3, 1.3, 0.7, PIE)
+    for k in range(3):                                            # tripode
+        a = k * 2 * math.pi / 3
+        b.box(0.45 * math.cos(a), 0.35 + 0.45 * math.sin(a), 14.26 + 0.6, 0.12, 0.12, 1.2, BRZ)
+    b.cyl(0, 0.35, 15.6, 0.45, 0.65, 0.6, 10, BRZ)
+    b.export("caduti-trapani.glb")
+
+
+def build_ausiliatrice_trapani():
+    # Chiesa di Maria Santissima Ausiliatrice (Salesiani, Via Fardella): impronta OSM 128961188 40,9 x 10,2 m. Neogotica,
+    # intonaco crema su zoccolo di pietra, facciata a capanna con campanile a vela e campana, portale ogivale con lunetta
+    # a mosaico blu, nicchia con la statua; fianco con finestre ogivali incorniciate. Commons: "Trapani - Via Fardella -
+    # Oratorio - panoramio".
+    b = Builder("AusiliatriceTrapani")
+    INT, BIA, ZOC, ROOF, DARK, BLU = lite("#e3d5b8"), lite("#efe9dc"), lite("#d6d1c4"), lite("#a45d3e"), lite("#26231f"), lite("#3d5fa8")
+    L, W, H = 40.4, 10.0, 13.0
+    fy = -L / 2
+    b.box(0, 0, H / 2, W, L, H, INT)
+    b.box(0, 0, 0.6, W + 0.2, L + 0.2, 1.2, ZOC)                     # zoccolo
+    b.gable_roof(0, 0.6, H, W + 0.4, L - 1.2, 2.6, ROOF, along_x=False)
+    b.box(0, fy + 0.3, (H + 3.4) / 2, W + 0.6, 0.9, H + 3.4, INT)      # facciata a capanna
+    b.gable_roof(0, fy + 0.3, H + 3.4, W + 0.8, 1.0, 2.2, INT, along_x=False)
+    for sx in (-1, 1):
+        b.box(sx * (W / 2 + 0.1), fy + 0.2, (H + 3.4) / 2, 0.8, 1.2, H + 3.4, BIA)   # paraste d'angolo
+        b.ogive(sx * 3.2, fy - 0.3, 5.5, 1.2, 4.6, 0.3, DARK)                # finestre alte
+    b.box(0, fy - 0.2, 3.4, 2.9, 0.5, 6.8, BIA)                            # cornice del portale
+    b.box(0, fy - 0.35, 2.0, 2.0, 0.4, 4.0, DARK)
+    b.ogive(0, fy - 0.3, 4.0, 2.0, 2.4, 0.42, BLU)                          # lunetta a mosaico
+    b.ogive(0, fy - 0.25, 8.6, 1.3, 2.8, 0.3, BIA)                          # nicchia con la statua
+    b.box(0, fy - 0.45, 9.6, 0.5, 0.4, 1.5, lite("#f4f0e6"))
+    b.box(0, fy + 0.3, H + 6.0, 2.6, 1.1, 5.0, INT)                         # campanile a vela
+    b.ogive(0, fy - 0.3, H + 4.4, 1.2, 2.4, 0.4, DARK)
+    b.cyl(0, fy + 0.3, H + 5.2, 0.35, 0.5, 0.7, 8, lite("#6b5a3a"))                # campana
+    b.gable_roof(0, fy + 0.3, H + 8.5, 2.8, 1.2, 1.6, BIA, along_x=False)
+    b.box(0, fy + 0.3, H + 10.6, 0.25, 0.25, 1.4, BIA)                     # croce
+    b.box(0, fy + 0.3, H + 10.8, 0.8, 0.25, 0.22, BIA)
+    for y in range(-14, 19, 5):                                            # fianchi: finestre ogivali
+        for sx in (-1, 1):
+            b.ogive(sx * (W / 2 + 0.1), y, 2.8, 1.1, 2.4, 0.32, DARK, side=True)
+    b.box(0, 0, H - 0.4, W + 0.5, L - 0.5, 0.5, BIA)                         # cornicione
+    b.export("ausiliatrice-trapani.glb")
 
 
 if __name__ == "__main__":

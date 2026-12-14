@@ -32,8 +32,8 @@ export type UrbanGreen = {
   trees: [number, number, Species][];
   greens: { k: string; pts: [number, number][] }[];
   promenades: { pts: [number, number][]; w: number }[];
-  /** Spartitraffico dei viali a palme, un punto ogni ~5 m (streets.ts). */
-  medians: [number, number][];
+  /** Spartitraffico dei viali alberati, un punto ogni ~5 m (streets.ts); terzo valore 1 = ficus (Via Fardella), 0 = palma. */
+  medians: [number, number, number][];
   /** Platani sul marciapiede, uno ogni ~10 m (streets.ts). */
   planes: [number, number][];
   /** Siepi potate lungo il cordolo: [x, z, yaw, lunghezza] (streets.ts). */
@@ -174,9 +174,11 @@ function buildPalmGeo() {
 function buildFicusGeo() {
   const g = newG(), C: [number, number, number] = [0, 5.2, 0];
   solid(g, cyl(0.6, 1.05, 3.4, 8).translate(0, 1.5, 0), '#5d574c', '#7f786b', -0.3, 3.2);
-  for (let k = 0; k < 4; k++) solid(g, cyl(0.2, 0.38, 3.6, 5).translate(0, 1.8, 0).rotateZ(0.75).rotateY(k * 1.57 + 0.4).translate(0, 2.9, 0), '#5d574c', '#7f786b', 2.6, 5.4, 0.1);
+  for (let k = 0; k < 2; k++) solid(g, cyl(0.2, 0.38, 3.6, 5).translate(0, 1.8, 0).rotateZ(0.75).rotateY(k * 3.14 + 0.4).translate(0, 2.9, 0), '#5d574c', '#7f786b', 2.6, 5.4, 0.1);
   blob(g, 3.6, [1.25, 0.55, 1.25], [0, 6.0, 0], C, '#1d3a1b', '#41702f', 3.6, 8.0, 21);
-  crown(g, 12, 1.7, [4.3, 1.9, 4.1], [0, 5.6, 0], '#1a3318', '#3f6c2d', 3.4, 7.8, 22);
+  // 6 ciuffi più grandi invece di 12 (ticket 71: coi ficus su tutto lo spartitraffico di Via Fardella i triangoli a Fardella
+  // passavano da 643k a 708k, oltre il budget di 688k)
+  crown(g, 6, 2.25, [4.3, 1.9, 4.1], [0, 5.6, 0], '#1a3318', '#3f6c2d', 3.4, 7.8, 22);
   return toGeo(g);
 }
 
@@ -580,9 +582,10 @@ export function buildVegetation(
     };
     const mark = (x: number, z: number) => { const k = rKey(Math.floor(x / OG), Math.floor(z / OG)); (occ.get(k) ?? occ.set(k, []).get(k)!).push([x, z]); };
     const SC: Partial<Record<Species, [number, number]>> = { palm: [0.9, 0.45], ficus: [0.95, 0.4], broad: [0.82, 0.45], oleander: [0.8, 0.45], pine: [0.85, 0.5], cypress: [0.85, 0.4], olive: [0.85, 0.4] };
-    const put = (x: number, z: number, kind: Species, salt: number, solidBox?: [number, number]) => {
+    // k: scala in più (i ficus da viale sono più piccoli dei ficus monumentali delle ville)
+    const put = (x: number, z: number, kind: Species, salt: number, solidBox?: [number, number], k = 1) => {
       const r1 = hash(Math.round(x * 4), Math.round(z * 4), salt), r2 = hash(Math.round(x * 4), Math.round(z * 4), salt + 1);
-      const [s0, sr] = SC[kind] ?? [0.85, 0.4], base = s0 + r1 * sr, sy = base * (kind === 'palm' ? 0.85 + r2 * 0.6 : 0.92 + r2 * 0.18);
+      const [s0, sr] = SC[kind] ?? [0.85, 0.4], base = (s0 + r1 * sr) * k, sy = base * (kind === 'palm' ? 0.85 + r2 * 0.6 : 0.92 + r2 * 0.18);
       const lum = 0.86 + r2 * 0.22, warm = (r1 - 0.5) * 0.14; // esemplari più giallini o più bluastri
       const y = level(x, z);
       items.push({ x, y: y - 0.05, z, yaw: r1 * Math.PI * 2, sx: base, sy, sz: base, kind, r: lum + warm, g: lum, b: lum - warm * 0.6, far: kind !== 'oleander' });
@@ -590,7 +593,8 @@ export function buildVegetation(
       mark(x, z);
       if (solidBox) solidOut.push([x, y + solidBox[1], z, solidBox[0], solidBox[1]]);
     };
-    for (const [x, z, kind] of u.trees) put(x, z, kind, 101);
+    const VIALE = 0.75; // ficus da viale (Via Fardella, foto Commons): chioma di ~6 m, non i ficus monumentali delle ville
+    for (const [x, z, kind] of u.trees) put(x, z, kind, 101, undefined, kind === 'ficus' ? VIALE : 1);
 
     const SOLID_TREE: [number, number] = [0.25, 1.5], SOLID_BUSH: [number, number] = [0.55, 0.7];
     const okAt = (x: number, z: number, road: number, bld: number) => u.onLand(x, z) && !onHardRoad(x, z) && roadClearance(x, z) > road && !nearBuilding(x, z, bld);
@@ -615,8 +619,9 @@ export function buildVegetation(
       }
     }
 
-    // Spartitraffico dei viali a palme: Washingtonia fitte dove OSM non ha alberi (Corso Mattarella).
-    for (const [x, z] of u.medians) if (free(x, z, 3.6)) put(x, z, 'palm', 141, SOLID_TREE);
+    // Spartitraffico dei viali alberati dove OSM non ha alberi: Washingtonia fitte (Corso Mattarella), ficus a chioma
+    // tonda ogni ~7 m (Via Fardella, foto Commons e OSM, ticket 71).
+    for (const [x, z, f] of u.medians) if (free(x, z, f ? 7 : 3.6)) put(x, z, f ? 'ficus' : 'palm', 141, SOLID_TREE, f ? VIALE : 1);
     // Platani sul marciapiede nord di Corso Mattarella e siepi lungo il cordolo di Via Manzoni (video dell'utente, ticket 35).
     for (const [x, z] of u.planes) if (free(x, z, 5)) put(x, z, 'plane', 151, SOLID_TREE);
     for (const [x, z, yaw, len] of u.hedges) {

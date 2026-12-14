@@ -28,8 +28,10 @@ export const CAT = { road: 1, junction: 2, walk: 3, kerb: 4, shoulder: 5, paint:
 
 // Classifica la pavimentazione reale per strada (0 = asfalto, 1 = basolato centro storico, 2 = acciottolato Erice).
 const ASPHALT_PERIMETER = /Lungomare|Dante Alighieri|Ammiraglio Staiti|Regina Elena|XXX Gennaio|Vittorio Emanuele.*Piazza|Piazza Vittorio Emanuele|Regina Margherita|Fardella/i;
-/** Viali a palme: spartitraffico in aiuola d'erba con Washingtonia fitte (video dell'utente del 2026-12-08, ticket 35). */
-export const VIALI_A_PALME = /Giovanbattista Fardella|Piersanti Mattarella/;
+/** Viali alberati: spartitraffico in aiuola con Washingtonia fitte su Corso Mattarella (video dell'utente del 2026-12-08,
+ *  ticket 35) e ficus a chioma tonda su Via Fardella (foto Commons 2013-2016 e OSM, ticket 71). */
+export const VIALI_ALBERATI = /Giovanbattista Fardella|Piersanti Mattarella/;
+const VIALI_A_FICUS = /Giovanbattista Fardella/;
 /** Marciapiede nord con i platani (Corso Mattarella) e con la siepe potata lungo il cordolo (Via Manzoni): video, ticket 35. */
 const PLATANI = /Corso Piersanti Mattarella/, SIEPI = /Via Alessandro Manzoni/;
 const HISTORIC_PAVED = /Corso Vittorio Emanuele|Via Torrearsa|Via Giuseppe Garibaldi|Mercato del Pesce|Saturno|San Francesco|Badiella|Botteghelle|Cassaretto|Via Cuba|Via Tintori|Via Judica/i;
@@ -106,7 +108,7 @@ export function streetDetails(roads: Road[], hill: boolean[] = [], builtUp: (p: 
   roads.forEach((r, id) => { for (const p of r.pts) if (node(p).n > 1) { const k = nk(p); if (!atNode.has(k)) atNode.set(k, new Set()); atNode.get(k)!.add(id); } });
   const F = builder(), A = builder(), H = builder(); // dettagli in piano, asfalto in piano, tutto in salita
   // Arredo: [x, z, rotazione attorno a y, quota]. Lampione: braccio (+x locale) verso la strada. Auto: muso (+z locale) lungo la strada.
-  const lamps: [number, number, number, number][] = [], parked: [number, number, number, number][] = [], medians: Pt[] = [], planes: Pt[] = [], hedges: [number, number, number, number][] = [];
+  const lamps: [number, number, number, number][] = [], parked: [number, number, number, number][] = [], medians: [number, number, number][] = [], planes: Pt[] = [], hedges: [number, number, number, number][] = [];
   const guardSpans: { pts: P3[]; ns: Pt[]; side: number; hw: number; sideW: number }[] = [];
   type End = { p: P3; d: Pt; sn: Pt; src: number; eid: number; side: number; start: boolean; hill: boolean };
   const ends = new Map<string, End[]>(); // per incrocio: gli angoli delle bocche, con la direzione verso il centro
@@ -208,10 +210,10 @@ export function streetDetails(roads: Road[], hill: boolean[] = [], builtUp: (p: 
         // quelle non contano, le altre sì; la loro carreggiata però sì (incroci obliqui con strade larghe, ticket 51)
         const ex = new Set<number>([...(st[i] < 4 && node(e.pts[0]).n > 1 ? atNode.get(nk(e.pts[0]))! : []), ...(st[st.length - 1] - st[i + 1] < 4 && node(e.pts[e.pts.length - 1]).n > 1 ? atNode.get(nk(e.pts[e.pts.length - 1]))! : [])]);
         if ([m, t[i], t[i + 1]].some((p, k) => [0.5, 1.5].some((f) => inHull(off(p, k ? ns[i + k - 1] : nm, s * (hw + f)), own)))) return 0;
-        // 3: spartitraffico di un viale a palme (oltre il lato c'è l'altra carreggiata con lo stesso nome), anche dove OSM
+        // 3: spartitraffico di un viale alberato (oltre il lato c'è l'altra carreggiata con lo stesso nome), anche dove OSM
         // non ha case; largo quanto lo spazio fra le due carreggiate, al più quanto un marciapiede
         const name = roads[e.id].name, twin = (id: number) => roads[id].name === name;
-        if (!up && !bare(e.id) && VIALI_A_PALME.test(name) && onRoad(off(m, nm, s * (hw + 4)), e.id, twin)) {
+        if (!up && !bare(e.id) && VIALI_ALBERATI.test(name) && onRoad(off(m, nm, s * (hw + 4)), e.id, twin)) {
           const gap = [sw, 1.75, 1.5, 1.25, 1, 0.75, 0.5].find((f) => [t[i], m, t[i + 1]].every((p) => !onRoad(off(p, nm, s * (hw + f)), e.id, twin)));
           if (gap) { medW[i] = gap; return 3; }
         }
@@ -232,10 +234,10 @@ export function streetDetails(roads: Road[], hill: boolean[] = [], builtUp: (p: 
         if (kind[i] !== 1 && kind[i] !== 3) { flush(i); continue; }
         if (i0 >= 0 && kind[i] !== kind[i0]) flush(i);
         const m = mid(t[i], t[i + 1]), nm = mid2(ns[i], ns[i + 1]);
-        if (kind[i] === 3) { // spartitraffico: niente lampioni, a metà fra le due carreggiate le palme (vegetation.ts)
+        if (kind[i] === 3) { // spartitraffico: niente lampioni, a metà fra le due carreggiate palme o ficus (vegetation.ts)
           for (const f of [0.25, 0.75]) { // pezzi da ~10 m: un punto ogni ~5 m
             const q = [t[i][0] + (t[i + 1][0] - t[i][0]) * f, t[i][1] + (t[i + 1][1] - t[i][1]) * f];
-            medians.push([q[0] + nm[0] * s * (hw + medW[i] * 0.5), q[1] + nm[1] * s * (hw + medW[i] * 0.5)]);
+            medians.push([q[0] + nm[0] * s * (hw + medW[i] * 0.5), q[1] + nm[1] * s * (hw + medW[i] * 0.5), VIALI_A_FICUS.test(roads[e.id].name) ? 1 : 0]);
           }
           if (i0 < 0) i0 = i;
           continue;

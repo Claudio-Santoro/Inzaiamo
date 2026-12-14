@@ -28,6 +28,10 @@ import sanNicoloUrl from './models/san-nicolo-trapani.glb?url';
 import sanDomenicoUrl from './models/san-domenico-trapani.glb?url';
 import sanPietroUrl from './models/san-pietro-trapani.glb?url';
 import sacroCuoreUrl from './models/sacro-cuore-trapani.glb?url';
+import statuaVE2Url from './models/statua-ve2-trapani.glb?url';
+import tritoneUrl from './models/tritone-trapani.glb?url';
+import cadutiUrl from './models/caduti-trapani.glb?url';
+import ausiliatriceUrl from './models/ausiliatrice-trapani.glb?url';
 
 export type LandmarkSpec = {
   name: string;
@@ -44,7 +48,16 @@ export type LandmarkSpec = {
   tint?: string;
   /** Fari architetturali dal basso di sera (intensità; 0 o assente: spenti). */
   uplight?: number;
+  /** Collisioni dei monumenti senza edificio OSM sotto (statue, fontane): scatole [dx, dz, hx, hy, hz, yaw] nel
+   *  riferimento del modello (ruotate con `yaw`), appoggiate a terra. */
+  solid?: [number, number, number, number, number, number][];
 };
+
+// Fontana del Tritone: vasca ottagonale (area OSM 561245814, raggio 10,3 m al vertice): un bordo solido per lato.
+const TRITONE_BORDO = Array.from({ length: 8 }, (_, k): [number, number, number, number, number, number] => {
+  const a = Math.PI / 8 + (k * Math.PI) / 4, rm = 10.3 * Math.cos(Math.PI / 8) - 0.35;
+  return [rm * Math.cos(a), -rm * Math.sin(a), 0.35, 0.38, 4.1, Math.atan2(-Math.sin(a), -Math.cos(a))];
+});
 
 // Stazioni della Funivia Trapani–Erice ai capi della linea OSM `aerialway=gondola` (way 933137166, ticket 49): valle in Via
 // Capua a Casa Santa, monte sotto Porta Trapani; prima la valle era 318 m più su verso il monte.
@@ -77,6 +90,11 @@ export const LANDMARKS: LandmarkSpec[] = [
   { name: 'San Domenico', url: sanDomenicoUrl, x: -1136.6, z: 259.9, yaw: -1.201, hide: [[-1132.8, 257.4]], uplight: 0.9 },
   { name: 'San Pietro', url: sanPietroUrl, x: -961.6, z: 499.4, yaw: 1.949, hide: [[-958.8, 497.3]], uplight: 0.9 },
   { name: 'Sacro Cuore', url: sacroCuoreUrl, x: 95.6, z: -92.3, yaw: 0.144, hide: [[104.3, -80.5]], uplight: 0.8 },
+  // Ticket 71, zona Via Fardella e viali (posizioni dai nodi e dalle aree OSM, foto Commons in docs/research/71-fardella.md)
+  { name: 'Monumento a Vittorio Emanuele II', url: statuaVE2Url, x: -702, z: 35, yaw: 0, uplight: 1.2, solid: [[0, 0, 2.9, 3.2, 2.9, 0]] },
+  { name: 'Fontana del Tritone', url: tritoneUrl, x: -691.1, z: 103.75, yaw: 0.556, uplight: 0.8, solid: [...TRITONE_BORDO, [0, 0, 2.6, 2, 2.6, 0]] },
+  { name: 'Monumento ai Caduti', url: cadutiUrl, x: -900, z: 74, yaw: 0, uplight: 1.2, solid: [[0, 0, 3.3, 3, 3.3, 0]] },
+  { name: 'Maria Santissima Ausiliatrice', url: ausiliatriceUrl, x: -475.7, z: 71.9, yaw: -2.997, hide: [[-477.35, 72.23]], uplight: 0.8 },
 ];
 
 /** Ritorna true se l'edificio OSM centrato in (cx, cz) va nascosto dalla grafica perché sostituito da un landmark GLB. */
@@ -187,9 +205,13 @@ export function addLandmarks(
   carcere.addLevel(new THREE.Object3D(), 1200);
   mura.carcere.name = carcere.name = 'monumenti-carcere';
   scene.add(mura.mesh, carcere);
+  for (const l of LANDMARKS) for (const [dx, dz, hx, hy, hz, a] of l.solid ?? []) {
+    const c = Math.cos(l.yaw ?? 0), s = Math.sin(l.yaw ?? 0), x = l.x + dx * c + dz * s, z = l.z - dx * s + dz * c;
+    mura.solid.push([x, Math.max(0, level(l.x, l.z)) + hy, z, hx, hy, hz, (l.yaw ?? 0) + a]);
+  }
   return {
     update(dt: number) { funivia.update(dt); },
-    /** Collisioni delle Mura di Tramontana: [x, y, z, mezza larghezza, mezza altezza, mezza lunghezza, yaw]. */
+    /** Collisioni delle Mura di Tramontana e dei monumenti: [x, y, z, mezza larghezza, mezza altezza, mezza lunghezza, yaw]. */
     solid: mura.solid,
   };
 }

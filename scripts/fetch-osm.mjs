@@ -628,6 +628,9 @@ for (const el of coreElements) {
   if (!el.geometry) continue;
   const pts = el.geometry.map(toXZ);
   if (t.natural === 'tree_row') rows.push({ pts, k: treeKind(t) });
+  // sopra il suolo senza essere un ponte: parcheggi sui tetti (multipiano di Piazza Martiri d'Ungheria, way 327481532,
+  // 327481534, 1464316358, ticket 71). Nel gioco finivano a terra, dentro l'edificio.
+  else if (t.highway && +t.layer > 0 && !t.bridge) continue;
   else if (t.highway) {
     const one = t.oneway === 'yes' || t.oneway === '1' ? 1 : t.oneway === '-1' ? -1 : 0;
     const surf = surfaceCode(t.surface), bare = bareRoad(t.name);

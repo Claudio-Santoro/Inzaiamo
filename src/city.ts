@@ -47,7 +47,10 @@ export const SEA_Y = -0.8; // pelo dell'acqua: sotto la banchina (0) e sopra il 
 // - Erice (x > 4200): pietra calcarea grigio-beige del borgo medievale.
 const FACADES_OLD = ['#d8b982', '#cca66d', '#dec596', '#c89e68', '#d7b488', '#bfa074', '#d4ae84'];
 // Ticket 32: in Via Fardella e Casa Santa anche salmone, giallo paglia, cotto e grigio cemento (foto di riferimento).
-const FACADES_NEW = ['#eadfc8', '#e3d0ae', '#e6dccb', '#e6cfa6', '#e8c9b4', '#ddd3bf', '#efdcb4', '#d8c7aa', '#e3b49a', '#e6d099', '#cfc9bd', '#d9a882'];
+// Ticket 71: tinte campionate dalle foto Commons di Via Fardella e Piazza Vittorio Emanuele (tinta e saturazione della
+// foto, luminosità dell'intonaco al sole; docs/research/71-fardella.md): bianco caldo dei palazzi anni '60, crema
+// neoclassico, giallo paglia, ocra, beige ocra, rosa antico e un mattone raro (palazzi liberty all'inizio di Via Fardella).
+const FACADES_NEW = ['#eee8d8', '#e3d3b4', '#e8d690', '#e2bd80', '#dcc39f', '#e3cfb7', '#dcd1a5', '#d9b0aa', '#e6dccb', '#cfc9bd', '#e3b49a', '#c08866'];
 const FACADES_CASA = ['#eddcc0', '#e7c8a6', '#e4d2b4', '#eed8be', '#dfc29e', '#ece2ce', '#e2bba0'];
 const FACADES_ERICE = ['#b8a382', '#ad9675', '#c2ad8a', '#a48d6c', '#b9a180', '#aa9474']; // calcare caldo (ticket 32)
 const CASA_X = 1200, ERICE_X = 4200;
@@ -355,9 +358,9 @@ export function buildCity(data: CityData, scene: THREE.Scene, world: any, terrai
   const coast = (data.land ?? []).flat();
   const nearSea = ([x, z]: Pt) => coast.some(([a, b]) => Math.abs(a - x) < 90 && Math.abs(b - z) < 90 && Math.hypot(a - x, b - z) < 90);
   const SPECIES: Record<string, Species> = { p: 'palm', f: 'ficus', o: 'olive', n: 'pine', b: 'broad' };
-  // Sugli spartitraffico dei viali a palme (Fardella) OSM li dà latifoglie: sono Washingtonia (video dell'utente, ticket 35).
+  // Sugli spartitraffico di Via Fardella OSM li dà latifoglie: sono ficus a chioma tonda (foto Commons 2013-2016, ticket 71).
   const onMedian = ([x, z]: Pt) => details.medians.some(([a, b]) => Math.abs(a - x) < 6 && Math.abs(b - z) < 6);
-  const osmTrees = (data.trees ?? []).map(([x, z], i): [number, number, Species] => [x, z, onMedian([x, z]) ? 'palm' : SPECIES[data.treeKinds?.[i] ?? '_'] ?? (nearSea([x, z]) ? 'palm' : 'broad')]);
+  const osmTrees = (data.trees ?? []).map(([x, z], i): [number, number, Species] => [x, z, onMedian([x, z]) ? 'ficus' : SPECIES[data.treeKinds?.[i] ?? '_'] ?? (nearSea([x, z]) ? 'palm' : 'broad')]);
   const palms = (data.trees ?? []).filter(nearSea);
   const trees = (data.trees ?? []).filter((p) => !nearSea(p));
   world.createStaticCompound(palms.map(([x, z]) => ({ x, y: 1.5, z, hx: 0.25, hy: 1.5, hz: 0.25 })));

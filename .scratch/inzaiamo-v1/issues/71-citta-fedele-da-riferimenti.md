@@ -1,7 +1,7 @@
 # Città e strade fedeli zona per zona, ricostruite su riferimenti fotografici
 
 Type: task
-Status: open
+Status: claimed
 
 ## Question
 
@@ -75,3 +75,37 @@ Fatto quando:
 - ogni zona ha il suo report con riferimenti e licenze, l'elenco delle strade corrette (way id, cosa era sbagliato, fonte), gli scatti prima/dopo accanto alle foto, e le correzioni applicate;
 - la verifica della rete non peggiora e i piloti delle gare della zona arrivano in fondo;
 - `npm run build`, `npm run build:hd` e `npm test` passano a ogni zona.
+
+## Comments
+
+### 2026-12-14: zona 3, Via Fardella e viali (fatta per prima, scelta dell'utente)
+
+Report: [`docs/research/71-fardella.md`](../../../docs/research/71-fardella.md) (riferimenti e licenze, punti riconoscibili, strade, colori).
+Strade segnalate dall'utente: nessuna.
+
+- **Monumenti nuovi** (Blender, `scripts/build-landmarks.py -- statua tritone caduti ausiliatrice`, fusi nelle mesh di zona, +0 draw call):
+  statua di Vittorio Emanuele II e Fontana del Tritone in Piazza Vittorio Emanuele, Monumento ai Caduti in Piazza Vittorio Veneto
+  (con collisioni: `solid` in `LANDMARKS`), Chiesa di Maria Ausiliatrice su Via Fardella. Colori dalle foto, compensati per il
+  doppio passaggio in lineare dell'export glTF (`lite()`).
+- **Spartitraffico di Via Fardella: ficus, non palme** (confermato dall'utente). Le palme del ticket 35 venivano dal video, che
+  riprende Mattarella e Manzoni; le foto Commons del 2013 e del 2016 e i filari OSM `broadleaved` danno ficus su Fardella. Ficus
+  da viale a scala 0,75 ogni ~7 m (`streets.ts` `VIALI_A_FICUS`, `vegetation.ts`); palme su Corso Mattarella invariate.
+- **Strade**: nessuna way mancante, nessun senso unico diverso da OSM. Errore trovato: le corsie del parcheggio sul tetto del
+  multipiano di Piazza Martiri d'Ungheria (`layer=1`, way 327481532, 327481534, 1464316358) stavano a terra, dentro l'edificio.
+  `fetch-osm.mjs` ora salta le strade sopra il suolo che non sono ponti, e in `fardella.json` sono tolte le strade 1251-1252.
+- **Colori (ticket 70, parte Fardella)**: `FACADES_NEW` dalle foto: bianco caldo, crema, giallo paglia, ocra, beige ocra,
+  rosa antico, mattone raro.
+- Verifiche:
+  - `npm run salita`: difetti da 1050 a 1048;
+  - `npm run determinismo`: Chromium = WebKit identici al bit; `REF` `a7da9ddf84941999` → `120b285d9b2ca5bd`. Con i dati
+    delle strade di prima l'impronta è la stessa, quindi la cambiano le nuove collisioni (ficus sullo spartitraffico ogni 7 m
+    invece delle palme ogni 3,6 m, e i monumenti), non le strade tolte;
+  - pilota sulla gara del Lungomare (`tmp-vista/gara.mjs "v=62&boost"`): arriva in fondo (184 s). Si blocca solo nei punti già
+    noti del ticket 65, (−686, 51) e (−17, −16);
+  - `?misura` (Medio): Fardella 643k → 667k tri, 99 draw; Villa Margherita 685k → 688k, 87 draw (al limite, per i
+    monumenti); Erice invariata. Al primo giro i ficus portavano Fardella a 708k: ora hanno 6 ciuffi e 2 rami (prima 12 e 4)
+    e la chiesa ha i fianchi più semplici (532 tri);
+  - `npm run build` e `npm run build:hd` passano;
+  - `npm test`: 6 su 7. Va in timeout solo il test di guida, come prima di questo ticket (ticket 65); la verifica della
+    rete passa (1048 difetti).
+- Prossime zone: centro storico (con il ticket 69, più Palazzo delle Poste e Palazzo D'Alì in Piazza Vittorio Veneto), lungomare, porto e stazione, ecc.

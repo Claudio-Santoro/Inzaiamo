@@ -24,3 +24,12 @@ Fatto quando:
 - scatti prima/dopo su Via Fardella, Lungomare, Casa Santa, una chiesa non-landmark e un edificio pubblico (nessuna saracinesca fuori posto, palette varia e realistica);
 - misure `?misura` senza regressioni;
 - `npm run build`, `npm run build:hd` e `npm test` passano.
+
+## Comments
+
+### 2026-12-14: parte Via Fardella fatta nel ticket 71 (zona 3)
+
+`FACADES_NEW` (città nuova, x −1000..1200) ora usa le tinte campionate dalle foto Commons di Via Fardella e Piazza Vittorio
+Emanuele (tabella in `docs/research/71-fardella.md`). Le chiese, gli edifici civici e quelli storici (`k` h/v/t) erano già
+senza negozi nello shader (`isFormal` in `facades.ts`). Restano da fare: il centro storico, Casa Santa, `building:colour`, le altezze
+fuori dal LiDAR e la facciata dedicata per le chiese senza modello.
